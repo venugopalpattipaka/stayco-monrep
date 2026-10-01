@@ -49,7 +49,7 @@ export function SearchBar({
   }, []);
   return (
     <form
-      className={`${compact ? "p-0 shadow-none" : "rounded-[28px] p-4 shadow-[0_20px_70px_rgba(27,46,75,0.13)]"} ${compact ? "" : "border border-[var(--color-border)] bg-white/95 backdrop-blur"} ${
+      className={`relative z-30 ${compact ? "p-0 shadow-none" : "rounded-[28px] p-4 shadow-[0_20px_70px_rgba(27,46,75,0.13)]"} ${compact ? "" : "border border-[var(--color-border)] bg-white/95 backdrop-blur"} ${
         compact ? "" : "sm:p-5"
       }`}
       onSubmit={(event) => {

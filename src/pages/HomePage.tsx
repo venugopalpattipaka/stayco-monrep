@@ -75,7 +75,7 @@ export function HomePage() {
   }
   return (
     <main className="homepage-tight overflow-hidden bg-[var(--color-page)]">
-      <section className="relative isolate min-h-[560px] px-4 pb-4 pt-16 text-white sm:px-6 lg:min-h-[600px] lg:pt-24">
+      <section className="relative isolate z-20 min-h-[560px] px-4 pb-4 pt-16 text-white sm:px-6 lg:min-h-[600px] lg:pt-24">
         <img
           src="https://images.unsplash.com/photo-1596178067639-5c6e68aea6dc?auto=format&fit=crop&w=2200&q=90"
           alt="A warm private villa at dusk"
@@ -310,7 +310,8 @@ export function HomePage() {
               Before you go
             </h2>
             <p className="mt-3 max-w-2xl text-sm leading-7 text-[var(--color-muted-text)]">
-              Helpful answers for planning a stay, choosing the right units, and hosting with StayCo.
+              Helpful answers for planning a stay, choosing the right units, and hosting with
+              StayCo.
             </p>
           </div>
           <div className="mt-8 grid items-start gap-3 lg:grid-cols-2">
