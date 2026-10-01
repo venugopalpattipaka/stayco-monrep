@@ -1,0 +1,11 @@
+name = "stayo-media-gateway"
+main = "src/index.js"
+compatibility_date = "2026-09-30"
+
+[[r2_buckets]]
+binding = "MEDIA_BUCKET"
+bucket_name = "stayo-media-prod"
+
+[vars]
+FIREBASE_PROJECT_ID = "stayo-production"
+MEDIA_PUBLIC_BASE_URL = "https://media.stayo.com"

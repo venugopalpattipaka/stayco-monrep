@@ -1,0 +1,33 @@
+{
+  "project": "stayo-staging",
+  "propertyId": "smoke-1092fdb4-2898-4a4d-a17e-8b6b9d0c5f8c",
+  "startedAt": "2026-09-18T10:44:54.577Z",
+  "checks": [
+    {
+      "bookingId": "iu_0f34f1108c990d8ceea36f059077db27",
+      "exists": true,
+      "unpaidOrAbsent": true,
+      "noPaymentOrRefund": true,
+      "noActiveHoldOrAllocation": true
+    },
+    {
+      "bookingId": "iu_673f375a10544998aea4bb3a6445a309",
+      "exists": false,
+      "unpaidOrAbsent": true,
+      "noPaymentOrRefund": true,
+      "noActiveHoldOrAllocation": true
+    }
+  ],
+  "deleted": [
+    "bookings/iu_0f34f1108c990d8ceea36f059077db27",
+    "bookingHolds/iu_0f34f1108c990d8ceea36f059077db27",
+    "inventoryHolds/iu_0f34f1108c990d8ceea36f059077db27",
+    "inventoryAllocations/iu_0f34f1108c990d8ceea36f059077db27_0XYR916FufSxTFdxKKZl_emW2SQ15Zq0ofrD7pU3i_2026-10-18",
+    "inventoryAllocations/iu_0f34f1108c990d8ceea36f059077db27_0XYR916FufSxTFdxKKZl_emW2SQ15Zq0ofrD7pU3i_2026-10-19",
+    "bookingEvents/iu_0f34f1108c990d8ceea36f059077db27_cancelled",
+    "unitInventoryDays/smoke-1092fdb4-2898-4a4d-a17e-8b6b9d0c5f8c_0XYR916FufSxTFdxKKZl_emW2SQ15Zq0ofrD7pU3i_2026-10-18",
+    "unitInventoryDays/smoke-1092fdb4-2898-4a4d-a17e-8b6b9d0c5f8c_0XYR916FufSxTFdxKKZl_emW2SQ15Zq0ofrD7pU3i_2026-10-19"
+  ],
+  "completedAt": "2026-09-18T10:45:11.497Z",
+  "status": "passed"
+}

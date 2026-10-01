@@ -1,0 +1,19 @@
+{
+  "properties": [
+    {
+      "id": "fixture_property",
+      "ownerId": "fixture_owner",
+      "name": "Local migration fixture",
+      "status": "draft",
+      "guests": 6,
+      "bedrooms": 3,
+      "basePrice": 3000,
+      "cleaningFee": 200
+    }
+  ],
+  "bookings": [],
+  "bookingHolds": [],
+  "availabilityDays": [],
+  "unitTypes": [],
+  "propertyUnits": []
+}

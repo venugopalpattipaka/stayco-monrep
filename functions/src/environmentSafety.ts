@@ -1,0 +1,44 @@
+import { HttpsError } from "firebase-functions/https";
+
+export function projectId() {
+  if (process.env.GCLOUD_PROJECT || process.env.GOOGLE_CLOUD_PROJECT) {
+    return process.env.GCLOUD_PROJECT || process.env.GOOGLE_CLOUD_PROJECT || "";
+  }
+  try {
+    const config: unknown = JSON.parse(process.env.FIREBASE_CONFIG || "{}");
+    return config &&
+      typeof config === "object" &&
+      "projectId" in config &&
+      typeof config.projectId === "string"
+      ? config.projectId
+      : "";
+  } catch {
+    return "";
+  }
+}
+export function emailDeliveryBlocked() {
+  return (
+    !projectId() ||
+    projectId() === "stayo-staging" ||
+    process.env.EMAIL_DELIVERY_DISABLED === "true"
+  );
+}
+export function assertEmailDeliveryAllowed() {
+  if (emailDeliveryBlocked())
+    throw new HttpsError("failed-precondition", "Email delivery is disabled in this environment.");
+}
+export function emailSite() {
+  const id = projectId();
+  const configured = process.env.APP_BASE_URL?.trim().replace(/\/$/, "");
+  if (id === "stayo-staging" && configured !== "https://stayo-staging.web.app") {
+    throw new Error("Staging APP_BASE_URL must match the staging Hosting origin.");
+  }
+  if (configured) {
+    const url = new URL(configured);
+    if (url.protocol !== "https:" || url.origin !== configured)
+      throw new Error("APP_BASE_URL must be an HTTPS origin.");
+    return configured;
+  }
+  if (!id) throw new Error("Firebase project is not configured.");
+  return `https://${id}.web.app`;
+}

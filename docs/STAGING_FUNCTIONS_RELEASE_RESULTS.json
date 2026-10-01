@@ -1,0 +1,276 @@
+{
+  "project": "stayo-staging",
+  "verifiedAt": "2026-09-18T11:10:55.832Z",
+  "functions": [
+    {
+      "name": "queueAdminPropertyEmails",
+      "state": "ACTIVE",
+      "updatedAt": "2026-09-18T04:22:03.827660932Z",
+      "runtime": "nodejs20",
+      "storageBucket": "stayo-staging.firebasestorage.app",
+      "appBaseUrl": "https://stayo-staging.web.app",
+      "emailDisabled": true,
+      "secretNames": [],
+      "secretProjects": []
+    },
+    {
+      "name": "queueAdminSupportEmails",
+      "state": "ACTIVE",
+      "updatedAt": "2026-09-18T04:22:03.816167550Z",
+      "runtime": "nodejs20",
+      "storageBucket": "stayo-staging.firebasestorage.app",
+      "appBaseUrl": "https://stayo-staging.web.app",
+      "emailDisabled": true,
+      "secretNames": [],
+      "secretProjects": []
+    },
+    {
+      "name": "queueWelcomeEmails",
+      "state": "ACTIVE",
+      "updatedAt": "2026-09-18T04:22:02.751705478Z",
+      "runtime": "nodejs20",
+      "storageBucket": "stayo-staging.firebasestorage.app",
+      "appBaseUrl": "https://stayo-staging.web.app",
+      "emailDisabled": true,
+      "secretNames": [],
+      "secretProjects": []
+    },
+    {
+      "name": "setUserRole",
+      "state": "ACTIVE",
+      "updatedAt": "2026-09-18T04:22:01.200044907Z",
+      "runtime": "nodejs20",
+      "storageBucket": "stayo-staging.firebasestorage.app",
+      "appBaseUrl": "https://stayo-staging.web.app",
+      "emailDisabled": true,
+      "secretNames": [],
+      "secretProjects": []
+    },
+    {
+      "name": "scheduleStayEmails",
+      "state": "ACTIVE",
+      "updatedAt": "2026-09-18T04:21:59.376568762Z",
+      "runtime": "nodejs20",
+      "storageBucket": "stayo-staging.firebasestorage.app",
+      "appBaseUrl": "https://stayo-staging.web.app",
+      "emailDisabled": true,
+      "secretNames": [],
+      "secretProjects": []
+    },
+    {
+      "name": "manageUnitCatalogue",
+      "state": "ACTIVE",
+      "updatedAt": "2026-09-18T04:22:02.876370466Z",
+      "runtime": "nodejs20",
+      "storageBucket": "stayo-staging.firebasestorage.app",
+      "appBaseUrl": "https://stayo-staging.web.app",
+      "emailDisabled": true,
+      "secretNames": [],
+      "secretProjects": []
+    },
+    {
+      "name": "expireBookingHolds",
+      "state": "ACTIVE",
+      "updatedAt": "2026-09-18T04:21:59.713413728Z",
+      "runtime": "nodejs20",
+      "storageBucket": "stayo-staging.firebasestorage.app",
+      "appBaseUrl": "https://stayo-staging.web.app",
+      "emailDisabled": true,
+      "secretNames": [],
+      "secretProjects": []
+    },
+    {
+      "name": "decideBookingRequest",
+      "state": "ACTIVE",
+      "updatedAt": "2026-09-18T04:22:01.729577844Z",
+      "runtime": "nodejs20",
+      "storageBucket": "stayo-staging.firebasestorage.app",
+      "appBaseUrl": "https://stayo-staging.web.app",
+      "emailDisabled": true,
+      "secretNames": ["RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET"],
+      "secretProjects": ["stayo-staging"]
+    },
+    {
+      "name": "queueAdminHostEmails",
+      "state": "ACTIVE",
+      "updatedAt": "2026-09-18T04:22:01.739780552Z",
+      "runtime": "nodejs20",
+      "storageBucket": "stayo-staging.firebasestorage.app",
+      "appBaseUrl": "https://stayo-staging.web.app",
+      "emailDisabled": true,
+      "secretNames": [],
+      "secretProjects": []
+    },
+    {
+      "name": "individualBooking",
+      "state": "ACTIVE",
+      "updatedAt": "2026-09-18T11:09:59.262538419Z",
+      "runtime": "nodejs20",
+      "storageBucket": "stayo-staging.firebasestorage.app",
+      "appBaseUrl": "https://stayo-staging.web.app",
+      "emailDisabled": true,
+      "secretNames": ["RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET"],
+      "secretProjects": ["stayo-staging"]
+    },
+    {
+      "name": "deliverWorkflowEmails",
+      "state": "ACTIVE",
+      "updatedAt": "2026-09-18T04:22:03.128451497Z",
+      "runtime": "nodejs20",
+      "storageBucket": "stayo-staging.firebasestorage.app",
+      "appBaseUrl": "https://stayo-staging.web.app",
+      "emailDisabled": true,
+      "secretNames": [],
+      "secretProjects": []
+    },
+    {
+      "name": "razorpayWebhook",
+      "state": "ACTIVE",
+      "updatedAt": "2026-09-18T11:10:06.090133339Z",
+      "runtime": "nodejs20",
+      "storageBucket": "stayo-staging.firebasestorage.app",
+      "appBaseUrl": "https://stayo-staging.web.app",
+      "emailDisabled": true,
+      "secretNames": ["RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET", "RAZORPAY_WEBHOOK_SECRET"],
+      "secretProjects": ["stayo-staging"]
+    },
+    {
+      "name": "queueBookingEmails",
+      "state": "ACTIVE",
+      "updatedAt": "2026-09-18T11:10:04.602057441Z",
+      "runtime": "nodejs20",
+      "storageBucket": "stayo-staging.firebasestorage.app",
+      "appBaseUrl": "https://stayo-staging.web.app",
+      "emailDisabled": true,
+      "secretNames": [],
+      "secretProjects": []
+    },
+    {
+      "name": "createBooking",
+      "state": "ACTIVE",
+      "updatedAt": "2026-09-18T04:22:05.347309490Z",
+      "runtime": "nodejs20",
+      "storageBucket": "stayo-staging.firebasestorage.app",
+      "appBaseUrl": "https://stayo-staging.web.app",
+      "emailDisabled": true,
+      "secretNames": ["RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET"],
+      "secretProjects": ["stayo-staging"]
+    },
+    {
+      "name": "processIndividualRefunds",
+      "state": "ACTIVE",
+      "updatedAt": "2026-09-18T04:21:58.591262342Z",
+      "runtime": "nodejs20",
+      "storageBucket": "stayo-staging.firebasestorage.app",
+      "appBaseUrl": "https://stayo-staging.web.app",
+      "emailDisabled": true,
+      "secretNames": ["RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET"],
+      "secretProjects": ["stayo-staging"]
+    },
+    {
+      "name": "adminWorkspace",
+      "state": "ACTIVE",
+      "updatedAt": "2026-09-18T04:22:03.037560753Z",
+      "runtime": "nodejs20",
+      "storageBucket": "stayo-staging.firebasestorage.app",
+      "appBaseUrl": "https://stayo-staging.web.app",
+      "emailDisabled": true,
+      "secretNames": [],
+      "secretProjects": []
+    },
+    {
+      "name": "adminOperation",
+      "state": "ACTIVE",
+      "updatedAt": "2026-09-18T04:21:59.628801013Z",
+      "runtime": "nodejs20",
+      "storageBucket": "stayo-staging.firebasestorage.app",
+      "appBaseUrl": "https://stayo-staging.web.app",
+      "emailDisabled": true,
+      "secretNames": [],
+      "secretProjects": []
+    },
+    {
+      "name": "manageEmailTemplates",
+      "state": "ACTIVE",
+      "updatedAt": "2026-09-18T04:21:59.348334001Z",
+      "runtime": "nodejs20",
+      "storageBucket": "stayo-staging.firebasestorage.app",
+      "appBaseUrl": "https://stayo-staging.web.app",
+      "emailDisabled": true,
+      "secretNames": [],
+      "secretProjects": []
+    },
+    {
+      "name": "createSupportCase",
+      "state": "ACTIVE",
+      "updatedAt": "2026-09-18T04:22:00.203180571Z",
+      "runtime": "nodejs20",
+      "storageBucket": "stayo-staging.firebasestorage.app",
+      "appBaseUrl": "https://stayo-staging.web.app",
+      "emailDisabled": true,
+      "secretNames": [],
+      "secretProjects": []
+    },
+    {
+      "name": "queuePaymentEmails",
+      "state": "ACTIVE",
+      "updatedAt": "2026-09-18T04:22:03.830972492Z",
+      "runtime": "nodejs20",
+      "storageBucket": "stayo-staging.firebasestorage.app",
+      "appBaseUrl": "https://stayo-staging.web.app",
+      "emailDisabled": true,
+      "secretNames": [],
+      "secretProjects": []
+    },
+    {
+      "name": "verifyBookingPayment",
+      "state": "ACTIVE",
+      "updatedAt": "2026-09-18T11:10:07.976929465Z",
+      "runtime": "nodejs20",
+      "storageBucket": "stayo-staging.firebasestorage.app",
+      "appBaseUrl": "https://stayo-staging.web.app",
+      "emailDisabled": true,
+      "secretNames": ["RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET"],
+      "secretProjects": ["stayo-staging"]
+    },
+    {
+      "name": "inventoryCommand",
+      "state": "ACTIVE",
+      "updatedAt": "2026-09-18T04:22:02.695797060Z",
+      "runtime": "nodejs20",
+      "storageBucket": "stayo-staging.firebasestorage.app",
+      "appBaseUrl": "https://stayo-staging.web.app",
+      "emailDisabled": true,
+      "secretNames": [],
+      "secretProjects": []
+    },
+    {
+      "name": "sendAdminTestEmail",
+      "state": "ACTIVE",
+      "updatedAt": "2026-09-18T04:21:59.865978999Z",
+      "runtime": "nodejs20",
+      "storageBucket": "stayo-staging.firebasestorage.app",
+      "appBaseUrl": "https://stayo-staging.web.app",
+      "emailDisabled": true,
+      "secretNames": [],
+      "secretProjects": []
+    },
+    {
+      "name": "quoteStay",
+      "state": "ACTIVE",
+      "updatedAt": "2026-09-18T04:22:04.182621669Z",
+      "runtime": "nodejs20",
+      "storageBucket": "stayo-staging.firebasestorage.app",
+      "appBaseUrl": "https://stayo-staging.web.app",
+      "emailDisabled": true,
+      "secretNames": [],
+      "secretProjects": []
+    }
+  ],
+  "emailProbe": {
+    "httpStatus": 400,
+    "status": "FAILED_PRECONDITION",
+    "message": "Email delivery is disabled in this environment."
+  },
+  "storageReleaseUnchanged": true
+}

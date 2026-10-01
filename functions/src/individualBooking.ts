@@ -1,0 +1,616 @@
+import { createHash } from "node:crypto";
+import { FieldValue, Timestamp, type Firestore, type DocumentData } from "firebase-admin/firestore";
+import { HttpsError } from "firebase-functions/https";
+import { z } from "zod";
+import { dateRangeSchema, documentIdSchema } from "./domain/validation.js";
+import { InventoryService, type InventoryRequest } from "./inventoryService.js";
+import { notifyIndividualConfirmation } from "./notifications.js";
+import { warn } from "firebase-functions/logger";
+import { createCheckInCode } from "./checkIn.js";
+
+const stamp = () => FieldValue.serverTimestamp();
+const money = z.number().finite().nonnegative().max(10000000);
+const administrator = (role: string) => ["super_admin", "operations_admin"].includes(role);
+export type BookingActor = { uid: string; role: string };
+export interface UnitPaymentGateway {
+  createOrder(
+    bookingId: string,
+    amount: number,
+  ): Promise<{ id: string; amount: number; currency: string }>;
+  fetchPayment(
+    id: string,
+  ): Promise<{ id: string; order_id: string; status: string; amount: number; currency: string }>;
+  refund(
+    paymentId: string,
+    amount: number,
+    receipt: string,
+  ): Promise<{ id: string; status: string }>;
+  fetchRefund(paymentId: string, refundId: string): Promise<{ id: string; status: string }>;
+}
+export const individualSelectionSchema = z
+  .object({
+    propertyId: documentIdSchema,
+    unitTypeId: documentIdSchema,
+    unitId: documentIdSchema,
+    checkIn: z.string(),
+    checkOut: z.string(),
+    guests: z.number().int().min(1).max(100),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (!dateRangeSchema.safeParse(value).success)
+      ctx.addIssue({ code: "custom", message: "Invalid dates." });
+    if ((Date.parse(value.checkOut) - Date.parse(value.checkIn)) / 86400000 > 90)
+      ctx.addIssue({ code: "custom", message: "Maximum stay is 90 nights." });
+  });
+export const individualCreateSchema = individualSelectionSchema.safeExtend({
+  idempotencyKey: z.string().uuid(),
+  acceptedTerms: z.literal(true),
+  acceptedCancellation: z.literal(true),
+  guestDetails: z
+    .object({
+      fullName: z.string().trim().min(2).max(160),
+      email: z.email(),
+      phone: z.string().trim().min(8).max(20),
+    })
+    .strict(),
+});
+type Selection = z.infer<typeof individualSelectionSchema>;
+function allocation(value: DocumentData): InventoryRequest {
+  return {
+    propertyId: documentIdSchema.parse(value.propertyId),
+    unitTypeId: documentIdSchema.parse(value.unitTypeId),
+    unitId: documentIdSchema.parse(value.unitId),
+    quantity: 1,
+    checkIn: z.string().parse(value.checkIn),
+    checkOut: z.string().parse(value.checkOut),
+  };
+}
+function nights(input: { checkIn: string; checkOut: string }) {
+  const count = (Date.parse(input.checkOut) - Date.parse(input.checkIn)) / 86400000;
+  return Array.from({ length: count }, (_, i) =>
+    new Date(Date.parse(input.checkIn) + i * 86400000).toISOString().slice(0, 10),
+  );
+}
+function policy(property: DocumentData) {
+  const name = z
+    .enum(["flexible", "moderate", "strict"])
+    .parse(String(property.cancellationPolicy).toLowerCase());
+  const tiers =
+    name === "flexible"
+      ? [
+          [48, 100],
+          [0, 50],
+        ]
+      : name === "moderate"
+        ? [
+            [168, 100],
+            [72, 50],
+          ]
+        : [
+            [336, 100],
+            [168, 50],
+          ];
+  const checkInTime = z
+    .string()
+    .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+    .parse(property.checkIn);
+  return {
+    name,
+    version: "individual-mvp-1",
+    tiers: tiers.map(([hoursBeforeCheckIn, refundPercent]) => ({
+      hoursBeforeCheckIn,
+      refundPercent,
+    })),
+    checkInTime,
+    timezone: "Asia/Kolkata",
+  };
+}
+
+/** Only the individual-unit MVP is exposed here. All allocation writes remain in InventoryService. */
+export class IndividualBookingService {
+  private inventory: InventoryService;
+  constructor(
+    private db: Firestore,
+    private actor: BookingActor,
+    private gateway: UnitPaymentGateway,
+    private now: () => number = Date.now,
+  ) {
+    if (!actor.uid) throw new HttpsError("unauthenticated", "Sign in to continue.");
+    this.inventory = new InventoryService(db, actor, now);
+  }
+  private access(booking: DocumentData) {
+    if (booking.inventoryVersion !== 2 || !booking.unitId)
+      throw new HttpsError("failed-precondition", "Not an individual-unit booking.");
+    if (
+      booking.guestId !== this.actor.uid &&
+      booking.ownerId !== this.actor.uid &&
+      !administrator(this.actor.role)
+    )
+      throw new HttpsError("permission-denied", "Booking access denied.");
+  }
+  private async quote(tx: FirebaseFirestore.Transaction, input: Selection) {
+    const [propertyDoc, typeDoc, unitDoc] = await Promise.all([
+      tx.get(this.db.doc(`properties/${input.propertyId}`)),
+      tx.get(this.db.doc(`unitTypes/${input.unitTypeId}`)),
+      tx.get(this.db.doc(`propertyUnits/${input.unitId}`)),
+    ]);
+    const property = propertyDoc.data();
+    const type = typeDoc.data();
+    const unit = unitDoc.data();
+    if (
+      !property ||
+      property.individualUnitBookingEnabled !== true ||
+      property.status !== "published" ||
+      property.approvalStatus !== "approved"
+    )
+      throw new HttpsError("failed-precondition", "Individual booking is not enabled.");
+    if (
+      !type ||
+      type.inventoryMode !== "individual_units" ||
+      type.propertyId !== input.propertyId ||
+      type.status !== "active" ||
+      type.bookingEnabled !== true ||
+      !unit ||
+      unit.propertyId !== input.propertyId ||
+      unit.unitTypeId !== input.unitTypeId ||
+      unit.status !== "available"
+    )
+      throw new HttpsError("failed-precondition", "Select an available individual unit.");
+    const dates = nights(input);
+    const today = new Date(this.now() + 19800000).toISOString().slice(0, 10);
+    if (
+      input.checkIn <= today ||
+      dates.length < Number(property.minimumStay ?? 1) ||
+      input.guests >
+        z
+          .number()
+          .int()
+          .positive()
+          .parse(unit.maxGuests ?? type.maxGuests)
+    )
+      throw new HttpsError(
+        "invalid-argument",
+        "Dates or guest capacity are not valid for this unit.",
+      );
+    const legacy = await Promise.all(
+      dates.map((date) => tx.get(this.db.doc(`availabilityDays/${input.propertyId}_${date}`))),
+    );
+    if (legacy.some((day) => day.exists && day.get("status") !== "available"))
+      throw new HttpsError("failed-precondition", "Property dates are unavailable.");
+    const baseNightlyRate = money.parse(unit.priceOverride ?? type.pricePerNight);
+    const nightlyRates = dates.map((date) => {
+      const weekday = new Date(`${date}T00:00:00Z`).getUTCDay();
+      return weekday === 0 || weekday === 6
+        ? Math.round(
+            baseNightlyRate *
+              (1 +
+                z
+                  .number()
+                  .min(0)
+                  .max(100)
+                  .parse(property.weekendPremium ?? 0) /
+                  100),
+          )
+        : baseNightlyRate;
+    });
+    const accommodation = nightlyRates.reduce((total, rate) => total + rate, 0);
+    const nightlyRate = Math.round(accommodation / dates.length);
+    const cleaningFee = money.parse(type.cleaningFee ?? 0);
+    if (Number(type.securityDeposit ?? 0) !== 0)
+      throw new HttpsError(
+        "failed-precondition",
+        "Deposit-based units are not supported by the MVP.",
+      );
+    const extraGuestFee =
+      Math.max(0, input.guests - z.number().int().positive().parse(type.baseGuests)) *
+      money.parse(type.extraGuestPrice ?? 0) *
+      dates.length;
+    const serviceFee = Math.round(
+      ((accommodation + extraGuestFee) *
+        z
+          .number()
+          .min(0)
+          .max(100)
+          .parse(property.serviceFeePercent ?? 8)) /
+        100,
+    );
+    const taxes = Math.round(
+      ((accommodation + extraGuestFee + serviceFee) *
+        z
+          .number()
+          .min(0)
+          .max(100)
+          .parse(property.taxPercent ?? 0)) /
+        100,
+    );
+    const total = accommodation + extraGuestFee + cleaningFee + serviceFee + taxes;
+    if (!Number.isSafeInteger(Math.round(total * 100)) || total <= 0)
+      throw new HttpsError("failed-precondition", "Unit price is not configured.");
+    return {
+      ownerId: documentIdSchema.parse(property.ownerId),
+      unitName: z.string().parse(unit.name),
+      nightlyRate,
+      total,
+      cancellationPolicySnapshot: policy(property),
+      breakdown: {
+        accommodation,
+        cleaningFee,
+        extraGuestFee,
+        serviceFee,
+        taxes,
+        discount: 0,
+        nights: dates.length,
+      },
+    };
+  }
+  async availability(raw: unknown) {
+    const input = individualSelectionSchema.parse(raw);
+    const quote = await this.db.runTransaction((tx) => this.quote(tx, input));
+    const availability = await this.inventory.checkAvailability(allocation(input));
+    return {
+      ...availability,
+      totalAmount: quote.total,
+      unitName: quote.unitName,
+      cancellationPolicy: quote.cancellationPolicySnapshot,
+      quote: quote.breakdown,
+    };
+  }
+  async create(raw: unknown) {
+    const input = individualCreateSchema.parse(raw);
+    const bookingId = `iu_${createHash("sha256").update(`${this.actor.uid}:${input.idempotencyKey}`).digest("hex").slice(0, 32)}`;
+    const ref = this.db.doc(`bookings/${bookingId}`);
+    const fingerprint = JSON.stringify(input);
+    await this.db.runTransaction(async (tx) => {
+      const existing = await tx.get(ref);
+      if (existing.exists) {
+        if (
+          existing.get("guestId") !== this.actor.uid ||
+          existing.get("requestFingerprint") !== fingerprint
+        )
+          throw new HttpsError(
+            "already-exists",
+            "Booking request differs from its original submission.",
+          );
+        return;
+      }
+      const quote = await this.quote(tx, input);
+      const expiresAt = Timestamp.fromMillis(this.now() + 15 * 60000);
+      await this.inventory.createInventoryHold(
+        { ...allocation(input), bookingId, idempotencyKey: input.idempotencyKey, expiresAt },
+        tx,
+      );
+      // Retain the cutover marker even when the feature is later disabled: never reopen legacy stock.
+      tx.update(this.db.doc(`properties/${input.propertyId}`), {
+        inventoryVersion: 2,
+        updatedAt: stamp(),
+      });
+      tx.create(ref, {
+        ...input,
+        guestCount: input.guests,
+        guestId: this.actor.uid,
+        ownerId: quote.ownerId,
+        unitName: quote.unitName,
+        inventoryVersion: 2,
+        quantity: 1,
+        bookingMode: "instant",
+        requestFingerprint: fingerprint,
+        totalAmount: quote.total,
+        quote: quote.breakdown,
+        currency: "INR",
+        status: "payment_pending",
+        paymentStatus: "pending",
+        cancellationPolicySnapshot: quote.cancellationPolicySnapshot,
+        holdExpiresAt: expiresAt,
+        createdAt: stamp(),
+        updatedAt: stamp(),
+      });
+      tx.create(this.db.doc(`bookingHolds/${bookingId}`), {
+        ...allocation(input),
+        inventoryVersion: 2,
+        bookingId,
+        guestId: this.actor.uid,
+        status: "held",
+        expiresAt,
+        createdAt: stamp(),
+        updatedAt: stamp(),
+      });
+    });
+    return { bookingId, mode: "instant" as const };
+  }
+  async startPayment(bookingId: string) {
+    documentIdSchema.parse(bookingId);
+    const ref = this.db.doc(`bookings/${bookingId}`);
+    const claim = await this.db.runTransaction(async (tx) => {
+      const booking = (await tx.get(ref)).data() ?? {};
+      this.access(booking);
+      if (booking.guestId !== this.actor.uid)
+        throw new HttpsError("permission-denied", "Only the booking guest can pay.");
+      if (
+        !["payment_pending", "payment_processing"].includes(booking.status) ||
+        z.instanceof(Timestamp).parse(booking.holdExpiresAt).toMillis() <= this.now()
+      )
+        throw new HttpsError("failed-precondition", "The payment window is closed.");
+      if (booking.razorpayOrderId)
+        return {
+          existing: true,
+          orderId: String(booking.razorpayOrderId),
+          amount: Math.round(booking.totalAmount * 100),
+        };
+      if (booking.orderState)
+        throw new HttpsError(
+          "unavailable",
+          "Payment preparation requires reconciliation. Do not create another order.",
+        );
+      tx.update(ref, { orderState: "creating", updatedAt: stamp() });
+      return { existing: false, orderId: "", amount: Math.round(booking.totalAmount * 100) };
+    });
+    if (claim.existing)
+      return { bookingId, orderId: claim.orderId, amount: claim.amount, currency: "INR" };
+    // Never repeat an ambiguous provider POST. A crash leaves an explicit reconciliation state.
+    const order = await this.gateway.createOrder(bookingId, claim.amount);
+    if (order.amount !== claim.amount || order.currency !== "INR")
+      throw new HttpsError("internal", "Payment order requires reconciliation.");
+    await this.db.runTransaction(async (tx) => {
+      const booking = (await tx.get(ref)).data() ?? {};
+      tx.update(ref, {
+        razorpayOrderId: order.id,
+        orderState: "ready",
+        ...(booking.status === "payment_pending" ? { status: "payment_processing" } : {}),
+        updatedAt: stamp(),
+      });
+      tx.set(this.db.doc(`payments/${bookingId}`), {
+        bookingId,
+        guestId: booking.guestId,
+        inventoryVersion: 2,
+        status: "pending",
+        amount: order.amount,
+        currency: "INR",
+        razorpayOrderId: order.id,
+        createdAt: stamp(),
+        updatedAt: stamp(),
+      });
+    });
+    return { bookingId, orderId: order.id, amount: order.amount, currency: "INR" };
+  }
+  async confirm(bookingId: string, orderId: string, paymentId: string) {
+    documentIdSchema.parse(bookingId);
+    const payment = await this.gateway.fetchPayment(paymentId);
+    if (
+      payment.id !== paymentId ||
+      payment.order_id !== orderId ||
+      payment.status !== "captured" ||
+      payment.currency !== "INR"
+    )
+      throw new HttpsError("failed-precondition", "Payment capture could not be verified.");
+    const outcome = await this.db.runTransaction(async (tx) => {
+      const ref = this.db.doc(`bookings/${bookingId}`);
+      const booking = (await tx.get(ref)).data() ?? {};
+      this.access(booking);
+      if (
+        booking.razorpayOrderId !== orderId ||
+        payment.amount !== Math.round(booking.totalAmount * 100)
+      )
+        throw new HttpsError("permission-denied", "Payment does not match this booking.");
+      if (booking.razorpayPaymentId) {
+        if (booking.razorpayPaymentId !== paymentId)
+          throw new HttpsError(
+            "failed-precondition",
+            "Additional payment requires reconciliation.",
+          );
+        return { bookingId, status: String(booking.status) };
+      }
+      let confirmed = false;
+      if (["payment_pending", "payment_processing"].includes(booking.status)) {
+        const result = await this.inventory.confirmBookingAllocation(
+          bookingId,
+          allocation(booking),
+          tx,
+        );
+        confirmed = result.status === "confirmed";
+      } else if (!["expired", "cancelled"].includes(booking.status))
+        throw new HttpsError("failed-precondition", "Booking cannot accept a payment.");
+      const status = confirmed ? "confirmed" : "refund_pending";
+      tx.update(ref, {
+        status,
+        paymentStatus: "paid",
+        razorpayPaymentId: paymentId,
+        ...(confirmed ? { confirmedAt: stamp() } : {}),
+        updatedAt: stamp(),
+      });
+      if (confirmed) createCheckInCode(tx, bookingId, String(booking.guestId), this.db);
+      tx.update(this.db.doc(`bookingHolds/${bookingId}`), {
+        status: confirmed ? "confirmed" : "expired",
+        updatedAt: stamp(),
+      });
+      tx.set(
+        this.db.doc(`payments/${bookingId}`),
+        { status: "paid", razorpayPaymentId: paymentId, updatedAt: stamp() },
+        { merge: true },
+      );
+      if (!confirmed) this.queueRefund(tx, bookingId, booking, paymentId, payment.amount);
+      this.event(tx, bookingId, booking, status);
+      return { bookingId, status };
+    });
+    if (outcome.status === "confirmed") {
+      try {
+        await notifyIndividualConfirmation(this.db, bookingId);
+      } catch {
+        warn("Recoverable confirmation notification write failure; booking trigger will retry", {
+          bookingId,
+        });
+      }
+    }
+    return outcome;
+  }
+  private event(
+    tx: FirebaseFirestore.Transaction,
+    id: string,
+    booking: DocumentData,
+    status: string,
+  ) {
+    tx.set(this.db.doc(`bookingEvents/${id}_${status}`), {
+      bookingId: id,
+      guestId: booking.guestId,
+      propertyId: booking.propertyId,
+      toStatus: status,
+      eventType: `individual_${status}`,
+      actorId: this.actor.uid,
+      createdAt: stamp(),
+      updatedAt: stamp(),
+    });
+  }
+  private queueRefund(
+    tx: FirebaseFirestore.Transaction,
+    id: string,
+    booking: DocumentData,
+    paymentId: string,
+    amount: number,
+  ) {
+    tx.create(this.db.doc(`unitRefunds/${id}`), {
+      bookingId: id,
+      guestId: booking.guestId,
+      paymentId,
+      amount,
+      status: "pending",
+      createdAt: stamp(),
+      updatedAt: stamp(),
+    });
+  }
+  async expire(bookingId: string) {
+    documentIdSchema.parse(bookingId);
+    return this.db.runTransaction(async (tx) => {
+      const ref = this.db.doc(`bookings/${bookingId}`);
+      const booking = (await tx.get(ref)).data() ?? {};
+      this.access(booking);
+      if (!["payment_pending", "payment_processing"].includes(booking.status)) return;
+      const result = await this.inventory.expireInventoryHold(bookingId, allocation(booking), tx);
+      if (result.status !== "expired") return;
+      tx.update(ref, { status: "expired", updatedAt: stamp() });
+      tx.update(this.db.doc(`bookingHolds/${bookingId}`), {
+        status: "expired",
+        updatedAt: stamp(),
+      });
+      this.event(tx, bookingId, booking, "expired");
+    });
+  }
+  async cancel(bookingId: string, preview = false) {
+    documentIdSchema.parse(bookingId);
+    return this.db.runTransaction(async (tx) => {
+      const ref = this.db.doc(`bookings/${bookingId}`);
+      const booking = (await tx.get(ref)).data() ?? {};
+      this.access(booking);
+      if (["cancelled", "refund_pending", "refunded"].includes(booking.status))
+        return { status: booking.status, refundAmount: booking.refundAmount ?? 0 };
+      if (!["confirmed", "payment_pending", "payment_processing"].includes(booking.status))
+        throw new HttpsError("failed-precondition", "Booking cannot be cancelled.");
+      let refundAmount = 0;
+      if (booking.status === "confirmed") {
+        const snapshot = z
+          .object({
+            tiers: z.array(
+              z.object({
+                hoursBeforeCheckIn: z.number(),
+                refundPercent: z.number().min(0).max(100),
+              }),
+            ),
+            checkInTime: z.string(),
+          })
+          .parse(booking.cancellationPolicySnapshot);
+        const hours =
+          (Date.parse(`${booking.checkIn}T${snapshot.checkInTime}:00+05:30`) - this.now()) /
+          3600000;
+        const percent =
+          booking.guestId !== this.actor.uid
+            ? 100
+            : hours <= 0
+              ? 0
+              : (snapshot.tiers.find((tier) => hours >= tier.hoursBeforeCheckIn)?.refundPercent ??
+                0);
+        refundAmount = Math.round((booking.totalAmount * 100 * percent) / 100);
+      }
+      if (preview) return { status: booking.status, refundAmount };
+      if (booking.status === "confirmed")
+        await this.inventory.cancelBookingAllocation(bookingId, allocation(booking), tx);
+      else await this.inventory.releaseInventoryHold(bookingId, allocation(booking), tx);
+      const status = refundAmount > 0 ? "refund_pending" : "cancelled";
+      tx.update(ref, {
+        status,
+        refundAmount,
+        cancelledAt: stamp(),
+        cancelledBy: this.actor.uid,
+        updatedAt: stamp(),
+      });
+      tx.update(this.db.doc(`bookingHolds/${bookingId}`), {
+        status: "released",
+        updatedAt: stamp(),
+      });
+      if (refundAmount > 0)
+        this.queueRefund(
+          tx,
+          bookingId,
+          booking,
+          z.string().parse(booking.razorpayPaymentId),
+          refundAmount,
+        );
+      this.event(tx, bookingId, booking, status);
+      return { status, refundAmount };
+    });
+  }
+  async processRefund(bookingId: string) {
+    if (!administrator(this.actor.role))
+      throw new HttpsError("permission-denied", "Refund worker requires administrator access.");
+    const ref = this.db.doc(`unitRefunds/${documentIdSchema.parse(bookingId)}`);
+    const claim = await this.db.runTransaction(async (tx) => {
+      const value = (await tx.get(ref)).data();
+      if (!value || value.status === "processed") return null;
+      const refund = z
+        .object({
+          paymentId: z.string(),
+          amount: z.number().int().positive(),
+          status: z.string(),
+          refundId: z.string().optional(),
+        })
+        .parse(value);
+      if (refund.status !== "pending") return { ...refund, submit: false };
+      tx.update(ref, { status: "submitting", updatedAt: stamp() });
+      return { ...refund, submit: true };
+    });
+    if (!claim) return;
+    const paymentId = z.string().parse(claim.paymentId);
+    const result = claim.submit
+      ? await this.gateway.refund(
+          paymentId,
+          z.number().int().positive().parse(claim.amount),
+          bookingId,
+        )
+      : claim.refundId
+        ? await this.gateway.fetchRefund(paymentId, z.string().parse(claim.refundId))
+        : null;
+    if (!result) return; // Ambiguous POST: never resubmit; requires provider reconciliation.
+    await this.db.runTransaction(async (tx) => {
+      const bookingRef = this.db.doc(`bookings/${bookingId}`);
+      const booking = (await tx.get(bookingRef)).data() ?? {};
+      const current = (await tx.get(ref)).data() ?? {};
+      if (current.status === "processed") return;
+      tx.update(ref, {
+        refundId: result.id,
+        status: result.status === "processed" ? "processed" : "submitted",
+        providerStatus: result.status,
+        updatedAt: stamp(),
+      });
+      if (result.status === "processed") {
+        const paymentStatus =
+          claim.amount === Math.round(booking.totalAmount * 100)
+            ? "refunded"
+            : "partially_refunded";
+        tx.update(bookingRef, { status: "refunded", paymentStatus, updatedAt: stamp() });
+        tx.update(this.db.doc(`payments/${bookingId}`), {
+          status: paymentStatus,
+          refundId: result.id,
+          updatedAt: stamp(),
+        });
+      }
+    });
+  }
+}

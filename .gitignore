@@ -1,0 +1,30 @@
+node_modules/
+dist/
+build/
+.cache/
+.env*
+.vite/
+.vite-e2e/
+vite.config.*.timestamp-*
+*.tsbuildinfo
+*-debug.log*
+logs/
+*.log
+.claude-replay.*
+.tmp-*
+.test-artifacts/
+.tools/
+coverage/
+test-results/
+.firebase/
+.firebase-config/
+.local-npm-cache/
+.pnpm-store/
+.figma/
+
+# Platform-managed agentplat state, not project source. In the
+# client-initiated single-repo workspace layout (make's `Path: "."` spec) the
+# repo root IS the workspace root, so these land inside this repo rather than
+# beside it.
+/.plugins/
+/.opencode-skills/

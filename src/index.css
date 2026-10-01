@@ -1,0 +1,135 @@
+@import url("https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300;0,9..144,400;0,9..144,600;0,9..144,700;1,9..144,400;1,9..144,600&family=Outfit:wght@300;400;500;600;700&display=swap");
+@import "tailwindcss";
+
+html,
+body,
+#root {
+  min-height: 100%;
+  scroll-behavior: smooth;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+@theme inline {
+  --font-display: "Fraunces", Georgia, serif;
+  --font-body: "Outfit", system-ui, sans-serif;
+
+  --color-navy: #1b2e4b;
+  --color-navy-light: #243d64;
+  --color-amber: #9a5b16;
+  --color-amber-bright: #e8a24a;
+  --color-amber-dark: #d08a30;
+  --color-cream: #f7f3ee;
+  --color-page: #fffdf9;
+  --color-surface: #f7f3ee;
+  --color-charcoal: #2d2d2d;
+  --color-muted-text: #667085;
+  --color-border: rgba(27, 46, 75, 0.1);
+  --color-border-strong: rgba(27, 46, 75, 0.18);
+  --color-amber-soft: rgba(232, 162, 74, 0.18);
+  --color-amber-soft-strong: rgba(232, 162, 74, 0.32);
+  --color-error-bg: #fff4ef;
+  --color-error-soft: #f1c6b5;
+}
+
+:root {
+  color: var(--color-charcoal);
+  background:
+    radial-gradient(circle at top left, rgba(232, 162, 74, 0.12), transparent 28%),
+    linear-gradient(180deg, #fffdf9 0%, #fffaf5 100%);
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-body);
+  color: var(--color-charcoal);
+  background: transparent;
+  -webkit-font-smoothing: antialiased;
+}
+
+img {
+  display: block;
+  max-width: 100%;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+::selection {
+  background: rgba(232, 162, 74, 0.24);
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.focus-ring:focus-visible {
+  outline: 3px solid rgba(232, 162, 74, 0.55);
+  outline-offset: 3px;
+}
+
+.homepage-tight > section:first-child {
+  padding-bottom: 1rem !important;
+}
+
+.homepage-tight > section:nth-child(2) {
+  padding-top: 2.5rem !important;
+  padding-bottom: 1rem !important;
+}
+
+.homepage-tight > section:nth-child(3) {
+  padding-top: 1.5rem !important;
+  padding-bottom: 1.5rem !important;
+}
+
+.homepage-tight > section:nth-child(4) {
+  padding-top: 1.5rem !important;
+  padding-bottom: 1.5rem !important;
+}
+
+.homepage-tight > section:nth-child(5) {
+  padding-top: 1.5rem !important;
+  padding-bottom: 2rem !important;
+}
+
+.homepage-tight > section:nth-child(6) {
+  padding-top: 2rem !important;
+  padding-bottom: 2rem !important;
+}
+
+.homepage-tight > section:nth-child(7) {
+  padding-top: 2rem !important;
+}
+
+/* Keep the empty native date hint softer than a selected date. */
+#profile-date-of-birth[data-empty="true"] {
+  color: #8995a3;
+  font-weight: 300;
+}
+#profile-date-of-birth[data-empty="false"] {
+  color: var(--color-navy);
+}

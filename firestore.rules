@@ -1,0 +1,126 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function roleIs(role) { return signedIn() && request.auth.token.role == role; }
+    function isSuperAdmin() { return roleIs('super_admin'); }
+    function isOperationsAdmin() { return roleIs('operations_admin'); }
+    function isPropertyReviewer() { return roleIs('property_reviewer'); }
+    function isFinanceAdmin() { return roleIs('finance_admin'); }
+    function isSupportAgent() { return roleIs('support_agent'); }
+    // Keep owner access working for accounts whose server-managed profile role
+    // is current but whose custom auth claim has not refreshed yet.
+    function isOwner() {
+      return signedIn() && (roleIs('owner') || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'owner');
+    }
+    function legacyInventory(propertyId) {
+      let property = get(/databases/$(database)/documents/properties/$(propertyId)).data;
+      return property.get('individualUnitBookingEnabled', false) != true && property.get('inventoryVersion', 1) != 2;
+    }
+    function isStaff() { return request.auth.token.role in ['super_admin', 'operations_admin', 'property_reviewer', 'finance_admin', 'support_agent', 'content_manager', 'analyst'] || exists(/databases/$(database)/documents/roleDefinitions/$(request.auth.token.role)); }
+    function canManagePlatform() { return isSuperAdmin(); }
+    function canOperate() { return isSuperAdmin() || isOperationsAdmin(); }
+    function canReviewProperties() { return canOperate() || isPropertyReviewer(); }
+    function canViewFinance() { return isSuperAdmin() || isFinanceAdmin(); }
+    function canSupport() { return isSuperAdmin() || isSupportAgent() || isOperationsAdmin(); }
+    function canViewAudit() { return canOperate() || isFinanceAdmin(); }
+    function isSelf(userId) { return signedIn() && request.auth.uid == userId; }
+    function ownsProperty(propertyId) { return isOwner() && get(/databases/$(database)/documents/properties/$(propertyId)).data.ownerId == request.auth.uid; }
+    function publicProperty() { return resource.data.status == 'published' && resource.data.approvalStatus == 'approved'; }
+    function isPublicProperty(propertyId) { return get(/databases/$(database)/documents/properties/$(propertyId)).data.status == 'published' && get(/databases/$(database)/documents/properties/$(propertyId)).data.approvalStatus == 'approved'; }
+
+    match /users/{userId} {
+      allow read: if isSelf(userId) || canManagePlatform();
+      allow create: if isSelf(userId) && request.resource.data.role == 'guest' && !request.resource.data.keys().hasAny(['ownerRecordId', 'guestRecordId']);
+      allow update: if isSelf(userId)
+        && request.resource.data.role == resource.data.role
+        && request.resource.data.status == resource.data.status
+        && request.resource.data.emailVerified == resource.data.emailVerified
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'photoURL', 'dateOfBirth', 'mobileNumber', 'alternateMobileNumber', 'preferredContactMethod', 'interests', 'profileComplete', 'updatedAt'])
+        && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['profileComplete'])
+          || (request.resource.data.profileComplete == true
+            && request.resource.data.mobileNumber.matches('^\\+?[1-9][0-9]{7,14}$')));
+      allow delete: if false;
+    }
+    match /ownerApplications/{id} {
+      allow create: if signedIn() && request.resource.data.userId == request.auth.uid && request.resource.data.status in ['draft', 'pending'];
+      allow read: if isSelf(resource.data.userId) || canOperate();
+      allow update: if isSelf(resource.data.userId)
+        && ((resource.data.status == 'draft' && request.resource.data.status in ['draft', 'pending']) || (resource.data.status == 'pending' && request.resource.data.status == 'pending'))
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['message', 'propertyProfile', 'status', 'updatedAt']);
+      allow delete: if isSelf(resource.data.userId) && resource.data.status in ['draft', 'pending'];
+    }
+    match /roleDefinitions/{id} {
+      allow read: if isStaff();
+      allow write: if false;
+    }
+    match /properties/{id} {
+      allow read: if publicProperty() || canReviewProperties() || (isOwner() && resource.data.ownerId == request.auth.uid);
+      allow create: if isOwner() && request.resource.data.ownerId == request.auth.uid && request.resource.data.status == 'draft' && !request.resource.data.keys().hasAny(['individualUnitBookingEnabled', 'inventoryVersion', 'propertyRecordId', 'ownerRecordId']);
+      allow update: if signedIn() && resource.data.ownerId == request.auth.uid && request.resource.data.ownerId == request.auth.uid && resource.data.status in ['draft', 'submitted', 'under_review', 'changes_requested'] && request.resource.data.status in ['draft', 'submitted'] && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['individualUnitBookingEnabled', 'inventoryVersion', 'propertyRecordId', 'ownerRecordId', 'serviceFeePercent', 'taxPercent']);
+      allow update: if signedIn() && resource.data.ownerId == request.auth.uid && request.resource.data.ownerId == request.auth.uid
+        && resource.data.status in ['approved', 'published']
+        && request.resource.data.status == resource.data.status
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pendingChanges', 'pendingChangeStatus', 'pendingChangesUpdatedAt', 'updatedAt'])
+        && request.resource.data.pendingChanges is map
+        && request.resource.data.pendingChangeStatus in ['draft', 'submitted'];
+      allow update: if signedIn() && resource.data.ownerId == request.auth.uid && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['houseRules', 'updatedAt'])
+        && request.resource.data.houseRules is list && request.resource.data.houseRules.size() <= 50
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if signedIn() && resource.data.ownerId == request.auth.uid && resource.data.status == 'draft';
+      allow update: if signedIn() && resource.data.ownerId == request.auth.uid && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['publicLocation', 'transportDetails', 'updatedAt'])
+        && request.resource.data.publicLocation is string && request.resource.data.publicLocation.size() <= 500
+        && request.resource.data.transportDetails is string && request.resource.data.transportDetails.size() <= 1000
+        && request.resource.data.updatedAt == request.time;
+    }
+    // Catalogue writes are server-only: prevent reparenting and bypassing validation/audits.
+    match /unitTypes/{id} { allow read: if ownsProperty(resource.data.propertyId) || canReviewProperties(); allow write: if false; }
+    match /propertyUnits/{id} { allow read: if ownsProperty(resource.data.propertyId) || canReviewProperties(); allow write: if false; }
+    match /unitInventoryDays/{id} { allow read: if canReviewProperties() || (signedIn() && isPublicProperty(resource.data.propertyId)); allow write: if false; }
+    match /inventoryAllocations/{id} { allow read: if canOperate(); allow write: if false; }
+    match /availabilityDays/{id} {
+      allow read: if isPublicProperty(resource.data.propertyId) || signedIn();
+      allow create: if ownsProperty(request.resource.data.propertyId) && legacyInventory(request.resource.data.propertyId) && request.resource.data.status != 'booked';
+      allow update, delete: if ownsProperty(resource.data.propertyId) && legacyInventory(resource.data.propertyId) && resource.data.status != 'booked';
+    }
+    match /wishlists/{id} { allow read, delete: if isSelf(resource.data.userId); allow create: if signedIn() && request.resource.data.userId == request.auth.uid; allow update: if false; }
+    match /bookingRequests/{id} { allow read: if isSelf(resource.data.guestId) || canOperate() || ownsProperty(resource.data.propertyId); allow write: if false; }
+    match /bookingHolds/{id} { allow read: if isSelf(resource.data.guestId) || canOperate(); allow write: if false; }
+    // Owner booking queries filter by ownerId. Keep the direct check here so
+    // Firestore can prove the query is safe without resolving every property.
+    match /bookings/{id} { allow read: if isSelf(resource.data.guestId) || canOperate() || canSupport() || (isOwner() && resource.data.ownerId == request.auth.uid) || ownsProperty(resource.data.propertyId); allow write: if false; }
+    match /bookingCheckInCodes/{id} { allow read: if isSelf(resource.data.guestId); allow write: if false; }
+    match /bookingEvents/{id} { allow read: if canOperate() || isSelf(resource.data.guestId) || ownsProperty(resource.data.propertyId); allow write: if false; }
+    match /payments/{id} { allow read: if isSelf(resource.data.guestId) || canViewFinance(); allow write: if false; }
+    match /reviews/{id} { allow read: if true; allow create: if signedIn() && request.resource.data.authorId == request.auth.uid; allow update, delete: if false; }
+    match /notifications/{id} {
+      allow read: if isSelf(resource.data.userId) || canManagePlatform();
+      allow update: if isSelf(resource.data.userId)
+        && request.resource.data.userId == resource.data.userId
+        && request.resource.data.status in ["read", "unread"]
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["status", "updatedAt"]);
+      allow create, delete: if false;
+    }
+    match /supportCases/{id} { allow read: if canSupport(); allow write: if false; }
+    match /stayTypes/{id} {
+      allow read: if true;
+      allow create, update: if isSuperAdmin()
+        && request.resource.data.keys().hasOnly(['name', 'type', 'image', 'enabled', 'order'])
+        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 80
+        && request.resource.data.type is string && request.resource.data.type.size() > 0 && request.resource.data.type.size() <= 80
+        && request.resource.data.image is string && request.resource.data.image.matches('https://.*') && request.resource.data.image.size() <= 2048
+        && request.resource.data.enabled is bool && request.resource.data.order is int && request.resource.data.order >= 0 && request.resource.data.order <= 9999
+        && (resource == null || request.resource.data.type == resource.data.type);
+    }
+    match /settings/{id} { allow read: if canManagePlatform() || canViewFinance(); allow write: if false; }
+    match /auditLogs/{id} { allow read: if canViewAudit(); allow write: if false; }
+    match /paymentWebhooks/{id} { allow read, write: if false; }
+    match /inventoryHolds/{id} { allow read, write: if false; }
+    match /inventoryBlocks/{id} { allow read, write: if false; }
+    match /inventoryAudit/{id} { allow read, write: if false; }
+    match /unitRefunds/{id} { allow read, write: if false; }
+  }
+}

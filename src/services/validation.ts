@@ -1,0 +1,62 @@
+import { z } from "zod";
+
+export const signUpSchema = z.object({
+  displayName: z.string().trim().min(2, "Enter your name."),
+  email: z.string().trim().email("Enter a valid email address."),
+  password: z.string().min(8, "Use at least 8 characters."),
+});
+export const signInSchema = z.object({
+  email: z.string().trim().email("Enter a valid email address."),
+  password: z.string().min(1, "Enter your password."),
+});
+export const resetPasswordSchema = z.object({
+  email: z.string().trim().email("Enter a valid email address."),
+});
+export const profileSchema = z.object({
+  displayName: z
+    .string()
+    .trim()
+    .min(2, "Enter your name.")
+    .max(80, "Keep your name under 80 characters."),
+  dateOfBirth: z.string().regex(/^$|^\d{4}-\d{2}-\d{2}$/, "Enter a valid date of birth."),
+  mobileNumber: z
+    .string()
+    .trim()
+    .regex(/^\+?[1-9]\d{7,14}$/, "Enter a valid mobile number, including country code."),
+  alternateMobileNumber: z
+    .string()
+    .trim()
+    .regex(
+      /^$|^\+?[1-9]\d{7,14}$/,
+      "Use a valid alternative mobile number, including country code.",
+    ),
+  preferredContactMethod: z.enum(["email", "mobile", "alternative_mobile"]),
+  interests: z.array(z.string().trim().min(1)).max(12, "Choose up to 12 interests."),
+});
+export const wishlistSchema = z.object({
+  propertyId: z.string().min(1),
+  propertySlug: z.string().min(1),
+});
+export const ownerApplicationSchema = z.object({
+  message: z.string().trim().min(20, "Share at least a few details about your stay.").max(1200),
+});
+export const ownerPropertySchema = z.object({
+  category: z.string().min(1, "Choose a property category."),
+  name: z.string().trim().min(3, "Enter a property name."),
+  description: z.string().trim().min(30, "Describe the stay in at least 30 characters."),
+  address: z.string().trim().min(5, "Enter an address."),
+  city: z.string().trim().min(2, "Enter a city."),
+  state: z.string().trim().min(2, "Enter a state."),
+  postcode: z.string().trim().min(4, "Enter a postcode."),
+  guests: z.number().int().min(1),
+  bedrooms: z.number().int().min(0),
+  beds: z.number().int().min(1),
+  bathrooms: z.number().min(1),
+  basePrice: z.number().positive(),
+  cleaningFee: z.number().min(0),
+  serviceFee: z.number().min(0),
+  serviceFeePercent: z.number().min(0).max(100).optional(),
+  taxPercent: z.number().min(0).max(100).optional(),
+  minimumStay: z.number().int().min(1),
+  bookingMode: z.enum(["request", "instant"]),
+});

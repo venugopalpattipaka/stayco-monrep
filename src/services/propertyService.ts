@@ -1,0 +1,284 @@
+import { properties } from "@/data/properties";
+import { firestore, isFirebaseConfigured } from "@/lib/firebase";
+import { getPropertyAvailability, hasUnavailableNight } from "@/services/availabilityService";
+import type { OwnerPropertyDraft } from "@/types/firestore";
+import type { Property, SearchFilters } from "@/types/property";
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  orderBy,
+  query,
+  startAfter,
+  where,
+  type DocumentSnapshot,
+  type QueryConstraint,
+} from "firebase/firestore";
+
+export interface PropertyRepository {
+  search(
+    filters: SearchFilters,
+    cursor?: DocumentSnapshot,
+  ): Promise<{
+    items: Property[];
+    cursor: DocumentSnapshot | null;
+  }>;
+  getBySlug(slug: string): Promise<Property | null>;
+  featured(limit: number): Promise<Property[]>;
+  similar(property: Property, limit: number): Promise<Property[]>;
+}
+function matches(property: Property, filters: SearchFilters) {
+  const text = `${property.title} ${property.location} ${property.type}`.toLowerCase();
+  return (
+    (!filters.destination || text.includes(filters.destination.toLowerCase())) &&
+    (!filters.guests || property.guests >= filters.guests) &&
+    (!filters.types.length || filters.types.includes(property.type)) &&
+    (!filters.minPrice || property.pricePerNight >= filters.minPrice) &&
+    (!filters.maxPrice || property.pricePerNight <= filters.maxPrice) &&
+    (!filters.bedrooms || property.bedrooms >= filters.bedrooms) &&
+    (!filters.starRatings.length ||
+      (property.starRating !== undefined &&
+        filters.starRatings.includes(Math.round(property.starRating)))) &&
+    (!filters.reviewScores.length ||
+      (property.reviewScore !== undefined &&
+        filters.reviewScores.some((score) => property.reviewScore! >= score))) &&
+    filters.amenities.every((amenity) => property.amenities.includes(amenity)) &&
+    (!filters.instantBook || property.instantBook)
+  );
+}
+function sort(items: Property[], sortBy: SearchFilters["sort"]) {
+  return sortBy === "price-low"
+    ? [...items].sort((a, b) => a.pricePerNight - b.pricePerNight)
+    : sortBy === "price-high"
+      ? [...items].sort((a, b) => b.pricePerNight - a.pricePerNight)
+      : items;
+}
+async function datesWork(property: Property, filters: SearchFilters) {
+  if (!filters.checkIn || !filters.checkOut) return true;
+  return !hasUnavailableNight(
+    await getPropertyAvailability(property.id),
+    filters.checkIn,
+    filters.checkOut,
+  );
+}
+function toProperty(id: string, value: OwnerPropertyDraft & Record<string, unknown>): Property {
+  const imageUrls = value.images?.map((image) => image.url) ?? [];
+  const units = Array.isArray(value.units)
+    ? value.units.flatMap((unit) => {
+        if (!unit || typeof unit !== "object") return [];
+        const item = unit as Record<string, unknown>;
+        const price = Number(item.pricePerNight);
+        const maxGuests = Number(item.maxGuests);
+        if (
+          typeof item.name !== "string" ||
+          !item.name.trim() ||
+          !Number.isFinite(price) ||
+          price <= 0 ||
+          !Number.isInteger(maxGuests) ||
+          maxGuests < 1
+        )
+          return [];
+        return [
+          {
+            name: item.name,
+            quantity: Math.max(1, Number(item.quantity ?? 1)),
+            maxGuests,
+            bedrooms: Number(item.bedrooms ?? 1),
+            bathrooms: Number(item.bathrooms ?? 1),
+            pricePerNight: price,
+          },
+        ];
+      })
+    : undefined;
+  const unitCapacity =
+    units?.reduce((total, unit) => total + unit.maxGuests * unit.quantity, 0) ?? 0;
+  const basePrice = Number(value.basePrice ?? 0);
+  const configuredWeekendRate =
+    typeof value.weekendNightlyRate === "number"
+      ? value.weekendNightlyRate
+      : Number(value.weekendPremium ?? 0) > 0
+        ? Math.round(basePrice * (1 + Number(value.weekendPremium) / 100))
+        : undefined;
+  return {
+    id,
+    slug: String(value.slug ?? id),
+    title: value.name,
+    location: `${value.city}, ${value.state}`,
+    publicLocation: typeof value.publicLocation === "string" ? value.publicLocation : "",
+    transportDetails: typeof value.transportDetails === "string" ? value.transportDetails : "",
+    region: value.city,
+    type: value.category as Property["type"],
+    pricePerNight: basePrice,
+    cleaningFee: value.cleaningFee,
+    minimumStay: value.minimumStay,
+    includedGuests: Number(value.includedGuests ?? value.guests),
+    extraGuestFee: Number(value.extraGuestFee ?? 0),
+    weekendNightlyRate: configuredWeekendRate,
+    weekendPremium: Number(value.weekendPremium ?? 0),
+    serviceFeePercent: Number(value.serviceFeePercent ?? 8),
+    taxPercent: Number(value.taxPercent ?? 0),
+    bedrooms: value.bedrooms,
+    beds: value.beds,
+    bathrooms: value.bathrooms,
+    guests: unitCapacity || value.guests,
+    images: imageUrls.length
+      ? imageUrls
+      : [
+          "https://images.unsplash.com/photo-1600607687939-ce8a6c25118c?auto=format&fit=crop&w=1400&q=85",
+        ],
+    summary: value.description,
+    description: value.description,
+    highlights: [],
+    amenities: value.amenities,
+    houseRules: value.houseRules,
+    checkIn: value.checkIn,
+    checkOut: value.checkOut,
+    cancellationPolicy: value.cancellationPolicy,
+    instantBook: value.bookingMode === "instant",
+    individualUnitBookingEnabled: value.individualUnitBookingEnabled === true,
+    units,
+    verified: value.verificationStatus === "verified",
+    starRating: Number.isFinite(Number(value.starRating ?? value.rating))
+      ? Number(value.starRating ?? value.rating)
+      : undefined,
+    reviewScore: Number.isFinite(Number(value.reviewScore)) ? Number(value.reviewScore) : undefined,
+    availability: {
+      label: "Check dates for availability",
+      detail: "Availability reflects owner blocks and confirmed bookings.",
+    },
+    host: {
+      name: String(value.hostName ?? "StayCo host"),
+      role: "Property host",
+      note: `${Number(value.hostPropertyCount ?? 1)} ${Number(value.hostPropertyCount ?? 1) === 1 ? "property" : "properties"} hosted on StayCo`,
+    },
+  };
+}
+async function filterAvailable(items: Property[], filters: SearchFilters) {
+  const results = await Promise.all(
+    items.map(async (property) => ((await datesWork(property, filters)) ? property : null)),
+  );
+  return results.filter((item): item is Property => item !== null);
+}
+export const developmentPropertyRepository: PropertyRepository = {
+  async search(filters) {
+    return {
+      items: await filterAvailable(
+        sort(
+          properties.filter((property) => matches(property, filters)),
+          filters.sort,
+        ),
+        filters,
+      ),
+      cursor: null,
+    };
+  },
+  async getBySlug(slug) {
+    return properties.find((property) => property.slug === slug) ?? null;
+  },
+  async featured(size) {
+    return properties.slice(0, size);
+  },
+  async similar(property, size) {
+    return properties
+      .filter((item) => item.slug !== property.slug && item.type === property.type)
+      .slice(0, size);
+  },
+};
+export const firestorePropertyRepository: PropertyRepository = {
+  async search(filters, cursor) {
+    if (!firestore) return { items: [], cursor: null };
+    const constraints: QueryConstraint[] = [
+      where("status", "==", "published"),
+      where("approvalStatus", "==", "approved"),
+      orderBy("publishedAt", "desc"),
+      limit(24),
+    ];
+    if (cursor) constraints.push(startAfter(cursor));
+    const result = await getDocs(query(collection(firestore, "properties"), ...constraints));
+    const candidates = sort(
+      result.docs
+        .map((item) =>
+          toProperty(item.id, item.data() as OwnerPropertyDraft & Record<string, unknown>),
+        )
+        .filter((property) => matches(property, filters)),
+      filters.sort,
+    );
+    return {
+      items: await filterAvailable(candidates, filters),
+      cursor: result.docs[result.docs.length - 1] ?? null,
+    };
+  },
+  async getBySlug(slug) {
+    if (!firestore) return null;
+    const direct = await getDoc(doc(firestore, "properties", slug));
+    if (
+      direct.exists() &&
+      direct.data().status === "published" &&
+      direct.data().approvalStatus === "approved"
+    ) {
+      return toProperty(direct.id, direct.data() as OwnerPropertyDraft & Record<string, unknown>);
+    }
+    const result = await getDocs(
+      query(
+        collection(firestore, "properties"),
+        where("slug", "==", slug),
+        where("status", "==", "published"),
+        where("approvalStatus", "==", "approved"),
+        limit(1),
+      ),
+    );
+    const item = result.docs[0];
+    return item
+      ? toProperty(item.id, item.data() as OwnerPropertyDraft & Record<string, unknown>)
+      : null;
+  },
+  async featured(size) {
+    return (
+      await this.search({
+        destination: "",
+        checkIn: "",
+        checkOut: "",
+        guests: null,
+        types: [],
+        minPrice: null,
+        maxPrice: null,
+        bedrooms: null,
+        bathrooms: null,
+        starRatings: [],
+        reviewScores: [],
+        amenities: [],
+        instantBook: false,
+        sort: "recommended",
+        view: "grid",
+      })
+    ).items.slice(0, size);
+  },
+  async similar(property, size) {
+    return (
+      await this.search({
+        destination: property.region,
+        checkIn: "",
+        checkOut: "",
+        guests: null,
+        types: [],
+        minPrice: null,
+        maxPrice: null,
+        bedrooms: null,
+        bathrooms: null,
+        starRatings: [],
+        reviewScores: [],
+        amenities: [],
+        instantBook: false,
+        sort: "recommended",
+        view: "grid",
+      })
+    ).items
+      .filter((item) => item.id !== property.id)
+      .slice(0, size);
+  },
+};
+export const publicPropertyRepository = isFirebaseConfigured
+  ? firestorePropertyRepository
+  : developmentPropertyRepository;

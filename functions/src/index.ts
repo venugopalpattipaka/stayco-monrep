@@ -1,0 +1,2204 @@
+import { initializeApp } from "firebase-admin/app";
+import { getAuth, type UserRecord } from "firebase-admin/auth";
+import { getFirestore } from "firebase-admin/firestore";
+import { FieldValue, Timestamp } from "firebase-admin/firestore";
+import { onCall, onRequest, HttpsError } from "firebase-functions/https";
+import { onDocumentWritten } from "firebase-functions/firestore";
+import { onSchedule } from "firebase-functions/scheduler";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import Razorpay from "razorpay";
+import { z } from "zod";
+import { submittedUnitFields } from "./domain/submittedUnits.js";
+import { setUnitBookingEnabled } from "./unitBookingControl.js";
+import { setupUnitInventory } from "./unitInventorySetup.js";
+import { ensureCustomerReference } from "./customerReferences.js";
+export { assignBookingReference, assignGuestRecordId } from "./customerReferences.js";
+export { ownerUnitBookingControl } from "./unitBookingControl.js";
+import { paymentSecrets, webhookSecrets } from "./paymentSecrets.js";
+import { unitBookingWorker, unitBookingService } from "./individualBookingApi.js";
+import { notify } from "./notifications.js";
+import { createCheckInCode } from "./checkIn.js";
+export { individualBooking, processIndividualRefunds } from "./individualBookingApi.js";
+export { checkInBooking } from "./checkIn.js";
+
+initializeApp();
+export { unitDetails } from "./unitDetailsApi.js";
+export { manageUnitCatalogue } from "./unitCatalogue.js";
+export { inventoryCommand } from "./inventoryService.js";
+export { adminWorkspace } from "./adminWorkspace.js";
+export { sendAdminTestEmail } from "./email.js";
+export {
+  manageEmailTemplates,
+  queueWelcomeEmails,
+  queueBookingEmails,
+  queuePaymentEmails,
+  scheduleStayEmails,
+  deliverWorkflowEmails,
+} from "./workflowEmails.js";
+export {
+  queueAdminPropertyEmails,
+  notifyPendingPropertyChanges,
+  queueAdminHostEmails,
+  queueAdminSupportEmails,
+} from "./workflowEmails.js";
+const assignableRoles = [
+  "guest",
+  "owner",
+  "super_admin",
+  "operations_admin",
+  "property_reviewer",
+  "finance_admin",
+  "support_agent",
+  "content_manager",
+  "analyst",
+] as const;
+const staffRoleNames = [
+  "super_admin",
+  "operations_admin",
+  "property_reviewer",
+  "finance_admin",
+  "support_agent",
+  "content_manager",
+  "analyst",
+] as const;
+const customStaffRolePattern = /^custom_[a-z0-9_]{3,40}$/;
+function isStaffRoleName(role: string) {
+  return (
+    staffRoleNames.includes(role as (typeof staffRoleNames)[number]) ||
+    customStaffRolePattern.test(role)
+  );
+}
+function isKnownRole(role: string) {
+  return role === "guest" || role === "owner" || isStaffRoleName(role);
+}
+const roleIdentifierSchema = z
+  .string()
+  .refine(
+    (role) =>
+      assignableRoles.includes(role as (typeof assignableRoles)[number]) ||
+      customStaffRolePattern.test(role),
+    "Invalid role identifier.",
+  );
+const staffRoleIdentifierSchema = z
+  .string()
+  .refine(
+    (role) =>
+      staffRoleNames.includes(role as (typeof staffRoleNames)[number]) ||
+      customStaffRolePattern.test(role),
+    "Invalid staff role identifier.",
+  );
+const staffPermissions = [
+  "properties.read",
+  "properties.review",
+  "properties.approve",
+  "properties.publish",
+  "properties.suspend",
+  "owners.read",
+  "owners.verify",
+  "owners.suspend",
+  "guests.read",
+  "guests.suspend",
+  "bookings.read",
+  "bookings.manage",
+  "bookings.cancel",
+  "payments.read",
+  "refunds.initiate",
+  "refunds.approve",
+  "payouts.manage",
+  "support.manage",
+  "content.manage",
+  "reports.export",
+  "staff.manage",
+  "roles.manage",
+  "settings.manage",
+  "audit.read",
+  "system.emergency_control",
+] as const;
+const defaultRolePermissions: Record<string, readonly string[]> = {
+  super_admin: staffPermissions,
+  operations_admin: [
+    "properties.read",
+    "properties.review",
+    "properties.approve",
+    "properties.publish",
+    "properties.suspend",
+    "owners.read",
+    "owners.verify",
+    "owners.suspend",
+    "guests.read",
+    "guests.suspend",
+    "bookings.read",
+    "bookings.manage",
+    "bookings.cancel",
+    "support.manage",
+    "audit.read",
+  ],
+  property_reviewer: ["properties.read", "properties.review", "properties.approve", "owners.read"],
+  finance_admin: [
+    "payments.read",
+    "refunds.initiate",
+    "refunds.approve",
+    "payouts.manage",
+    "reports.export",
+    "audit.read",
+  ],
+  support_agent: ["guests.read", "bookings.read", "support.manage"],
+  content_manager: ["content.manage"],
+  analyst: ["reports.export"],
+};
+const roleSchema = z.object({
+  uid: z.string().min(1),
+  role: roleIdentifierSchema,
+});
+const quoteSchema = z.object({
+  propertyId: z.string().min(1),
+  checkIn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  checkOut: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  guests: z.number().int().positive(),
+});
+
+const businessIdCounters = "systemCounters";
+
+export function propertyPrefix(name: string) {
+  const words =
+    name
+      .normalize("NFKD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toUpperCase()
+      .match(/[A-Z]+/g) ?? [];
+  return `${words[0]?.[0] ?? "P"}${words[1]?.[0] ?? "X"}`;
+}
+
+async function nextBusinessId(kind: "property" | "owner", prefix = "") {
+  const db = getFirestore();
+  return db.runTransaction(async (transaction) => {
+    const counterRef = db.collection(businessIdCounters).doc(kind);
+    const counter = await transaction.get(counterRef);
+    const next = Number(counter.data()?.next ?? 0) + 1;
+    if (!Number.isSafeInteger(next) || next < 1 || next > (kind === "property" ? 99999 : 999999))
+      throw new HttpsError(
+        "resource-exhausted",
+        "The reference ID sequence needs administrator attention.",
+      );
+    transaction.set(counterRef, { next, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+    return `${prefix}${String(next).padStart(kind === "property" ? 5 : 6, "0")}`;
+  });
+}
+
+async function ensureOwnerRecordId(ownerId: string) {
+  const db = getFirestore();
+  return db.runTransaction(async (transaction) => {
+    const ownerRef = db.collection("users").doc(ownerId);
+    const owner = await transaction.get(ownerRef);
+    if (!owner.exists) throw new HttpsError("not-found", "Owner profile not found.");
+    const existing = owner.data()?.ownerRecordId;
+    if (typeof existing === "string" && /^\d{6}$/.test(existing)) return existing;
+    const counterRef = db.collection(businessIdCounters).doc("owner");
+    const counter = await transaction.get(counterRef);
+    const next = Number(counter.data()?.next ?? 0) + 1;
+    if (!Number.isSafeInteger(next) || next < 1 || next > 999999)
+      throw new HttpsError(
+        "resource-exhausted",
+        "The owner reference ID sequence needs administrator attention.",
+      );
+    const ownerRecordId = String(next).padStart(6, "0");
+    transaction.set(counterRef, { next, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+    transaction.set(
+      ownerRef,
+      { ownerRecordId, updatedAt: FieldValue.serverTimestamp() },
+      { merge: true },
+    );
+    return ownerRecordId;
+  });
+}
+
+async function ensurePropertyRecordId(
+  propertyRef: FirebaseFirestore.DocumentReference,
+  name: string,
+) {
+  const property = await propertyRef.get();
+  const data = property.data() ?? {};
+  if (!property.exists) throw new HttpsError("not-found", "Property not found.");
+  const ownerRecordId =
+    typeof data.ownerRecordId === "string"
+      ? data.ownerRecordId
+      : typeof data.ownerId === "string"
+        ? await ensureOwnerRecordId(data.ownerId)
+        : null;
+  return getFirestore().runTransaction(async (transaction) => {
+    const current = await transaction.get(propertyRef);
+    if (!current.exists) throw new HttpsError("not-found", "Property not found.");
+    if (current.get("ownerId") !== data.ownerId)
+      throw new HttpsError("aborted", "Property owner changed. Retry assignment.");
+    const existing = current.get("propertyRecordId");
+    if (typeof existing === "string" && /^[A-Z0-9]{2}\d{5}$/.test(existing)) {
+      if (ownerRecordId && current.get("ownerRecordId") !== ownerRecordId)
+        transaction.update(propertyRef, { ownerRecordId, updatedAt: FieldValue.serverTimestamp() });
+      return existing;
+    }
+    const counterRef = getFirestore().collection(businessIdCounters).doc("property");
+    const counter = await transaction.get(counterRef);
+    const next = Number(counter.get("next") ?? 0) + 1;
+    if (!Number.isSafeInteger(next) || next < 1 || next > 99999)
+      throw new HttpsError(
+        "resource-exhausted",
+        "The property reference ID sequence needs administrator attention.",
+      );
+    const propertyRecordId = `${propertyPrefix(name)}${String(next).padStart(5, "0")}`;
+    transaction.set(counterRef, { next, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+    transaction.update(propertyRef, {
+      propertyRecordId,
+      ...(ownerRecordId ? { ownerRecordId } : {}),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    return propertyRecordId;
+  });
+}
+
+/** Adds a stable display ID after owner-created drafts receive a property name. */
+export const assignPropertyRecordId = onDocumentWritten(
+  { document: "properties/{propertyId}", region: "asia-south1" },
+  async (event) => {
+    if (!event.data?.after.exists) return;
+    const property = event.data.after.data();
+    if (!property) return;
+    if (typeof property.propertyRecordId === "string") return;
+    const name = String(property.name ?? property.title ?? "").trim();
+    if (name) await ensurePropertyRecordId(event.data.after.ref, name);
+  },
+);
+
+/** Firebase UIDs remain internal; this is the staff-facing Owner ID. */
+export const assignOwnerRecordId = onDocumentWritten(
+  { document: "users/{ownerId}", region: "asia-south1" },
+  async (event) => {
+    if (!event.data?.after.exists) return;
+    const user = event.data.after.data();
+    if (!user) return;
+    if (user.role === "owner" && typeof user.ownerRecordId !== "string")
+      await ensureOwnerRecordId(event.params.ownerId);
+  },
+);
+const contactCaseSchema = z.object({
+  name: z.string().trim().min(2).max(80),
+  email: z.string().trim().email().max(254),
+  category: z.enum(["question", "suggestion", "hosting", "collaboration", "other"]),
+  subject: z.string().trim().min(3).max(160),
+  message: z.string().trim().min(20).max(4000),
+});
+
+function dateRange(checkIn: string, checkOut: string) {
+  const start = new Date(`${checkIn}T00:00:00Z`);
+  const end = new Date(`${checkOut}T00:00:00Z`);
+  if (end <= start) throw new HttpsError("invalid-argument", "Check-out must follow check-in.");
+  const dates: string[] = [];
+  for (const current = start; current < end; current.setUTCDate(current.getUTCDate() + 1))
+    dates.push(current.toISOString().slice(0, 10));
+  return dates;
+}
+
+function indiaToday() {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+}
+
+function asNumber(value: unknown, fallback = 0) {
+  return typeof value === "number" && Number.isFinite(value) ? value : fallback;
+}
+
+/** Public contact requests are validated server-side and remain staff-only in Firestore. */
+export const createSupportCase = onCall({ region: "asia-south1" }, async (request) => {
+  const parsed = contactCaseSchema.safeParse(request.data);
+  if (!parsed.success) {
+    throw new HttpsError(
+      "invalid-argument",
+      "Please provide your name, a valid email address, subject, and message.",
+    );
+  }
+
+  const supportCase = getFirestore().collection("supportCases").doc();
+  await supportCase.set({
+    ...parsed.data,
+    requesterId: request.auth?.uid ?? null,
+    source: "contact_form",
+    status: "open",
+    createdAt: FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+  return { caseId: supportCase.id };
+});
+
+/** Role grants are limited to Super Admin. Bootstrap is a one-time, verified-email recovery path. */
+export const setUserRole = onCall({ region: "asia-south1" }, async (request) => {
+  const result = roleSchema.safeParse(request.data);
+  if (!result.success) throw new HttpsError("invalid-argument", "Invalid role request.");
+  const db = getFirestore();
+  const configuredBootstrapEmail = process.env.SUPER_ADMIN_EMAIL?.trim().toLowerCase();
+  const existingSuperAdmin = await db
+    .collection("users")
+    .where("role", "==", "super_admin")
+    .limit(1)
+    .get();
+  const canBootstrap =
+    result.data.role === "super_admin" &&
+    result.data.uid === request.auth?.uid &&
+    request.auth?.token.email_verified === true &&
+    Boolean(configuredBootstrapEmail) &&
+    String(request.auth?.token.email ?? "").toLowerCase() === configuredBootstrapEmail &&
+    existingSuperAdmin.empty;
+  if (request.auth?.token.role !== "super_admin" && !canBootstrap)
+    throw new HttpsError("permission-denied", "Super Admin access is required.");
+  await getAuth().setCustomUserClaims(result.data.uid, {
+    role: result.data.role,
+  });
+  await db.collection("users").doc(result.data.uid).set(
+    {
+      role: result.data.role,
+      updatedAt: FieldValue.serverTimestamp(),
+    },
+    { merge: true },
+  );
+  return { ok: true };
+});
+
+/** Recalculates a quote from Firestore data. The browser must never authorise a total. */
+export const quoteStay = onCall({ region: "asia-south1" }, async (request) => {
+  const parsed = quoteSchema.safeParse(request.data);
+  if (!parsed.success) throw new HttpsError("invalid-argument", "Invalid quote request.");
+  const input = parsed.data;
+  const propertySnapshot = await getFirestore()
+    .collection("properties")
+    .doc(input.propertyId)
+    .get();
+  if (!propertySnapshot.exists) throw new HttpsError("not-found", "Property not found.");
+  const property = propertySnapshot.data() ?? {};
+  if (property.status !== "published" || property.approvalStatus !== "approved")
+    throw new HttpsError("failed-precondition", "This property is not bookable.");
+  if (input.guests > asNumber(property.guests))
+    throw new HttpsError("invalid-argument", "This stay cannot accommodate that many guests.");
+
+  const dates = dateRange(input.checkIn, input.checkOut);
+  if (dates.length < asNumber(property.minimumStay, 1))
+    throw new HttpsError(
+      "invalid-argument",
+      "This stay does not meet the minimum-night requirement.",
+    );
+  if (
+    input.checkIn < indiaToday() ||
+    (property.allowSameDayBooking === false && input.checkIn === indiaToday())
+  )
+    throw new HttpsError("failed-precondition", "These dates cannot be booked.");
+  const advanceBookingDays = asNumber(property.advanceBookingDays);
+  if (advanceBookingDays) {
+    const latest = new Date(`${indiaToday()}T00:00:00Z`);
+    latest.setUTCDate(latest.getUTCDate() + advanceBookingDays);
+    if (input.checkIn > latest.toISOString().slice(0, 10))
+      throw new HttpsError(
+        "failed-precondition",
+        "These dates are outside the advance-booking window.",
+      );
+  }
+
+  const inventory = await Promise.all(
+    dates.map((date) =>
+      getFirestore().collection("availabilityDays").doc(`${input.propertyId}_${date}`).get(),
+    ),
+  );
+  if (inventory.some((day) => ["held", "booked"].includes(String(day.data()?.status))))
+    throw new HttpsError("failed-precondition", "One or more nights are no longer available.");
+  const holds = await getFirestore()
+    .collection("bookingHolds")
+    .where("propertyId", "==", input.propertyId)
+    .where("status", "==", "held")
+    .where("expiresAt", ">", new Date())
+    .get();
+  if (
+    holds.docs.some((hold) => {
+      const value = hold.data();
+      return dateRange(String(value.checkIn), String(value.checkOut)).some((date) =>
+        dates.includes(date),
+      );
+    })
+  )
+    throw new HttpsError("failed-precondition", "One or more nights are temporarily held.");
+
+  const dateRates =
+    property.dateRates && typeof property.dateRates === "object"
+      ? (property.dateRates as Record<string, unknown>)
+      : {};
+  const nightlyRates = dates.map((date) => {
+    const override = asNumber(dateRates[date], -1);
+    if (override >= 0) return override;
+    const weekday = new Date(`${date}T00:00:00Z`).getUTCDay();
+    return weekday === 0 || weekday === 6
+      ? asNumber(
+          property.weekendNightlyRate,
+          Math.round(asNumber(property.basePrice) * (1 + asNumber(property.weekendPremium) / 100)),
+        )
+      : asNumber(property.basePrice);
+  });
+  const accommodation = nightlyRates.reduce((sum, rate) => sum + rate, 0);
+  const extraGuestFee =
+    Math.max(0, input.guests - asNumber(property.includedGuests, asNumber(property.guests))) *
+    asNumber(property.extraGuestFee) *
+    dates.length;
+  const cleaningFee = asNumber(property.cleaningFee);
+  const serviceFee = Math.round(
+    ((accommodation + extraGuestFee) * asNumber(property.serviceFeePercent, 8)) / 100,
+  );
+  const discount = asNumber(property.discountAmount);
+  const taxes = Math.round(
+    (Math.max(0, accommodation + extraGuestFee + serviceFee - discount) *
+      asNumber(property.taxPercent)) /
+      100,
+  );
+  return {
+    checkIn: input.checkIn,
+    checkOut: input.checkOut,
+    nights: dates.length,
+    nightlyRates,
+    accommodation,
+    cleaningFee,
+    extraGuestFee,
+    serviceFee,
+    taxes,
+    discount,
+    total: accommodation + cleaningFee + extraGuestFee + serviceFee + taxes - discount,
+    currency: "INR",
+  };
+});
+
+const bookingSchema = quoteSchema.extend({
+  guestDetails: z.object({
+    fullName: z.string().trim().min(2),
+    email: z.string().email(),
+    phone: z.string().trim().min(8).max(20),
+  }),
+  acceptedTerms: z.literal(true),
+  acceptedCancellation: z.literal(true),
+});
+const ownerDecisionSchema = z.object({
+  bookingId: z.string().min(1),
+  decision: z.enum(["accept", "reject"]),
+});
+const paymentVerificationSchema = z.object({
+  bookingId: z.string().min(1),
+  razorpayOrderId: z.string().min(1),
+  razorpayPaymentId: z.string().min(1),
+  razorpaySignature: z.string().min(1),
+});
+const holdMinutes = 15;
+type RazorpayPaymentEntity = {
+  id?: string;
+  order_id?: string;
+  status?: string;
+};
+type RazorpayPaymentFetch = RazorpayPaymentEntity & {
+  amount?: number;
+  currency?: string;
+};
+type RazorpayWebhookPayload = {
+  event?: string;
+  payload?: { payment?: { entity?: RazorpayPaymentEntity } };
+};
+
+function razorpay() {
+  const keyId = process.env.RAZORPAY_KEY_ID;
+  const keySecret = process.env.RAZORPAY_KEY_SECRET;
+  if (!keyId || !keySecret)
+    throw new HttpsError("failed-precondition", "Payments are not configured.");
+  return new Razorpay({ key_id: keyId, key_secret: keySecret });
+}
+
+function paymentSignatureIsValid(orderId: string, paymentId: string, signature: string) {
+  const secret = process.env.RAZORPAY_KEY_SECRET;
+  if (!secret) return false;
+  const expected = createHmac("sha256", secret).update(`${orderId}|${paymentId}`).digest("hex");
+  return (
+    expected.length === signature.length &&
+    timingSafeEqual(Buffer.from(expected), Buffer.from(signature))
+  );
+}
+
+function webhookSignatureIsValid(rawBody: Buffer, signature: string | undefined) {
+  const secret = process.env.RAZORPAY_WEBHOOK_SECRET;
+  if (!secret || !signature) return false;
+  const expected = createHmac("sha256", secret).update(rawBody).digest("hex");
+  return (
+    expected.length === signature.length &&
+    timingSafeEqual(Buffer.from(expected), Buffer.from(signature))
+  );
+}
+
+function event(
+  db: FirebaseFirestore.Firestore,
+  bookingId: string,
+  booking: FirebaseFirestore.DocumentData,
+  fromStatus: string | null,
+  toStatus: string,
+  actorId: string,
+  eventType: string,
+  metadata: Record<string, string> = {},
+) {
+  return db.collection("bookingEvents").doc().set({
+    bookingId,
+    propertyId: booking.propertyId,
+    guestId: booking.guestId,
+    fromStatus,
+    toStatus,
+    actorId,
+    eventType,
+    metadata,
+    createdAt: FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+}
+
+function inventoryReference(propertyId: string, date: string) {
+  return getFirestore().collection("availabilityDays").doc(`${propertyId}_${date}`);
+}
+
+async function calculateBookingQuote(
+  property: FirebaseFirestore.DocumentData,
+  input: z.infer<typeof quoteSchema>,
+) {
+  if (input.guests > asNumber(property.guests))
+    throw new HttpsError("invalid-argument", "This stay cannot accommodate that many guests.");
+  const dates = dateRange(input.checkIn, input.checkOut);
+  if (dates.length < asNumber(property.minimumStay, 1))
+    throw new HttpsError(
+      "invalid-argument",
+      "This stay does not meet the minimum-night requirement.",
+    );
+  if (
+    input.checkIn < indiaToday() ||
+    (property.allowSameDayBooking === false && input.checkIn === indiaToday())
+  )
+    throw new HttpsError("failed-precondition", "These dates cannot be booked.");
+  const dateRates =
+    property.dateRates && typeof property.dateRates === "object"
+      ? (property.dateRates as Record<string, unknown>)
+      : {};
+  const nightlyRates = dates.map((date) => {
+    const override = asNumber(dateRates[date], -1);
+    if (override >= 0) return override;
+    const weekday = new Date(`${date}T00:00:00Z`).getUTCDay();
+    return weekday === 0 || weekday === 6
+      ? asNumber(
+          property.weekendNightlyRate,
+          Math.round(asNumber(property.basePrice) * (1 + asNumber(property.weekendPremium) / 100)),
+        )
+      : asNumber(property.basePrice);
+  });
+  const accommodation = nightlyRates.reduce((total, rate) => total + rate, 0);
+  const extraGuestFee =
+    Math.max(0, input.guests - asNumber(property.includedGuests, asNumber(property.guests))) *
+    asNumber(property.extraGuestFee) *
+    dates.length;
+  const cleaningFee = asNumber(property.cleaningFee);
+  const serviceFee = Math.round(
+    ((accommodation + extraGuestFee) * asNumber(property.serviceFeePercent, 8)) / 100,
+  );
+  const discount = asNumber(property.discountAmount);
+  const taxes = Math.round(
+    (Math.max(0, accommodation + extraGuestFee + serviceFee - discount) *
+      asNumber(property.taxPercent)) /
+      100,
+  );
+  return {
+    dates,
+    total: accommodation + cleaningFee + extraGuestFee + serviceFee + taxes - discount,
+    breakdown: {
+      accommodation,
+      cleaningFee,
+      extraGuestFee,
+      serviceFee,
+      taxes,
+      discount,
+      nights: dates.length,
+    },
+  };
+}
+
+async function createPaymentOrder(bookingId: string, amount: number) {
+  const order = await razorpay().orders.create({
+    amount: Math.round(amount * 100),
+    currency: "INR",
+    receipt: bookingId,
+    notes: { bookingId },
+  });
+  return { id: order.id, amount: order.amount, currency: order.currency };
+}
+
+async function startPayment(bookingId: string) {
+  const db = getFirestore();
+  const bookingRef = db.collection("bookings").doc(bookingId);
+  const bookingSnapshot = await bookingRef.get();
+  if (!bookingSnapshot.exists) throw new HttpsError("not-found", "Booking not found.");
+  const booking = bookingSnapshot.data() ?? {};
+  if (!["payment_pending", "owner_accepted"].includes(String(booking.status)))
+    throw new HttpsError("failed-precondition", "This booking cannot be paid for.");
+  if (booking.holdExpiresAt instanceof Timestamp && booking.holdExpiresAt.toMillis() <= Date.now())
+    throw new HttpsError("failed-precondition", "This payment window has expired.");
+  const order = await createPaymentOrder(bookingId, asNumber(booking.totalAmount));
+  await bookingRef.update({
+    status: "payment_processing",
+    razorpayOrderId: order.id,
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+  await db.collection("payments").doc(bookingId).set(
+    {
+      bookingId,
+      guestId: booking.guestId,
+      status: "pending",
+      amount: order.amount,
+      amountRupees: booking.totalAmount,
+      currency: "INR",
+      razorpayOrderId: order.id,
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    },
+    { merge: true },
+  );
+  await event(
+    db,
+    bookingId,
+    booking,
+    String(booking.status),
+    "payment_processing",
+    "system",
+    "payment_order_created",
+    { razorpayOrderId: order.id },
+  );
+  return {
+    bookingId,
+    orderId: order.id,
+    amount: order.amount,
+    currency: "INR",
+    keyId: process.env.RAZORPAY_KEY_ID ?? "",
+  };
+}
+
+/** Creates either a request or an atomic payment hold. Client values are always revalidated. */
+export const createBooking = onCall(
+  { region: "asia-south1", secrets: paymentSecrets },
+  async (request) => {
+    if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in to continue.");
+    const parsed = bookingSchema.safeParse(request.data);
+    if (!parsed.success)
+      throw new HttpsError("invalid-argument", "Please check the booking details.");
+    const input = parsed.data;
+    const db = getFirestore();
+    const propertyRef = db.collection("properties").doc(input.propertyId);
+    const bookingRef = db.collection("bookings").doc();
+    const holdRef = db.collection("bookingHolds").doc(bookingRef.id);
+    let bookingMode = "request";
+    await db.runTransaction(async (transaction) => {
+      const propertySnapshot = await transaction.get(propertyRef);
+      if (!propertySnapshot.exists) throw new HttpsError("not-found", "Property not found.");
+      const property = propertySnapshot.data() ?? {};
+      if (property.individualUnitBookingEnabled === true || property.inventoryVersion === 2)
+        throw new HttpsError(
+          "failed-precondition",
+          "Select an individual unit before booking this property.",
+        );
+      if (property.status !== "published" || property.approvalStatus !== "approved")
+        throw new HttpsError("failed-precondition", "This property is not bookable.");
+      const quote = await calculateBookingQuote(property, input);
+      const inventory = await Promise.all(
+        quote.dates.map((date) => transaction.get(inventoryReference(input.propertyId, date))),
+      );
+      if (inventory.some((day) => ["held", "booked"].includes(String(day.data()?.status))))
+        throw new HttpsError(
+          "aborted",
+          "One or more nights were just booked. Please choose different dates.",
+        );
+      bookingMode = property.bookingMode === "instant" ? "instant" : "request";
+      const status = bookingMode === "instant" ? "payment_pending" : "requested";
+      const holdExpiresAt =
+        bookingMode === "instant" ? Timestamp.fromMillis(Date.now() + holdMinutes * 60_000) : null;
+      const booking = {
+        guestId: request.auth!.uid,
+        propertyId: input.propertyId,
+        ownerId: property.ownerId,
+        status,
+        bookingMode,
+        checkIn: input.checkIn,
+        checkOut: input.checkOut,
+        guestCount: input.guests,
+        guestDetails: input.guestDetails,
+        totalAmount: quote.total,
+        quote: quote.breakdown,
+        currency: "INR",
+        paymentStatus: "pending",
+        holdExpiresAt,
+        razorpayOrderId: null,
+        createdAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      };
+      transaction.set(bookingRef, booking);
+      if (bookingMode === "instant") {
+        transaction.set(holdRef, {
+          bookingId: bookingRef.id,
+          bookingRequestId: bookingRef.id,
+          guestId: request.auth!.uid,
+          propertyId: input.propertyId,
+          unitId: "default",
+          checkIn: input.checkIn,
+          checkOut: input.checkOut,
+          status: "held",
+          expiresAt: holdExpiresAt,
+          createdAt: FieldValue.serverTimestamp(),
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+        quote.dates.forEach((date) =>
+          transaction.set(
+            inventoryReference(input.propertyId, date),
+            {
+              propertyId: input.propertyId,
+              unitId: "default",
+              date,
+              status: "held",
+              bookingId: bookingRef.id,
+              price: null,
+              minimumStay: null,
+              updatedAt: FieldValue.serverTimestamp(),
+              createdAt: FieldValue.serverTimestamp(),
+            },
+            { merge: true },
+          ),
+        );
+      }
+    });
+    const booking = (await bookingRef.get()).data() ?? {};
+    await event(
+      db,
+      bookingRef.id,
+      booking,
+      null,
+      String(booking.status),
+      request.auth.uid,
+      bookingMode === "instant" ? "instant_booking_started" : "booking_requested",
+    );
+    await db.collection("auditLogs").doc().set({
+      actorId: request.auth.uid,
+      action: "booking_created",
+      targetType: "booking",
+      targetId: bookingRef.id,
+      status: "active",
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    if (bookingMode === "request") {
+      await notify(
+        booking.ownerId,
+        "New booking request",
+        "A guest has requested dates for your property.",
+      );
+      return { bookingId: bookingRef.id, mode: bookingMode };
+    }
+    return { ...(await startPayment(bookingRef.id)), mode: bookingMode };
+  },
+);
+
+export const decideBookingRequest = onCall(
+  { region: "asia-south1", secrets: paymentSecrets },
+  async (request) => {
+    const callerRole = String(request.auth?.token.role ?? "");
+    if (!request.auth || !["owner", "super_admin", "operations_admin"].includes(callerRole))
+      throw new HttpsError("permission-denied", "Owner access is required.");
+    const parsed = ownerDecisionSchema.safeParse(request.data);
+    if (!parsed.success) throw new HttpsError("invalid-argument", "Invalid booking decision.");
+    const db = getFirestore();
+    const bookingRef = db.collection("bookings").doc(parsed.data.bookingId);
+    const snapshot = await bookingRef.get();
+    if (!snapshot.exists) throw new HttpsError("not-found", "Booking not found.");
+    const booking = snapshot.data() ?? {};
+    if (callerRole === "owner" && booking.ownerId !== request.auth.uid)
+      throw new HttpsError("permission-denied", "This request belongs to another owner.");
+    if (booking.status !== "requested")
+      throw new HttpsError("failed-precondition", "This request has already been handled.");
+    if (parsed.data.decision === "reject") {
+      await bookingRef.update({
+        status: "owner_rejected",
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      await event(
+        db,
+        bookingRef.id,
+        booking,
+        "requested",
+        "owner_rejected",
+        request.auth.uid,
+        "owner_rejected",
+      );
+      await notify(
+        booking.guestId,
+        "Booking request declined",
+        "The host declined your booking request.",
+      );
+      return { bookingId: bookingRef.id, status: "owner_rejected" };
+    }
+    const expiresAt = Timestamp.fromMillis(Date.now() + holdMinutes * 60_000);
+    await db.runTransaction(async (transaction) => {
+      const property = await transaction.get(db.doc(`properties/${booking.propertyId}`));
+      if (
+        property.get("individualUnitBookingEnabled") === true ||
+        property.get("inventoryVersion") === 2
+      )
+        throw new HttpsError(
+          "failed-precondition",
+          "Legacy requests must be resolved before enabling individual bookings.",
+        );
+      const dates = dateRange(String(booking.checkIn), String(booking.checkOut));
+      const inventory = await Promise.all(
+        dates.map((date) => transaction.get(inventoryReference(String(booking.propertyId), date))),
+      );
+      if (inventory.some((day) => ["held", "booked"].includes(String(day.data()?.status))))
+        throw new HttpsError("aborted", "These dates are no longer available.");
+      transaction.update(bookingRef, {
+        status: "owner_accepted",
+        holdExpiresAt: expiresAt,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      transaction.set(db.collection("bookingHolds").doc(bookingRef.id), {
+        bookingId: bookingRef.id,
+        bookingRequestId: bookingRef.id,
+        guestId: booking.guestId,
+        propertyId: booking.propertyId,
+        unitId: "default",
+        checkIn: booking.checkIn,
+        checkOut: booking.checkOut,
+        status: "held",
+        expiresAt,
+        createdAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      dates.forEach((date) =>
+        transaction.set(
+          inventoryReference(String(booking.propertyId), date),
+          {
+            propertyId: booking.propertyId,
+            unitId: "default",
+            date,
+            status: "held",
+            bookingId: bookingRef.id,
+            price: null,
+            minimumStay: null,
+            updatedAt: FieldValue.serverTimestamp(),
+            createdAt: FieldValue.serverTimestamp(),
+          },
+          { merge: true },
+        ),
+      );
+    });
+    const payment = await startPayment(bookingRef.id);
+    await event(
+      db,
+      bookingRef.id,
+      booking,
+      "requested",
+      "owner_accepted",
+      request.auth.uid,
+      "owner_accepted",
+    );
+    await notify(
+      booking.guestId,
+      "Booking request accepted",
+      "Your payment window is now open to confirm this stay.",
+    );
+    return { ...payment, status: "payment_processing" };
+  },
+);
+
+async function confirmPayment(
+  bookingId: string,
+  orderId: string,
+  paymentId: string,
+  source: string,
+) {
+  const db = getFirestore();
+  const bookingRef = db.collection("bookings").doc(bookingId);
+  await db.runTransaction(async (transaction) => {
+    const snapshot = await transaction.get(bookingRef);
+    if (!snapshot.exists) throw new HttpsError("not-found", "Booking not found.");
+    const booking = snapshot.data() ?? {};
+    if (booking.status === "confirmed") return;
+    if (
+      booking.holdExpiresAt instanceof Timestamp &&
+      booking.holdExpiresAt.toMillis() <= Date.now()
+    )
+      throw new HttpsError("failed-precondition", "The payment window has expired.");
+    if (booking.razorpayOrderId !== orderId)
+      throw new HttpsError("permission-denied", "Payment order does not match this booking.");
+    const dates = dateRange(String(booking.checkIn), String(booking.checkOut));
+    const inventory = await Promise.all(
+      dates.map((date) => transaction.get(inventoryReference(String(booking.propertyId), date))),
+    );
+    if (
+      inventory.some(
+        (day) =>
+          String(day.data()?.bookingId) !== bookingId &&
+          ["held", "booked"].includes(String(day.data()?.status)),
+      )
+    )
+      throw new HttpsError("aborted", "The reserved dates are no longer available.");
+    transaction.update(bookingRef, {
+      status: "confirmed",
+      paymentStatus: "paid",
+      razorpayPaymentId: paymentId,
+      confirmedAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    createCheckInCode(transaction, bookingId, String(booking.guestId), db);
+    transaction.set(
+      db.collection("payments").doc(bookingId),
+      {
+        bookingId,
+        guestId: booking.guestId,
+        status: "paid",
+        amount: Math.round(asNumber(booking.totalAmount) * 100),
+        amountRupees: booking.totalAmount,
+        currency: "INR",
+        razorpayOrderId: orderId,
+        razorpayPaymentId: paymentId,
+        verifiedBy: source,
+        updatedAt: FieldValue.serverTimestamp(),
+        createdAt: FieldValue.serverTimestamp(),
+      },
+      { merge: true },
+    );
+    transaction.update(db.collection("bookingHolds").doc(bookingId), {
+      status: "confirmed",
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    dates.forEach((date) =>
+      transaction.set(
+        inventoryReference(String(booking.propertyId), date),
+        {
+          status: "booked",
+          bookingId,
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true },
+      ),
+    );
+  });
+  const booking = (await bookingRef.get()).data() ?? {};
+  await event(
+    db,
+    bookingId,
+    booking,
+    "payment_processing",
+    "confirmed",
+    "system",
+    "payment_verified",
+    { source, paymentId },
+  );
+  await Promise.all([
+    notify(
+      booking.guestId,
+      "Booking confirmed",
+      "Your payment was verified and your stay is confirmed.",
+    ),
+    notify(
+      booking.ownerId,
+      "Booking confirmed",
+      "A guest payment was verified for one of your stays.",
+    ),
+  ]);
+}
+
+async function assertCapturedPayment(bookingId: string, orderId: string, paymentId: string) {
+  const booking = await getFirestore().collection("bookings").doc(bookingId).get();
+  const payment = (await razorpay().payments.fetch(paymentId)) as unknown as RazorpayPaymentFetch;
+  if (
+    !booking.exists ||
+    payment.order_id !== orderId ||
+    payment.amount !== Math.round(asNumber(booking.data()?.totalAmount) * 100) ||
+    payment.currency !== "INR" ||
+    payment.status !== "captured"
+  )
+    throw new HttpsError("failed-precondition", "Payment is not captured for this booking.");
+}
+
+export const verifyBookingPayment = onCall(
+  { region: "asia-south1", secrets: paymentSecrets },
+  async (request) => {
+    if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in to continue.");
+    const parsed = paymentVerificationSchema.safeParse(request.data);
+    if (!parsed.success)
+      throw new HttpsError("invalid-argument", "Invalid payment verification data.");
+    const booking = await getFirestore().collection("bookings").doc(parsed.data.bookingId).get();
+    if (!booking.exists || booking.data()?.guestId !== request.auth.uid)
+      throw new HttpsError("permission-denied", "Booking access denied.");
+    if (
+      !paymentSignatureIsValid(
+        parsed.data.razorpayOrderId,
+        parsed.data.razorpayPaymentId,
+        parsed.data.razorpaySignature,
+      )
+    )
+      throw new HttpsError("permission-denied", "Payment signature could not be verified.");
+    if (booking.get("inventoryVersion") === 2) {
+      const user = await getAuth().getUser(request.auth.uid);
+      if (
+        user.disabled ||
+        !request.auth.token.auth_time ||
+        request.auth.token.auth_time * 1000 < Date.parse(user.tokensValidAfterTime ?? "1970-01-01")
+      )
+        throw new HttpsError("permission-denied", "An active session is required.");
+      return unitBookingService({
+        uid: user.uid,
+        role: String(user.customClaims?.role ?? "guest"),
+      }).confirm(parsed.data.bookingId, parsed.data.razorpayOrderId, parsed.data.razorpayPaymentId);
+    }
+    await assertCapturedPayment(
+      parsed.data.bookingId,
+      parsed.data.razorpayOrderId,
+      parsed.data.razorpayPaymentId,
+    );
+    await confirmPayment(
+      parsed.data.bookingId,
+      parsed.data.razorpayOrderId,
+      parsed.data.razorpayPaymentId,
+      "checkout_callback",
+    );
+    return { bookingId: parsed.data.bookingId, status: "payment_processing" };
+  },
+);
+
+export const razorpayWebhook = onRequest(
+  { region: "asia-south1", secrets: webhookSecrets },
+  async (request, response) => {
+    if (
+      request.method !== "POST" ||
+      !webhookSignatureIsValid(request.rawBody, request.header("x-razorpay-signature"))
+    ) {
+      response.status(400).send("Invalid webhook signature.");
+      return;
+    }
+    const payload = request.body as RazorpayWebhookPayload;
+    const payment = payload.payload?.payment?.entity;
+    const paymentId = payment?.id;
+    const orderId = payment?.order_id;
+    if (!paymentId || !orderId) {
+      response.status(200).send("Ignored.");
+      return;
+    }
+    const db = getFirestore();
+    const webhookRef = db
+      .collection("paymentWebhooks")
+      .doc(`${payload.event ?? "event"}_${paymentId}`);
+    const unitPayment = await db
+      .collection("payments")
+      .where("razorpayOrderId", "==", orderId)
+      .limit(1)
+      .get();
+    if (unitPayment.empty) {
+      response.status(503).send("Order is not recorded yet. Retry.");
+      return;
+    }
+    if (unitPayment.docs[0].get("inventoryVersion") === 2) {
+      // No event marker before processing: a failed attempt must remain retryable.
+      if (payload.event === "payment.captured")
+        await unitBookingWorker().confirm(unitPayment.docs[0].id, orderId, paymentId);
+      // A failed payment attempt does not invalidate the order or a subsequent capture.
+      response.status(200).send("OK");
+      return;
+    }
+    const duplicate = await db.runTransaction(async (transaction) => {
+      const exists = await transaction.get(webhookRef);
+      if (exists.exists) return true;
+      transaction.set(webhookRef, {
+        event: payload.event ?? "unknown",
+        paymentId,
+        orderId,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+      return false;
+    });
+    if (duplicate) {
+      response.status(200).send("Duplicate.");
+      return;
+    }
+    const paymentSnapshot = await db
+      .collection("payments")
+      .where("razorpayOrderId", "==", orderId)
+      .limit(1)
+      .get();
+    const bookingId = paymentSnapshot.docs[0]?.id;
+    if (!bookingId) {
+      response.status(200).send("Unknown order.");
+      return;
+    }
+    if (payload.event === "payment.captured") {
+      await assertCapturedPayment(bookingId, orderId, paymentId);
+      await confirmPayment(bookingId, orderId, paymentId, "webhook");
+    }
+    if (payload.event === "payment.failed")
+      await db.collection("bookings").doc(bookingId).update({
+        status: "payment_failed",
+        paymentStatus: "failed",
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    response.status(200).send("OK");
+  },
+);
+
+export const expireBookingHolds = onSchedule(
+  { region: "asia-south1", schedule: "every 5 minutes" },
+  async () => {
+    const db = getFirestore();
+    const expired = await db
+      .collection("bookingHolds")
+      .where("status", "==", "held")
+      .where("expiresAt", "<=", Timestamp.now())
+      .get();
+    await Promise.all(
+      expired.docs.map(async (hold) => {
+        const value = hold.data();
+        if (value.inventoryVersion === 2) {
+          await unitBookingWorker().expire(String(value.bookingId));
+          return;
+        }
+        await db.runTransaction(async (transaction) => {
+          const bookingRef = db.collection("bookings").doc(String(value.bookingId));
+          const booking = await transaction.get(bookingRef);
+          if (!booking.exists || booking.data()?.status === "confirmed") return;
+          transaction.update(hold.ref, {
+            status: "expired",
+            updatedAt: FieldValue.serverTimestamp(),
+          });
+          transaction.update(bookingRef, {
+            status: "expired",
+            updatedAt: FieldValue.serverTimestamp(),
+          });
+          dateRange(String(value.checkIn), String(value.checkOut)).forEach((date) =>
+            transaction.set(
+              inventoryReference(String(value.propertyId), date),
+              {
+                status: "available",
+                bookingId: null,
+                updatedAt: FieldValue.serverTimestamp(),
+              },
+              { merge: true },
+            ),
+          );
+        });
+      }),
+    );
+  },
+);
+
+const adminOperationSchema = z.object({
+  action: z.enum([
+    "property_status",
+    "unit_booking_toggle",
+    "unit_inventory_setup",
+    "property_verify",
+    "property_update",
+    "block_inventory",
+    "commission",
+    "role",
+    "owner_application_status",
+    "owner_application_update",
+    "account_status",
+    "property_create",
+    "owner_manual_create",
+    "staff_manual_assign",
+    "reconcile_user_directory",
+    "directory_list",
+    "role_permissions",
+    "backfill_business_ids",
+  ]),
+  targetId: z.string().optional(),
+  enabled: z.boolean().optional(),
+  cancellationPolicy: z.enum(["flexible", "moderate", "strict"]).optional(),
+  unitId: z.string().optional(),
+  status: z.string().optional(),
+  note: z.string().max(1000).optional(),
+  propertyId: z.string().optional(),
+  date: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
+  commissionPercent: z.number().min(0).max(100).optional(),
+  role: roleIdentifierSchema.optional(),
+  email: z.string().email().optional(),
+  phone: z
+    .string()
+    .regex(/^\+[1-9]\d{7,14}$/)
+    .optional(),
+  title: z.string().trim().min(3).max(120).optional(),
+  city: z.string().trim().min(2).max(80).optional(),
+  state: z.string().trim().min(2).max(80).optional(),
+  ownerId: z.string().min(1).optional(),
+  basePrice: z.number().int().positive().optional(),
+  propertyData: z.record(z.string(), z.unknown()).optional(),
+  applyPendingChanges: z.boolean().optional(),
+  permissionRole: staffRoleIdentifierSchema.optional(),
+  permissions: z.array(z.enum(staffPermissions)).max(staffPermissions.length).optional(),
+  directory: z.enum(["hosts", "guests", "staff"]).optional(),
+});
+const propertyTransitions: Record<string, string[]> = {
+  draft: ["under_review"],
+  submitted: ["under_review", "changes_requested", "approved", "rejected"],
+  under_review: ["changes_requested", "approved", "rejected"],
+  changes_requested: ["under_review", "rejected"],
+  approved: ["published", "suspended", "rejected"],
+  published: ["suspended"],
+  suspended: ["approved", "published"],
+  rejected: ["under_review", "approved"],
+};
+
+/** Audited administrative changes; clients cannot write operational records directly. */
+export const adminOperation = onCall({ region: "asia-south1" }, async (request) => {
+  const parsed = adminOperationSchema.safeParse(request.data);
+  if (!parsed.success) throw new HttpsError("invalid-argument", "Invalid administrative action.");
+  const input = parsed.data;
+  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in to continue.");
+  const caller = await getAuth().getUser(request.auth.uid);
+  const callerRole = String(caller.customClaims?.role ?? "");
+  if (
+    caller.disabled ||
+    !isStaffRoleName(callerRole) ||
+    !Number.isFinite(Number(request.auth.token.auth_time)) ||
+    Number(request.auth.token.auth_time) * 1000 <
+      Date.parse(caller.tokensValidAfterTime ?? "1970-01-01")
+  )
+    throw new HttpsError(
+      "permission-denied",
+      "Your staff session is no longer active. Sign in again.",
+    );
+  const db = getFirestore();
+  const roleDefinition = await db.collection("roleDefinitions").doc(callerRole).get();
+  const configured = roleDefinition.data()?.permissions;
+  const effectivePermissions = new Set(
+    Array.isArray(configured)
+      ? configured.filter((permission): permission is string => typeof permission === "string")
+      : (defaultRolePermissions[callerRole] ?? []),
+  );
+  const can = (permission: string) =>
+    callerRole === "super_admin" || effectivePermissions.has(permission);
+  if (input.action === "unit_inventory_setup") {
+    if (!can("properties.review"))
+      throw new HttpsError("permission-denied", "Property review access is required.");
+    if (!input.targetId || !input.cancellationPolicy)
+      throw new HttpsError("invalid-argument", "Property and cancellation policy are required.");
+    return setupUnitInventory(db, caller.uid, input.targetId, input.cancellationPolicy);
+  }
+  if (input.action === "unit_booking_toggle") {
+    if (!can("properties.review"))
+      throw new HttpsError("permission-denied", "Property review access is required.");
+    if (!input.targetId || typeof input.enabled !== "boolean")
+      throw new HttpsError("invalid-argument", "Property and booking state are required.");
+    return setUnitBookingEnabled(
+      db,
+      caller.uid,
+      input.targetId,
+      input.enabled,
+      false,
+      input.unitId,
+    );
+  }
+  if (
+    ["property_status", "property_verify", "property_update"].includes(input.action) &&
+    !can("properties.review")
+  )
+    throw new HttpsError("permission-denied", "Property review access is required.");
+  if (input.action === "block_inventory" && !can("properties.review"))
+    throw new HttpsError("permission-denied", "Operations access is required.");
+  if (
+    ["owner_application_status", "owner_application_update"].includes(input.action) &&
+    !can("owners.verify")
+  )
+    throw new HttpsError("permission-denied", "Operations access is required.");
+  if (input.action === "account_status" && !can("guests.suspend"))
+    throw new HttpsError("permission-denied", "Guest account access is required.");
+  if (
+    ["property_create", "owner_manual_create", "staff_manual_assign"].includes(input.action) &&
+    callerRole !== "super_admin"
+  )
+    throw new HttpsError("permission-denied", "Super Admin access is required.");
+  if (input.action === "reconcile_user_directory" && callerRole !== "super_admin")
+    throw new HttpsError("permission-denied", "Super Admin access is required.");
+  if (input.action === "backfill_business_ids" && callerRole !== "super_admin")
+    throw new HttpsError("permission-denied", "Super Admin access is required.");
+  if (input.action === "directory_list") {
+    const requiredPermission =
+      input.directory === "hosts"
+        ? "owners.read"
+        : input.directory === "staff"
+          ? "staff.manage"
+          : "guests.read";
+    if (!can(requiredPermission))
+      throw new HttpsError("permission-denied", "Directory access is required.");
+  }
+  if (input.action === "commission" && !can("payouts.manage"))
+    throw new HttpsError("permission-denied", "Finance access is required.");
+  if (["role", "role_permissions"].includes(input.action) && callerRole !== "super_admin")
+    throw new HttpsError("permission-denied", "Super Admin access is required.");
+  if (input.action === "directory_list") {
+    if (!input.directory) throw new HttpsError("invalid-argument", "Choose a user directory.");
+    const [users, properties, applications] = await Promise.all([
+      db.collection("users").get(),
+      db.collection("properties").select("ownerId").get(),
+      db.collection("ownerApplications").where("status", "==", "approved").get(),
+    ]);
+    const authUsers: UserRecord[] = [];
+    let pageToken: string | undefined;
+    do {
+      const page = await getAuth().listUsers(1000, pageToken);
+      authUsers.push(...page.users);
+      pageToken = page.pageToken;
+    } while (pageToken);
+    const profiles = new Map(users.docs.map((user) => [user.id, user.data()]));
+    const propertyCounts = new Map<string, number>();
+    for (const property of properties.docs) {
+      const ownerId = property.data().ownerId;
+      if (typeof ownerId === "string")
+        propertyCounts.set(ownerId, (propertyCounts.get(ownerId) ?? 0) + 1);
+    }
+    const approvedApplicants = new Set(
+      applications.docs
+        .map((application) => application.data().userId)
+        .filter((userId): userId is string => typeof userId === "string"),
+    );
+    const records = authUsers
+      .map((account) => {
+        const profile = profiles.get(account.uid) ?? {};
+        const claimedRole = String(account.customClaims?.role ?? "");
+        const storedRole = String(profile.role ?? "guest");
+        const role = isKnownRole(claimedRole) ? claimedRole : storedRole;
+        const staff = isStaffRoleName(role);
+        const propertyCount = propertyCounts.get(account.uid) ?? 0;
+        const host =
+          !staff && (role === "owner" || propertyCount > 0 || approvedApplicants.has(account.uid));
+        const included =
+          input.directory === "staff" ? staff : input.directory === "hosts" ? host : !staff;
+        return {
+          included,
+          id: account.uid,
+          displayName:
+            account.displayName?.trim() ||
+            String(profile.displayName ?? account.email?.split("@")[0] ?? "Guest"),
+          email: account.email ?? String(profile.email ?? ""),
+          status: account.disabled ? "suspended" : String(profile.status ?? "active"),
+          role: host ? "owner" : staff ? role : "guest",
+          propertyCount,
+        };
+      })
+      .filter((record) => record.included)
+      .map(({ included: _, ...record }) => record)
+      .sort((left, right) => left.email.localeCompare(right.email));
+    return { ok: true, records };
+  }
+  let auditSummary: Record<string, string> = {};
+  if (input.action === "backfill_business_ids") {
+    const [bookings, guests] = await Promise.all([
+      db.collection("bookings").get(),
+      db.collection("users").where("role", "==", "guest").get(),
+    ]);
+    for (const booking of bookings.docs) await ensureCustomerReference(booking.ref, "booking");
+    for (const guest of guests.docs) await ensureCustomerReference(guest.ref, "guest");
+    const [properties, owners] = await Promise.all([
+      db.collection("properties").get(),
+      db.collection("users").where("role", "==", "owner").get(),
+    ]);
+    let assignedProperties = 0;
+    let assignedOwners = 0;
+    for (const owner of owners.docs) {
+      if (typeof owner.data().ownerRecordId !== "string") {
+        await ensureOwnerRecordId(owner.id);
+        assignedOwners += 1;
+      }
+    }
+    for (const property of properties.docs) {
+      if (typeof property.data().propertyRecordId !== "string") {
+        const name = String(property.data().name ?? property.data().title ?? "").trim();
+        if (name) {
+          await ensurePropertyRecordId(property.ref, name);
+          assignedProperties += 1;
+        }
+      }
+    }
+    auditSummary = {
+      assignedProperties: String(assignedProperties),
+      assignedOwners: String(assignedOwners),
+    };
+  }
+  if (input.action === "property_verify") {
+    if (!input.targetId) throw new HttpsError("invalid-argument", "Property is required.");
+    const propertyRef = db.collection("properties").doc(input.targetId);
+    const property = await propertyRef.get();
+    if (!property.exists) throw new HttpsError("not-found", "Property not found.");
+    const verificationStatus = input.status === "unverified" ? "unverified" : "verified";
+    await propertyRef.update({
+      verificationStatus,
+      verifiedBy: request.auth.uid,
+      verifiedAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    await notify(
+      property.data()?.ownerId,
+      verificationStatus === "verified"
+        ? "Property marked verified"
+        : "Property verification removed",
+      `${String(property.data()?.name ?? "Your property")} has been ${verificationStatus}.`,
+    );
+    auditSummary = { verificationStatus };
+  }
+  if (input.action === "property_update") {
+    if (!input.targetId) throw new HttpsError("invalid-argument", "Property is required.");
+    const propertyRef = db.collection("properties").doc(input.targetId);
+    const property = await propertyRef.get();
+    if (!property.exists) throw new HttpsError("not-found", "Property not found.");
+    if (input.applyPendingChanges) {
+      const pending = property.data()?.pendingChanges;
+      if (!pending || typeof pending !== "object" || Array.isArray(pending))
+        throw new HttpsError(
+          "failed-precondition",
+          "There are no pending property changes to approve.",
+        );
+      await propertyRef.update({
+        ...(pending as Record<string, unknown>),
+        pendingChanges: FieldValue.delete(),
+        pendingChangeStatus: FieldValue.delete(),
+        pendingChangesUpdatedAt: FieldValue.delete(),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      auditSummary = { updated: "approved pending property changes" };
+    } else {
+      const editablePropertyFields = [
+        "category",
+        "name",
+        "tagline",
+        "description",
+        "address",
+        "city",
+        "state",
+        "postcode",
+        "landmark",
+        "latitude",
+        "longitude",
+        "guests",
+        "bedrooms",
+        "beds",
+        "bathrooms",
+        "amenities",
+        "houseRules",
+        "checkIn",
+        "checkOut",
+        "cancellationPolicy",
+        "images",
+        "basePrice",
+        "cleaningFee",
+        "serviceFee",
+        "serviceFeePercent",
+        "taxPercent",
+        "weekendPremium",
+        "minimumStay",
+        "bookingMode",
+        "freeCancellation",
+        "currentStep",
+      ];
+      const propertyChanges = Object.fromEntries(
+        Object.entries(input.propertyData ?? {}).filter(([key]) =>
+          editablePropertyFields.includes(key),
+        ),
+      );
+      if ("serviceFeePercent" in propertyChanges) {
+        const percent = Number(propertyChanges.serviceFeePercent);
+        if (!Number.isFinite(percent) || percent < 0 || percent > 100) {
+          throw new HttpsError(
+            "invalid-argument",
+            "Service fee percentage must be between 0 and 100.",
+          );
+        }
+        propertyChanges.serviceFeePercent = percent;
+      }
+      if ("taxPercent" in propertyChanges) {
+        const percent = Number(propertyChanges.taxPercent);
+        if (!Number.isFinite(percent) || percent < 0 || percent > 100) {
+          throw new HttpsError("invalid-argument", "GST percentage must be between 0 and 100.");
+        }
+        propertyChanges.taxPercent = percent;
+      }
+      if (
+        input.propertyData &&
+        ("units" in input.propertyData || "hasMultipleUnits" in input.propertyData)
+      ) {
+        if (property.data()?.inventoryVersion === 2 || property.data()?.migrationLock) {
+          throw new HttpsError(
+            "failed-precondition",
+            "Active inventory must be edited through the unit catalogue.",
+          );
+        }
+        try {
+          Object.assign(propertyChanges, submittedUnitFields(input.propertyData));
+        } catch {
+          throw new HttpsError(
+            "invalid-argument",
+            "Each unit requires a name, valid capacity, room counts and a positive nightly price.",
+          );
+        }
+      }
+      const city =
+        input.city ??
+        (typeof propertyChanges.city === "string"
+          ? propertyChanges.city
+          : String(property.data()?.city ?? ""));
+      const state =
+        input.state ??
+        (typeof propertyChanges.state === "string"
+          ? propertyChanges.state
+          : String(property.data()?.state ?? ""));
+      const changes = {
+        ...propertyChanges,
+        ...(input.title ? { name: input.title, title: input.title } : {}),
+        city,
+        state,
+        location: [city, state].filter(Boolean).join(", "),
+        ...(input.basePrice ? { basePrice: input.basePrice } : {}),
+      };
+      const currentStatus = String(property.data()?.status ?? "");
+      if (["approved", "published"].includes(currentStatus)) {
+        await propertyRef.update({
+          pendingChanges: { ...(property.data()?.pendingChanges ?? {}), ...changes },
+          pendingChangeStatus:
+            property.data()?.pendingChangeStatus === "submitted" ? "submitted" : "draft",
+          pendingChangesUpdatedAt: FieldValue.serverTimestamp(),
+          adminNote: input.note ?? "",
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+      } else {
+        await propertyRef.update({
+          ...changes,
+          adminNote: input.note ?? "",
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+      }
+      auditSummary = {
+        updated: input.propertyData ? "complete property form" : "property details",
+      };
+    }
+  }
+  if (input.action === "property_status") {
+    if (
+      !input.targetId ||
+      ![
+        "under_review",
+        "approved",
+        "published",
+        "suspended",
+        "rejected",
+        "changes_requested",
+      ].includes(input.status ?? "")
+    )
+      throw new HttpsError("invalid-argument", "Invalid property status.");
+    const status = input.status!;
+    if (status === "approved" && !can("properties.approve"))
+      throw new HttpsError("permission-denied", "Property approval access is required.");
+    if (status === "published" && !can("properties.publish"))
+      throw new HttpsError("permission-denied", "Property publishing access is required.");
+    if (status === "suspended" && !can("properties.suspend"))
+      throw new HttpsError("permission-denied", "Operations access is required.");
+    if (status === "suspended" && !input.note?.trim())
+      throw new HttpsError("invalid-argument", "A suspension reason is required.");
+    const propertyRef = db.collection("properties").doc(input.targetId);
+    const property = await propertyRef.get();
+    if (!property.exists) throw new HttpsError("not-found", "Property not found.");
+    const currentStatus = String(property.data()?.status ?? "");
+    if (!propertyTransitions[currentStatus]?.includes(status))
+      throw new HttpsError(
+        "failed-precondition",
+        "This property status transition is not allowed.",
+      );
+    await propertyRef.update({
+      status,
+      ...(status === "approved"
+        ? {
+            approvedBy: caller.uid,
+            approvedByName: caller.displayName || caller.email || caller.uid,
+            approvedAt: FieldValue.serverTimestamp(),
+          }
+        : {}),
+      approvalStatus:
+        status === "approved" || status === "published"
+          ? "approved"
+          : status === "rejected"
+            ? "rejected"
+            : "pending",
+      publishedAt: status === "published" ? FieldValue.serverTimestamp() : null,
+      adminNote: input.note ?? "",
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    if (status === "published") {
+      const ownerId = String(property.data()?.ownerId ?? "");
+      if (ownerId) {
+        const ownerProperties = await db
+          .collection("properties")
+          .where("ownerId", "==", ownerId)
+          .get();
+        const publishedProperties = ownerProperties.docs.filter(
+          (item) => item.data().status === "published" && item.data().approvalStatus === "approved",
+        );
+        const hostName = String(property.data()?.hostName ?? "StayCo host");
+        await Promise.all(
+          publishedProperties.map((item) =>
+            item.ref.update({
+              hostName,
+              hostPropertyCount: publishedProperties.length,
+              updatedAt: FieldValue.serverTimestamp(),
+            }),
+          ),
+        );
+      }
+    }
+    const propertyName = String(property.data()?.name ?? "Your property");
+    const notificationCopy: Record<string, [string, string]> = {
+      under_review: [
+        "Property sent for review",
+        `${propertyName} is now under review by the StayCo team.`,
+      ],
+      approved: ["Property approved", `${propertyName} has been approved and is ready to publish.`],
+      published: ["Property published", `${propertyName} is now visible to guests.`],
+      suspended: ["Property suspended", `${propertyName} is no longer visible to guests.`],
+      rejected: [
+        "Property submission declined",
+        `${propertyName} was not approved. Review any note from the StayCo team.`,
+      ],
+      changes_requested: [
+        "Changes requested",
+        `The StayCo team requested updates to ${propertyName}.`,
+      ],
+    };
+    const [title, body] = notificationCopy[status];
+    await notify(property.data()?.ownerId, title, body);
+    auditSummary = { beforeStatus: currentStatus, afterStatus: status };
+  }
+  if (input.action === "block_inventory") {
+    if (!input.propertyId || !input.date)
+      throw new HttpsError("invalid-argument", "Property and date are required.");
+    await db.runTransaction(async (transaction) => {
+      const property = await transaction.get(db.doc(`properties/${input.propertyId}`));
+      if (
+        property.get("individualUnitBookingEnabled") === true ||
+        property.get("inventoryVersion") === 2
+      )
+        throw new HttpsError(
+          "failed-precondition",
+          "Choose a specific unit through the inventory service instead of blocking the entire property.",
+        );
+      transaction.set(
+        db.collection("availabilityDays").doc(`${input.propertyId}_${input.date}`),
+        {
+          propertyId: input.propertyId,
+          unitId: "default",
+          date: input.date,
+          status: "held",
+          bookingId: null,
+          blockReason: input.note ?? "Administrative block",
+          price: null,
+          minimumStay: null,
+          createdAt: FieldValue.serverTimestamp(),
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true },
+      );
+    });
+  }
+  if (input.action === "commission") {
+    if (input.commissionPercent === undefined)
+      throw new HttpsError("invalid-argument", "Commission is required.");
+    await db.collection("settings").doc("commission").set(
+      {
+        defaultCommissionPercent: input.commissionPercent,
+        updatedBy: request.auth.uid,
+        updatedAt: FieldValue.serverTimestamp(),
+      },
+      { merge: true },
+    );
+  }
+  if (input.action === "role") {
+    if (!input.targetId || !input.role)
+      throw new HttpsError("invalid-argument", "User and role are required.");
+    await getAuth().setCustomUserClaims(input.targetId, { role: input.role });
+    await db.collection("users").doc(input.targetId).set(
+      { role: input.role, updatedAt: FieldValue.serverTimestamp() },
+      {
+        merge: true,
+      },
+    );
+  }
+  if (input.action === "owner_application_status") {
+    if (!input.targetId || !["approved", "rejected"].includes(input.status ?? ""))
+      throw new HttpsError("invalid-argument", "Invalid owner application decision.");
+    const applicationRef = db.collection("ownerApplications").doc(input.targetId);
+    const application = await applicationRef.get();
+    if (!application.exists) throw new HttpsError("not-found", "Owner application not found.");
+    const applicationData = application.data() ?? {};
+    if (applicationData.status === "draft")
+      throw new HttpsError(
+        "failed-precondition",
+        "The host must submit this draft before it can be reviewed.",
+      );
+    const userId = String(applicationData.userId ?? "");
+    if (!userId) throw new HttpsError("failed-precondition", "Owner application has no user.");
+    const applicant = await getAuth().getUser(userId);
+    if (
+      input.status === "approved" &&
+      isStaffRoleName(String(applicant.customClaims?.role ?? "guest"))
+    )
+      throw new HttpsError(
+        "failed-precondition",
+        "Staff accounts cannot be approved as property hosts.",
+      );
+    await applicationRef.update({
+      status: input.status,
+      ...(input.status === "approved"
+        ? {
+            approvedBy: caller.uid,
+            approvedByName: caller.displayName || caller.email || caller.uid,
+            approvedAt: FieldValue.serverTimestamp(),
+          }
+        : {}),
+      adminNote: input.note ?? "",
+      reviewedBy: request.auth.uid,
+      reviewedAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    await notify(
+      userId,
+      input.status === "approved" ? "Host application approved" : "Host application declined",
+      input.status === "approved"
+        ? "You can now access your Host workspace."
+        : "Your application was not approved. Review any note from the StayCo team.",
+    );
+    if (input.status === "approved") {
+      await getAuth().setCustomUserClaims(userId, { ...applicant.customClaims, role: "owner" });
+      const hostName = applicant.displayName?.trim() || "StayCo host";
+      const ownerProperties = await db
+        .collection("properties")
+        .where("ownerId", "==", userId)
+        .get();
+      const publishedProperties = ownerProperties.docs.filter(
+        (property) =>
+          property.data().status === "published" && property.data().approvalStatus === "approved",
+      );
+      const hostPropertyCount = publishedProperties.length;
+      await Promise.all(
+        publishedProperties.map((property) =>
+          property.ref.update({
+            hostName,
+            hostPropertyCount,
+            updatedAt: FieldValue.serverTimestamp(),
+          }),
+        ),
+      );
+      await db.collection("users").doc(userId).set(
+        { role: "owner", accountCategory: "host", updatedAt: FieldValue.serverTimestamp() },
+        {
+          merge: true,
+        },
+      );
+      if (!applicationData.linkedPropertyId) {
+        const profile =
+          applicationData.propertyProfile && typeof applicationData.propertyProfile === "object"
+            ? (applicationData.propertyProfile as Record<string, unknown>)
+            : {};
+        const city = String(profile.city ?? "");
+        const state = String(profile.state ?? "");
+        const propertyRef = db.collection("properties").doc();
+        await propertyRef.set({
+          ownerId: userId,
+          hostName,
+          hostPropertyCount,
+          name: String(profile.name ?? "StayCo property"),
+          title: String(profile.name ?? "StayCo property"),
+          category: String(profile.category ?? "Other"),
+          city,
+          state,
+          location: [city, state].filter(Boolean).join(", "),
+          address: String(profile.address ?? ""),
+          postcode: String(profile.postcode ?? ""),
+          landmark: String(profile.landmark ?? ""),
+          tagline: String(profile.tagline ?? ""),
+          description: String(profile.description ?? applicationData.message ?? ""),
+          guests: Number(profile.guests ?? 1),
+          bedrooms: Number(profile.bedrooms ?? 0),
+          beds: Number(profile.bedrooms ?? 1),
+          bathrooms: Number(profile.bathrooms ?? 1),
+          amenities: Array.isArray(profile.amenities) ? profile.amenities : [],
+          houseRules: [],
+          images: [],
+          basePrice: Number(profile.basePrice ?? 0),
+          cleaningFee: 0,
+          serviceFee: 0,
+          serviceFeePercent: Number(profile.serviceFeePercent ?? 8),
+          taxPercent: Number(profile.taxPercent ?? 0),
+          weekendPremium: Number(profile.weekendPremium ?? 0),
+          minimumStay: Number(profile.minimumStay ?? 1),
+          bookingMode: profile.instantBook ? "instant" : "request",
+          freeCancellation: Boolean(profile.freeCancellation),
+          checkIn: "14:00",
+          checkOut: "11:00",
+          cancellationPolicy: profile.freeCancellation
+            ? "Free cancellation up to 48 hours before check-in."
+            : "Cancellation policy available before booking.",
+          status: "submitted",
+          approvalStatus: "pending",
+          verificationStatus: "unverified",
+          ...submittedUnitFields(profile),
+          createdAt: FieldValue.serverTimestamp(),
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+        await applicationRef.update({ linkedPropertyId: propertyRef.id });
+      }
+      await getAuth().revokeRefreshTokens(userId);
+    }
+    auditSummary = { decision: input.status ?? "unknown", userId };
+  }
+  if (input.action === "owner_application_update") {
+    if (!input.targetId || !input.propertyData)
+      throw new HttpsError("invalid-argument", "Application and property details are required.");
+    const applicationRef = db.collection("ownerApplications").doc(input.targetId);
+    const application = await applicationRef.get();
+    if (!application.exists) throw new HttpsError("not-found", "Owner application not found.");
+    if (["approved", "rejected"].includes(String(application.data()?.status ?? "")))
+      throw new HttpsError("failed-precondition", "This application is already closed.");
+    const editableFields = [
+      "category",
+      "name",
+      "tagline",
+      "description",
+      "city",
+      "state",
+      "address",
+      "postcode",
+      "landmark",
+      "latitude",
+      "longitude",
+      "guests",
+      "bedrooms",
+      "bathrooms",
+      "amenities",
+      "houseRules",
+      "cancellationPolicy",
+      "basePrice",
+      "weekendPremium",
+      "minimumStay",
+      "instantBook",
+      "freeCancellation",
+      "hasMultipleUnits",
+      "units",
+      "images",
+      "selectedPhotoCount",
+    ];
+    const changes = Object.fromEntries(
+      Object.entries(input.propertyData).filter(([key]) => editableFields.includes(key)),
+    );
+    await applicationRef.update({
+      propertyProfile: { ...(application.data()?.propertyProfile ?? {}), ...changes },
+      adminNote: input.note ?? "",
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    auditSummary = { updated: "owner application" };
+  }
+  if (input.action === "account_status") {
+    if (!input.targetId || !["active", "suspended"].includes(input.status ?? ""))
+      throw new HttpsError("invalid-argument", "Invalid account status.");
+    if (input.status === "suspended" && !input.note?.trim())
+      throw new HttpsError("invalid-argument", "A suspension reason is required.");
+    await getAuth().updateUser(input.targetId, {
+      disabled: input.status === "suspended",
+    });
+    if (input.status === "suspended") await getAuth().revokeRefreshTokens(input.targetId);
+    await db
+      .collection("users")
+      .doc(input.targetId)
+      .set(
+        {
+          status: input.status,
+          accountStatusReason: input.note ?? "",
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true },
+      );
+    auditSummary = { accountStatus: input.status ?? "unknown" };
+  }
+  if (input.action === "property_create") {
+    if (
+      !input.title ||
+      !input.city ||
+      !input.state ||
+      (!input.ownerId && !input.email) ||
+      !input.basePrice
+    )
+      throw new HttpsError(
+        "invalid-argument",
+        "Title, owner, city, state, and base price are required.",
+      );
+    let owner;
+    try {
+      owner = input.ownerId
+        ? await getAuth().getUser(input.ownerId)
+        : await getAuth().getUserByEmail(input.email!);
+    } catch {
+      throw new HttpsError(
+        "not-found",
+        "No Firebase Authentication account was found for the selected owner.",
+      );
+    }
+    const ownerRole = String(owner.customClaims?.role ?? "guest");
+    if (isStaffRoleName(ownerRole))
+      throw new HttpsError(
+        "failed-precondition",
+        "Staff accounts cannot be assigned as property hosts.",
+      );
+    if (ownerRole !== "owner") {
+      await getAuth().setCustomUserClaims(owner.uid, { ...owner.customClaims, role: "owner" });
+      await db
+        .collection("users")
+        .doc(owner.uid)
+        .set(
+          { role: "owner", accountCategory: "host", updatedAt: FieldValue.serverTimestamp() },
+          { merge: true },
+        );
+      await getAuth().revokeRefreshTokens(owner.uid);
+    }
+    const propertyRef = db.collection("properties").doc();
+    const ownerRecordId = await ensureOwnerRecordId(owner.uid);
+    const propertyRecordId = await nextBusinessId("property", propertyPrefix(input.title));
+    await propertyRef.set({
+      ownerId: owner.uid,
+      ownerRecordId,
+      propertyRecordId,
+      title: input.title,
+      name: input.title,
+      city: input.city,
+      state: input.state,
+      location: `${input.city}, ${input.state}`,
+      basePrice: input.basePrice,
+      status: "draft",
+      approvalStatus: "pending",
+      createdBy: request.auth.uid,
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    auditSummary = { title: input.title, ownerId: owner.uid };
+    input.targetId = propertyRef.id;
+  }
+  if (input.action === "owner_manual_create") {
+    if (!input.email && !input.phone)
+      throw new HttpsError("invalid-argument", "Enter an owner email address or mobile number.");
+    let owner;
+    try {
+      owner = input.email
+        ? await getAuth().getUserByEmail(input.email)
+        : await getAuth().getUserByPhoneNumber(input.phone!);
+    } catch {
+      throw new HttpsError(
+        "not-found",
+        "No Firebase Authentication account was found for those owner details.",
+      );
+    }
+    if (isStaffRoleName(String(owner.customClaims?.role ?? "guest")))
+      throw new HttpsError(
+        "failed-precondition",
+        "Staff accounts cannot be assigned as property hosts.",
+      );
+    await getAuth().setCustomUserClaims(owner.uid, { ...owner.customClaims, role: "owner" });
+    await db.collection("users").doc(owner.uid).set(
+      {
+        role: "owner",
+        accountCategory: "host",
+        status: "active",
+        updatedAt: FieldValue.serverTimestamp(),
+      },
+      { merge: true },
+    );
+    const ownerRecordId = await ensureOwnerRecordId(owner.uid);
+    await db
+      .collection("ownerApplications")
+      .doc()
+      .set({
+        userId: owner.uid,
+        ownerRecordId,
+        status: "approved",
+        message: input.note ?? "Created by Super Admin.",
+        reviewedBy: request.auth.uid,
+        createdAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    await getAuth().revokeRefreshTokens(owner.uid);
+    auditSummary = { ownerId: owner.uid };
+  }
+  if (input.action === "staff_manual_assign") {
+    if (!input.email || !input.role)
+      throw new HttpsError("invalid-argument", "Enter a staff email and role.");
+    if (["guest", "owner"].includes(input.role))
+      throw new HttpsError("invalid-argument", "Choose an administrative staff role.");
+    if (customStaffRolePattern.test(input.role)) {
+      const definition = await db.collection("roleDefinitions").doc(input.role).get();
+      if (!definition.exists)
+        throw new HttpsError("failed-precondition", "Create this custom role before assigning it.");
+    }
+    let staff;
+    let accountCreated = false;
+    try {
+      staff = await getAuth().getUserByEmail(input.email);
+    } catch {
+      staff = await getAuth().createUser({
+        email: input.email,
+        // The staff member sets their own password through the Forgot Password flow.
+        password: randomBytes(32).toString("base64url"),
+      });
+      accountCreated = true;
+    }
+    await getAuth().setCustomUserClaims(staff.uid, { role: input.role });
+    await db
+      .collection("users")
+      .doc(staff.uid)
+      .set(
+        {
+          role: input.role,
+          accountCategory: "staff",
+          staffProvisionedAt: FieldValue.serverTimestamp(),
+          status: "active",
+          email: staff.email ?? input.email,
+          displayName: staff.displayName || input.email.split("@")[0],
+          emailVerified: staff.emailVerified,
+          ...(accountCreated ? { createdAt: FieldValue.serverTimestamp() } : {}),
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true },
+      );
+    await getAuth().revokeRefreshTokens(staff.uid);
+    auditSummary = {
+      staffId: staff.uid,
+      assignedRole: input.role,
+      accountCreated: String(accountCreated),
+    };
+  }
+  if (input.action === "reconcile_user_directory") {
+    const [users, properties, applications] = await Promise.all([
+      db.collection("users").get(),
+      db.collection("properties").select("ownerId").get(),
+      db.collection("ownerApplications").where("status", "==", "approved").get(),
+    ]);
+    const authUsers: UserRecord[] = [];
+    let pageToken: string | undefined;
+    do {
+      const page = await getAuth().listUsers(1000, pageToken);
+      authUsers.push(...page.users);
+      pageToken = page.pageToken;
+    } while (pageToken);
+    const usersById = new Map(users.docs.map((user) => [user.id, user]));
+    const authUsersById = new Map(authUsers.map((user) => [user.uid, user]));
+    const propertyOwners = new Set(
+      properties.docs
+        .map((property) => property.data().ownerId)
+        .filter((ownerId): ownerId is string => typeof ownerId === "string"),
+    );
+    const approvedApplicantIds = new Set(
+      applications.docs
+        .map((application) => application.data().userId)
+        .filter((userId): userId is string => typeof userId === "string"),
+    );
+    let hosts = 0;
+    let guests = 0;
+    let staff = 0;
+    let promotedHosts = 0;
+    const updates: Promise<unknown>[] = [];
+    const accountIds = new Set([...usersById.keys(), ...authUsersById.keys()]);
+    for (const userId of accountIds) {
+      const user = usersById.get(userId);
+      const account = authUsersById.get(userId);
+      const data = user?.data() ?? {};
+      const claimedRole = String(account?.customClaims?.role ?? "");
+      const storedRole = String(data.role ?? "guest");
+      const role = isKnownRole(claimedRole) ? claimedRole : storedRole;
+      const isStaff = isStaffRoleName(role);
+      const isHost =
+        !isStaff &&
+        (role === "owner" || propertyOwners.has(userId) || approvedApplicantIds.has(userId));
+      const accountCategory = isStaff ? "staff" : isHost ? "host" : "guest";
+      if (isStaff) staff += 1;
+      else if (isHost) hosts += 1;
+      else guests += 1;
+      updates.push(
+        (user?.ref ?? db.collection("users").doc(userId)).set(
+          {
+            email: account?.email ?? String(data.email ?? ""),
+            displayName:
+              account?.displayName ??
+              String(data.displayName ?? account?.email?.split("@")[0] ?? "Guest"),
+            photoURL: account?.photoURL ?? data.photoURL ?? null,
+            emailVerified: account?.emailVerified ?? Boolean(data.emailVerified),
+            status: data.status ?? (account?.disabled ? "suspended" : "active"),
+            ...(user ? {} : { createdAt: FieldValue.serverTimestamp(), profileComplete: false }),
+            role: isHost ? "owner" : isStaff ? role : "guest",
+            accountCategory,
+            ...(isStaff
+              ? { staffProvisionedAt: data.staffProvisionedAt ?? FieldValue.serverTimestamp() }
+              : {}),
+            updatedAt: FieldValue.serverTimestamp(),
+          },
+          { merge: true },
+        ),
+      );
+      if (account && isHost && role !== "owner") {
+        promotedHosts += 1;
+        updates.push(
+          getAuth().setCustomUserClaims(userId, { ...account.customClaims, role: "owner" }),
+        );
+      }
+    }
+    await Promise.all(updates);
+    auditSummary = {
+      hosts: String(hosts),
+      guests: String(guests),
+      staff: String(staff),
+      promotedHosts: String(promotedHosts),
+    };
+  }
+  if (input.action === "role_permissions") {
+    if (!input.permissionRole || !input.permissions)
+      throw new HttpsError("invalid-argument", "Choose a staff role and its permissions.");
+    await db.collection("roleDefinitions").doc(input.permissionRole).set(
+      {
+        name: input.permissionRole,
+        permissions: input.permissions,
+        updatedBy: request.auth.uid,
+        updatedAt: FieldValue.serverTimestamp(),
+      },
+      { merge: true },
+    );
+    auditSummary = {
+      role: input.permissionRole,
+      permissionCount: String(input.permissions.length),
+    };
+  }
+  await db
+    .collection("auditLogs")
+    .doc()
+    .set({
+      actorId: request.auth.uid,
+      actorName: caller.displayName || caller.email || caller.uid,
+      actorEmail: caller.email ?? "",
+      staffRole: callerRole,
+      action: input.action,
+      targetType:
+        input.action === "property_status" || input.action === "property_create"
+          ? "property"
+          : input.action,
+      targetId: input.targetId ?? input.propertyId ?? "settings",
+      status: "active",
+      reason: input.note ?? "",
+      summary: auditSummary,
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+  return { ok: true };
+});

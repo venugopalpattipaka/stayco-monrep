@@ -1,0 +1,58 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  assertEmailDeliveryAllowed,
+  emailDeliveryBlocked,
+  emailSite,
+} from "../src/environmentSafety";
+import { defaults, emailActionUrl, renderTemplate } from "../src/mailTemplates";
+
+afterEach(() => vi.unstubAllEnvs());
+beforeEach(() => vi.stubEnv("APP_BASE_URL", "https://stayo-staging.web.app"));
+describe("staging delivery isolation", () => {
+  it("blocks staging even if a switch incorrectly requests delivery", () => {
+    vi.stubEnv("GCLOUD_PROJECT", "stayo-staging");
+    vi.stubEnv("EMAIL_DELIVERY_DISABLED", "false");
+    expect(emailDeliveryBlocked()).toBe(true);
+    expect(() => assertEmailDeliveryAllowed()).toThrow("disabled");
+    expect(emailSite()).toBe("https://stayo-staging.web.app");
+    expect(emailActionUrl("welcome_guest")).toContain("https://stayo-staging.web.app/login?");
+    expect(
+      renderTemplate(defaults.welcome_guest, {}, emailActionUrl("welcome_guest")).htmlContent,
+    ).not.toContain("stayoweb");
+  });
+  it("honors an explicit kill switch in any environment", () => {
+    vi.stubEnv("GCLOUD_PROJECT", "demo-test");
+    vi.stubEnv("EMAIL_DELIVERY_DISABLED", "true");
+    expect(() => assertEmailDeliveryAllowed()).toThrow("disabled");
+  });
+  it.each([
+    "",
+    "https://wrong.example",
+    "https://stayo-staging.web.app.evil.example",
+    "http://stayo-staging.web.app",
+  ])("rejects a mismatched staging origin: %s", (url) => {
+    vi.stubEnv("GCLOUD_PROJECT", "stayo-staging");
+    vi.stubEnv("APP_BASE_URL", url);
+    expect(() => emailSite()).toThrow("Staging APP_BASE_URL");
+  });
+  it("blocks delivery with missing or malformed project identity", () => {
+    vi.stubEnv("GCLOUD_PROJECT", "");
+    vi.stubEnv("GOOGLE_CLOUD_PROJECT", "");
+    vi.stubEnv("FIREBASE_CONFIG", "bad-json");
+    vi.stubEnv("EMAIL_DELIVERY_DISABLED", "false");
+    expect(() => assertEmailDeliveryAllowed()).toThrow("disabled");
+  });
+  it("blocks admin tests before authentication or provider access", async () => {
+    vi.stubEnv("GCLOUD_PROJECT", "stayo-staging");
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    try {
+      const { sendAdminTestEmail } = await import("../src/email");
+      await expect(sendAdminTestEmail.run({ data: {} })).rejects.toThrow(
+        "Email delivery is disabled",
+      );
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+});

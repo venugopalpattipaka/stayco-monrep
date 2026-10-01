@@ -1,0 +1,18 @@
+export function loginDestination(requested: string | null, staff: boolean, host: boolean) {
+  let safe = "";
+  if (
+    requested?.startsWith("/") &&
+    !requested.startsWith("//") &&
+    !/[\\\u0000-\u001f]/.test(requested)
+  ) {
+    // Parser-only origin: never a deployment target or navigation destination.
+    const origin = "https://redirect.invalid";
+    const url = new URL(requested, origin);
+    if (url.origin === origin) safe = `${url.pathname}${url.search}${url.hash}`;
+  }
+  if (staff)
+    return safe === "/admin" || safe.startsWith("/admin/") || safe.startsWith("/admin?")
+      ? safe
+      : "/admin";
+  return safe || (host ? "/host/dashboard" : "/search");
+}

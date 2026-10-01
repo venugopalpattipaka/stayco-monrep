@@ -1,0 +1,1603 @@
+import { FormField } from "@/components/FormField";
+import { useAuth } from "@/features/auth/AuthProvider";
+import {
+  deletePropertyImage,
+  uploadPropertyImage,
+  validatePropertyImage,
+} from "@/services/imageUploadService";
+import {
+  createOwnerDraft,
+  emptyDraft,
+  getOwnerProperty,
+  saveOwnerDraft,
+  saveOwnerPropertyChanges,
+  submitOwnerProperty,
+} from "@/services/ownerService";
+import { adminOperation } from "@/services/operationsService";
+import { recoverSubmittedUnits } from "@/services/submittedUnits";
+import { submittedUnitsSchema } from "../../../functions/src/domain/submittedUnits";
+import type { OwnerPropertyDraft } from "@/types/firestore";
+import { useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
+
+const steps = [
+  "Name and description",
+  "Address",
+  "Capacity, rooms, minimum nights and pricing",
+  "Amenities",
+  "Rules and policies",
+  "Images",
+  "Review",
+];
+
+function normalizeEditorStep(step: number) {
+  if (step <= 3) return step;
+  if (step <= 6) return 4;
+  if (step === 7) return 5;
+  if (step === 8 || step === 10 || step === 12) return 6;
+  return 7;
+}
+const categories = [
+  ["🌾", "Farmstay"],
+  ["🏨", "Resort"],
+  ["🏊", "Pool villa"],
+  ["⛺", "Camping"],
+  ["✨", "Glamping"],
+  ["🏛️", "Heritage stay"],
+  ["🏡", "Weekend home"],
+  ["🏢", "Service apartment"],
+  ["🏠", "Cottage"],
+  ["🛶", "Houseboat"],
+  ["🏕️", "Cabin"],
+  ["✦", "Other"],
+] as const;
+const amenities = [
+  "Wi-Fi",
+  "Kitchen",
+  "Parking",
+  "Air conditioning",
+  "Pool",
+  "Bonfire",
+  "Trekking",
+  "Cycling",
+  "Restaurant",
+  "Bar",
+  "Spa",
+  "Garden",
+  "Pet friendly",
+  "Workspace",
+  "Caretaker",
+];
+type EditorUnit = {
+  name: string;
+  quantity: number | "";
+  maxGuests: number | "";
+  bedrooms: number | "";
+  beds?: number | "";
+  bathrooms: number | "";
+  pricePerNight: number | string;
+};
+type DraftFields = Omit<
+  OwnerPropertyDraft,
+  "id" | "ownerId" | "createdAt" | "updatedAt" | "units"
+> & { units?: EditorUnit[] };
+
+export function OwnerPropertyForm({
+  propertyId,
+  adminMode = false,
+}: {
+  propertyId?: string;
+  adminMode?: boolean;
+}) {
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const [id, setId] = useState(propertyId ?? "");
+  const [draft, setDraft] = useState<DraftFields>(emptyDraft());
+  const [loading, setLoading] = useState(Boolean(propertyId));
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const [dirty, setDirty] = useState(false);
+  const [activeProperty, setActiveProperty] = useState(false);
+  const [customAmenity, setCustomAmenity] = useState("");
+  const [editingSection, setEditingSection] = useState<number | null>(null);
+  const update = <Key extends keyof DraftFields>(key: Key, value: DraftFields[Key]) => {
+    setDraft((current) => ({ ...current, [key]: value }));
+    setDirty(true);
+  };
+  useEffect(() => {
+    if (!propertyId) return;
+    void getOwnerProperty(propertyId)
+      .then(async (item) => {
+        if (item) {
+          const {
+            id: _,
+            ownerId: __,
+            createdAt: ___,
+            updatedAt: ____,
+            pendingChanges,
+            pendingChangeStatus: _____,
+            pendingChangesUpdatedAt: ______,
+            ...rest
+          } = item as OwnerPropertyDraft & {
+            pendingChanges?: Record<string, unknown>;
+            pendingChangeStatus?: string;
+            pendingChangesUpdatedAt?: unknown;
+          };
+          // Older drafts may predate required fields, so preserve safe form defaults.
+          const recovered = adminMode ? await recoverSubmittedUnits(item.id, { ...item }) : rest;
+          const isLive = ["approved", "published"].includes(String(item.status));
+          const isActive = !adminMode && isLive;
+          setActiveProperty(isActive);
+          const visibleDraft =
+            isLive && pendingChanges && typeof pendingChanges === "object"
+              ? { ...rest, ...pendingChanges }
+              : rest;
+          const units = submittedUnitsSchema.safeParse(visibleDraft.units ?? recovered.units);
+          setDraft({
+            ...emptyDraft(),
+            ...visibleDraft,
+            currentStep: normalizeEditorStep(Number(visibleDraft.currentStep ?? 0)),
+            ...(units.success ? { hasMultipleUnits: true, units: units.data } : {}),
+          });
+          setId(item.id);
+        } else setError("This property draft could not be found.");
+      })
+      .catch((reason: unknown) =>
+        setError(reason instanceof Error ? reason.message : "Could not load draft."),
+      )
+      .finally(() => setLoading(false));
+  }, [propertyId, adminMode]);
+  useEffect(() => {
+    const warn = (event: BeforeUnloadEvent) => {
+      if (dirty) {
+        event.preventDefault();
+        event.returnValue = "";
+      }
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
+  const persist = async (submit = false): Promise<boolean> => {
+    if (!user) return false;
+    setSaving(true);
+    setError("");
+    try {
+      if (adminMode) {
+        if (!id) throw new Error("A property is required before editing.");
+        const { units, hasMultipleUnits, ...fields } = draft;
+        const locked = draft.inventoryVersion === 2 || draft.migrationLock;
+        await adminOperation({
+          action: "property_update",
+          targetId: id,
+          propertyData: {
+            ...fields,
+            ...(!locked && hasMultipleUnits
+              ? { hasMultipleUnits, units: submittedUnitsSchema.parse(units) }
+              : {}),
+          },
+        });
+        setDirty(false);
+        setMessage("Complete property form saved. The listing status is unchanged.");
+        return true;
+      }
+      const draftId = id || (await createOwnerDraft(user.uid));
+      if (!id) setId(draftId);
+      const next = {
+        ...draft,
+        currentStep: draft.currentStep,
+        status: activeProperty
+          ? draft.status
+          : submit
+            ? ("submitted" as const)
+            : ("draft" as const),
+        units: draft.units?.map((unit) => ({
+          ...unit,
+          quantity: Number(unit.quantity || 0),
+          maxGuests: Number(unit.maxGuests || 0),
+          bedrooms: Number(unit.bedrooms || 0),
+          beds: Number(unit.beds || 0),
+          bathrooms: Number(unit.bathrooms || 0),
+          pricePerNight: Number(unit.pricePerNight || 0),
+        })),
+      };
+      if (activeProperty) {
+        const { status: _, ...changes } = next;
+        await saveOwnerPropertyChanges(draftId, user.uid, changes, submit);
+      } else if (submit) await submitOwnerProperty(draftId, user.uid, next);
+      else await saveOwnerDraft(draftId, user.uid, next);
+      setDraft(next);
+      setDirty(false);
+      setMessage(
+        activeProperty
+          ? submit
+            ? "Changes submitted for administrator review. Your live listing remains unchanged until approval."
+            : "Changes saved as a private draft. Your live listing remains unchanged."
+          : submit
+            ? "Property submitted for administrator review."
+            : "Draft saved. You can return and continue anytime.",
+      );
+      return true;
+    } catch (reason) {
+      setError(
+        reason instanceof Error && /permission|insufficient/i.test(reason.message)
+          ? "StayCo could not verify host access for this account. Sign out and sign in again, then retry."
+          : reason instanceof Error
+            ? reason.message
+            : "Could not save property.",
+      );
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  };
+  const uploadFiles = async (files: FileList | null) => {
+    if (!files || !user) return;
+    const draftId = id || (await createOwnerDraft(user.uid));
+    if (!id) setId(draftId);
+    for (const file of Array.from(files)) {
+      const validation = validatePropertyImage(file);
+      if (validation) {
+        setError(validation);
+        continue;
+      }
+      try {
+        setMessage(`Uploading ${file.name}...`);
+        const image = await uploadPropertyImage(user.uid, draftId, file, (progress) =>
+          setMessage(`Uploading ${file.name}: ${progress}%`),
+        );
+        setDraft((current) => ({
+          ...current,
+          images: [...current.images, { ...image, isCover: current.images.length === 0 }],
+        }));
+        setDirty(true);
+      } catch (reason) {
+        setError(
+          reason instanceof Error && /permission|insufficient/i.test(reason.message)
+            ? "StayCo could not verify host access for this account. Sign out and sign in again, then retry the upload."
+            : reason instanceof Error
+              ? reason.message
+              : "Image upload failed.",
+        );
+      }
+    }
+  };
+  const removeImage = async (imageId: string) => {
+    const image = draft.images.find((item) => item.id === imageId);
+    if (!image) return;
+    try {
+      await deletePropertyImage(image.path);
+      update(
+        "images",
+        draft.images.filter((item) => item.id !== imageId),
+      );
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not delete image.");
+    }
+  };
+  if (loading)
+    return <p className="p-8 text-sm text-[var(--color-muted-text)]">Loading draft...</p>;
+  const current = draft.currentStep;
+  return (
+    <div>
+      <div>
+        <div className="mb-5 flex items-center justify-between">
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--color-amber)]">
+            All property details
+          </p>
+          <button
+            type="button"
+            onClick={() => void persist()}
+            disabled={saving}
+            className="focus-ring text-sm font-semibold text-[var(--color-navy)] underline underline-offset-4"
+          >
+            {saving ? "Saving..." : adminMode ? "Save changes" : "Save draft"}
+          </button>
+        </div>
+        <div className="space-y-4">
+          {steps.map((label, index) => (
+            <section
+              key={label}
+              className="rounded-2xl border border-[var(--color-border)] bg-white p-5 shadow-[0_8px_24px_rgba(27,46,75,0.04)]"
+            >
+              <div className="mb-4 flex items-center justify-between gap-3 border-b border-[var(--color-border)] pb-3">
+                <div>
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--color-amber)]">
+                    Section {index + 1} of {steps.length}
+                  </p>
+                  <h2 className="mt-1 text-base font-semibold text-[var(--color-navy)]">{label}</h2>
+                </div>
+                {index === 6 ? (
+                  <button
+                    type="button"
+                    onClick={() => void persist()}
+                    disabled={saving}
+                    className="focus-ring rounded-full bg-[var(--color-navy)] px-4 py-2 text-xs font-semibold text-white"
+                  >
+                    {saving ? "Updating..." : "Update"}
+                  </button>
+                ) : editingSection === index ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void persist();
+                      setEditingSection(null);
+                    }}
+                    disabled={saving}
+                    className="focus-ring rounded-full bg-[var(--color-navy)] px-4 py-2 text-xs font-semibold text-white"
+                  >
+                    {saving ? "Updating..." : "Update"}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setEditingSection(index)}
+                    className="focus-ring rounded-full border border-[var(--color-navy)] px-4 py-2 text-xs font-semibold text-[var(--color-navy)]"
+                  >
+                    Edit
+                  </button>
+                )}
+              </div>
+              <fieldset
+                disabled={editingSection !== index && index !== 7}
+                className="disabled:opacity-70"
+              >
+                {index === 2 ? (
+                  <>
+                    <div>
+                      {renderCompactStep(
+                        2,
+                        draft,
+                        update,
+                        uploadFiles,
+                        removeImage,
+                        customAmenity,
+                        setCustomAmenity,
+                        adminMode,
+                      )}
+                    </div>
+                    <div className="mt-5 border-t border-[var(--color-border)] pt-5">
+                      {renderCompactStep(
+                        6,
+                        draft,
+                        update,
+                        uploadFiles,
+                        removeImage,
+                        customAmenity,
+                        setCustomAmenity,
+                        adminMode,
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  renderCompactStep(
+                    index,
+                    draft,
+                    update,
+                    uploadFiles,
+                    removeImage,
+                    customAmenity,
+                    setCustomAmenity,
+                    adminMode,
+                  )
+                )}
+              </fieldset>
+            </section>
+          ))}
+        </div>
+        {false && adminMode && current === 4 && draft.hasMultipleUnits ? (
+          <section className="mt-6 rounded-2xl border border-[var(--color-border)] bg-white p-5">
+            <h2 className="font-display text-2xl">Individual units</h2>
+            <p className="my-3 text-sm">
+              Submitted unit details. This does not enable or change booking inventory.
+            </p>
+            <fieldset
+              disabled={draft.inventoryVersion === 2 || draft.migrationLock}
+              className="space-y-4 disabled:opacity-60"
+            >
+              {(draft.units ?? []).map((unit, index) => (
+                <div key={index} className="grid gap-3 rounded-xl border p-4 sm:grid-cols-2">
+                  {(["name", "maxGuests", "bedrooms", "bathrooms", "pricePerNight"] as const).map(
+                    (field) => (
+                      <label key={field} className="text-sm">
+                        {
+                          {
+                            name: "Unit name",
+                            maxGuests: "Max guests",
+                            bedrooms: "Bedrooms",
+                            bathrooms: "Bathrooms",
+                            pricePerNight: "Nightly price (INR)",
+                          }[field]
+                        }
+                        <input
+                          className="mt-1 w-full rounded-lg border p-2"
+                          aria-label={`Unit ${index + 1} ${field}`}
+                          type={field === "name" ? "text" : "number"}
+                          value={unit[field]}
+                          onChange={(event) =>
+                            update(
+                              "units",
+                              (draft.units ?? []).map((item, position) =>
+                                position === index
+                                  ? {
+                                      ...item,
+                                      [field]:
+                                        field === "name"
+                                          ? event.target.value
+                                          : Number(event.target.value),
+                                    }
+                                  : item,
+                              ),
+                            )
+                          }
+                        />
+                      </label>
+                    ),
+                  )}
+                  <button
+                    type="button"
+                    disabled={(draft.units?.length ?? 0) <= 1}
+                    onClick={() =>
+                      update(
+                        "units",
+                        draft.units?.filter((_, position) => position !== index),
+                      )
+                    }
+                  >
+                    Remove unit
+                  </button>
+                </div>
+              ))}
+              <button
+                type="button"
+                onClick={() =>
+                  update("units", [
+                    ...(draft.units ?? []),
+                    {
+                      name: "",
+                      quantity: 1,
+                      maxGuests: 2,
+                      bedrooms: 1,
+                      beds: 1,
+                      bathrooms: 1,
+                      pricePerNight: draft.basePrice || 1,
+                    },
+                  ])
+                }
+              >
+                Add unit
+              </button>
+            </fieldset>
+            {draft.inventoryVersion === 2 || draft.migrationLock ? (
+              <p>Active inventory is read-only here. Use the unit catalogue to change it.</p>
+            ) : null}
+          </section>
+        ) : null}
+        {error ? (
+          <p role="alert" className="mt-5 rounded-xl bg-[var(--color-error-bg)] p-3 text-sm">
+            {error}
+          </p>
+        ) : null}
+        {message ? (
+          <p role="status" className="mt-5 rounded-xl bg-[var(--color-surface)] p-3 text-sm">
+            {message}
+          </p>
+        ) : null}
+        {false && (
+          <div className="mt-7 flex flex-wrap justify-between gap-3">
+            <button
+              type="button"
+              disabled={current === 0}
+              onClick={() => update("currentStep", current - 1)}
+              className="focus-ring rounded-full border border-[var(--color-border-strong)] px-5 py-3 text-sm font-semibold text-[var(--color-navy)] disabled:opacity-40"
+            >
+              Back
+            </button>
+            {current < steps.length - 1 ? (
+              <button
+                type="button"
+                onClick={() => update("currentStep", current + 1)}
+                className="focus-ring rounded-full bg-[var(--color-navy)] px-5 py-3 text-sm font-semibold text-white"
+              >
+                Continue
+              </button>
+            ) : adminMode ? (
+              <button
+                type="button"
+                onClick={() => void persist().then(() => navigate("/admin/properties"))}
+                disabled={saving}
+                className="focus-ring rounded-full bg-[var(--color-navy)] px-5 py-3 text-sm font-semibold text-white"
+              >
+                Save property
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() =>
+                  void persist(true).then((submitted) => {
+                    if (!submitted) return;
+                    // Reset the completed form before returning to the submissions table.
+                    setDraft(emptyDraft());
+                    setId("");
+                    setDirty(false);
+                    navigate("/host/properties");
+                  })
+                }
+                disabled={saving}
+                className="focus-ring rounded-full bg-[var(--color-amber)] px-5 py-3 text-sm font-semibold text-white"
+              >
+                Submit for review
+              </button>
+            )}
+          </div>
+        )}
+        <div className="mt-7 flex flex-wrap justify-end gap-3">
+          <button
+            type="button"
+            onClick={() => void persist()}
+            disabled={saving}
+            className="focus-ring rounded-full border border-[var(--color-navy)] px-5 py-3 text-sm font-semibold text-[var(--color-navy)]"
+          >
+            {saving ? "Saving..." : adminMode ? "Save all changes" : "Save draft"}
+          </button>
+          {!adminMode ? (
+            <button
+              type="button"
+              onClick={() =>
+                void persist(true).then((submitted) => {
+                  if (!submitted) return;
+                  setDraft(emptyDraft());
+                  setId("");
+                  setDirty(false);
+                  navigate("/host/properties");
+                })
+              }
+              disabled={saving}
+              className="focus-ring rounded-full bg-[var(--color-amber)] px-5 py-3 text-sm font-semibold text-white"
+            >
+              {saving ? "Submitting..." : "Submit for review"}
+            </button>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Toggle({
+  checked,
+  label,
+  detail,
+  onChange,
+}: {
+  checked: boolean;
+  label: string;
+  detail: string;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <label className="flex items-center justify-between gap-3 rounded-lg border border-[var(--color-border)] p-3 text-sm">
+      <span>
+        <span className="block font-semibold text-[var(--color-navy)]">{label}</span>
+        <span className="text-xs text-[var(--color-muted-text)]">{detail}</span>
+      </span>
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(event) => onChange(event.target.checked)}
+        className="h-4 w-4 accent-[var(--color-navy)]"
+      />
+    </label>
+  );
+}
+
+function renderCompactAmenities(
+  draft: DraftFields,
+  update: <Key extends keyof DraftFields>(key: Key, value: DraftFields[Key]) => void,
+  customAmenity: string,
+  setCustomAmenity: (value: string) => void,
+) {
+  const customAmenities = draft.amenities.filter(
+    (amenity) => !amenities.includes(amenity as (typeof amenities)[number]),
+  );
+  const addCustomAmenity = () => {
+    const value = customAmenity.trim().replace(/\s+/g, " ");
+    if (!value || draft.amenities.some((amenity) => amenity.toLowerCase() === value.toLowerCase()))
+      return;
+    update("amenities", [...draft.amenities, value]);
+    setCustomAmenity("");
+  };
+
+  return (
+    <section>
+      <h2 className="font-display text-2xl text-[var(--color-navy)]">Amenities</h2>
+      <p className="mt-1 text-sm text-[var(--color-muted-text)]">
+        Select built-in amenities or add your own. Existing custom amenities stay attached to this
+        listing.
+      </p>
+      <div className="mt-4 flex flex-wrap gap-2">
+        {amenities.map((amenity) => (
+          <label
+            key={amenity}
+            className={`cursor-pointer rounded-full border px-3 py-1.5 text-xs ${draft.amenities.includes(amenity) ? "bg-[var(--color-navy)] text-white" : "border-[var(--color-border-strong)] text-[var(--color-navy)]"}`}
+          >
+            <input
+              type="checkbox"
+              className="sr-only"
+              checked={draft.amenities.includes(amenity)}
+              onChange={() =>
+                update(
+                  "amenities",
+                  draft.amenities.includes(amenity)
+                    ? draft.amenities.filter((item) => item !== amenity)
+                    : [...draft.amenities, amenity],
+                )
+              }
+            />
+            {amenity}
+          </label>
+        ))}
+        {customAmenities.map((amenity) => (
+          <label
+            key={amenity}
+            className="cursor-pointer rounded-full border border-[var(--color-navy)] bg-[var(--color-navy)] px-3 py-1.5 text-xs text-white"
+          >
+            <input
+              type="checkbox"
+              className="sr-only"
+              checked
+              onChange={() =>
+                update(
+                  "amenities",
+                  draft.amenities.filter((item) => item !== amenity),
+                )
+              }
+            />
+            {amenity} <span aria-hidden="true">x</span>
+          </label>
+        ))}
+      </div>
+      <div className="mt-4 flex gap-2">
+        <input
+          aria-label="Custom amenity"
+          value={customAmenity}
+          onChange={(event) => setCustomAmenity(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              addCustomAmenity();
+            }
+          }}
+          placeholder="Add another amenity"
+          maxLength={60}
+          className="focus-ring min-w-0 flex-1 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm outline-none"
+        />
+        <button
+          type="button"
+          onClick={addCustomAmenity}
+          className="focus-ring rounded-lg border border-[var(--color-navy)] px-4 py-2 text-sm font-semibold text-[var(--color-navy)]"
+        >
+          Add
+        </button>
+      </div>
+    </section>
+  );
+}
+
+function toTwelveHour(value: string): [string, string, "AM" | "PM"] {
+  const match = value.match(/^(\d{1,2}):(\d{2})/);
+  const hours24 = match ? Number(match[1]) : 12;
+  const minutes = match && ["00", "15", "30", "45"].includes(match[2]) ? match[2] : "00";
+  const period = hours24 >= 12 ? "PM" : "AM";
+  const hours12 = hours24 % 12 || 12;
+  return [String(hours12), minutes, period];
+}
+
+function renderCompactImages(
+  draft: DraftFields,
+  update: <Key extends keyof DraftFields>(key: Key, value: DraftFields[Key]) => void,
+  uploadFiles: (files: FileList | null) => Promise<void>,
+  removeImage: (imageId: string) => Promise<void>,
+) {
+  return (
+    <section>
+      <h2 className="font-display text-2xl text-[var(--color-navy)]">Photos</h2>
+      <label className="focus-ring mt-4 block cursor-pointer rounded-xl border border-dashed border-[var(--color-border-strong)] p-5 text-center text-sm font-semibold text-[var(--color-navy)]">
+        <input
+          type="file"
+          accept="image/*"
+          multiple
+          className="sr-only"
+          onChange={(event) => void uploadFiles(event.target.files)}
+        />
+        Choose images (max 10 MB each)
+      </label>
+      <div className="mt-4 grid gap-3 sm:grid-cols-3">
+        {draft.images.map((image, index) => (
+          <article
+            key={image.id}
+            className={`overflow-hidden rounded-xl border ${image.isCover ? "border-[var(--color-navy)] ring-2 ring-[var(--color-navy)]/15" : "border-[var(--color-border)]"}`}
+          >
+            <div className="relative">
+              <img src={image.url} alt={image.name} className="aspect-[4/3] w-full object-cover" />
+              {image.isCover ? (
+                <span className="absolute left-2 top-2 rounded-full bg-[var(--color-navy)] px-2 py-1 text-[10px] font-semibold text-white">
+                  Cover photo
+                </span>
+              ) : null}
+            </div>
+            <div className="flex flex-wrap items-center gap-2 p-2">
+              <button
+                type="button"
+                onClick={() =>
+                  update(
+                    "images",
+                    draft.images.map((item, position) => ({
+                      ...item,
+                      isCover: position === index,
+                    })),
+                  )
+                }
+                className="focus-ring text-xs font-semibold text-[var(--color-navy)]"
+              >
+                {image.isCover ? "Cover photo" : "Set as cover"}
+              </button>
+              <button
+                type="button"
+                onClick={() => void removeImage(image.id)}
+                className="focus-ring text-xs font-semibold text-red-700"
+              >
+                Remove
+              </button>
+            </div>
+          </article>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function renderCompactStep(
+  step: number,
+  draft: DraftFields,
+  update: <Key extends keyof DraftFields>(key: Key, value: DraftFields[Key]) => void,
+  uploadFiles: (files: FileList | null) => Promise<void>,
+  removeImage: (imageId: string) => Promise<void>,
+  customAmenity: string,
+  setCustomAmenity: (value: string) => void,
+  adminMode: boolean,
+) {
+  const input = (key: keyof DraftFields, label: string, type = "text", readOnly = false) => {
+    if (type === "time") {
+      const [hour, minute, period] = toTwelveHour(String(draft[key] ?? ""));
+      const setTime = (nextHour: string, nextMinute: string, nextPeriod: string) => {
+        let hours = Number(nextHour) % 12;
+        if (nextPeriod === "PM") hours += 12;
+        update(key as never, `${String(hours).padStart(2, "0")}:${nextMinute}` as never);
+      };
+      return (
+        <FormField id={`compact-${String(key)}`} label={label}>
+          <div className="grid grid-cols-[1fr_1fr_auto] gap-2">
+            <select
+              aria-label={`${label} hour`}
+              value={hour}
+              onChange={(event) => setTime(event.target.value, minute, period)}
+              className="focus-ring w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm outline-none"
+            >
+              {Array.from({ length: 12 }, (_, index) => (
+                <option key={index + 1} value={String(index + 1)}>
+                  {index + 1}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label={`${label} minute`}
+              value={minute}
+              onChange={(event) => setTime(hour, event.target.value, period)}
+              className="focus-ring w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm outline-none"
+            >
+              {["00", "15", "30", "45"].map((value) => (
+                <option key={value} value={value}>
+                  {value}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label={`${label} AM or PM`}
+              value={period}
+              onChange={(event) => setTime(hour, minute, event.target.value)}
+              className="focus-ring rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm font-semibold outline-none"
+            >
+              <option>AM</option>
+              <option>PM</option>
+            </select>
+          </div>
+        </FormField>
+      );
+    }
+    return (
+      <FormField id={`compact-${String(key)}`} label={label}>
+        <input
+          id={`compact-${String(key)}`}
+          type={type}
+          readOnly={readOnly}
+          value={String(draft[key] ?? "")}
+          onChange={(event) =>
+            update(
+              key as never,
+              (type === "number" ? Number(event.target.value) : event.target.value) as never,
+            )
+          }
+          className="focus-ring w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm outline-none read-only:cursor-not-allowed read-only:opacity-70"
+        />
+      </FormField>
+    );
+  };
+  if (step === 5) return renderCompactImages(draft, update, uploadFiles, removeImage);
+  if (step === 0)
+    return (
+      <section className="space-y-4">
+        <div>
+          <h2 className="font-display text-2xl text-[var(--color-navy)]">Name and description</h2>
+          <p className="mt-1 text-sm text-[var(--color-muted-text)]">
+            Choose a category and describe the stay clearly for review.
+          </p>
+        </div>
+        <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+          {categories.map(([icon, label]) => (
+            <button
+              key={label}
+              type="button"
+              onClick={() => update("category", label)}
+              className={`focus-ring flex min-h-16 items-center gap-2 rounded-xl border px-2 py-2 text-left text-xs font-semibold transition ${draft.category === label ? "border-[var(--color-navy)] bg-[var(--color-navy)] !text-white" : "border-[var(--color-border-strong)] bg-white text-[var(--color-navy)]"}`}
+            >
+              <span className="text-base" aria-hidden="true">
+                {icon}
+              </span>
+              <span>{label}</span>
+            </button>
+          ))}
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {input("name", "Property name *")}
+          {input("tagline", "Tagline")}
+        </div>
+        <FormField id="compact-description" label="Description">
+          <textarea
+            id="compact-description"
+            rows={4}
+            value={draft.description}
+            onChange={(event) => update("description", event.target.value)}
+            className="focus-ring w-full resize-none rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm outline-none"
+          />
+        </FormField>
+      </section>
+    );
+  if (step === 1)
+    return (
+      <section className="space-y-3">
+        <h2 className="font-display text-2xl text-[var(--color-navy)]">Address</h2>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {input("city", "City *")}
+          {input("state", "State *")}
+        </div>
+        {input("address", "Full address *")}
+        <div className="grid gap-3 sm:grid-cols-2">
+          {input("postcode", "Postcode *")}
+          {input("landmark", "Nearest landmark")}
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {input("latitude", "Latitude", "number")}
+          {input("longitude", "Longitude", "number")}
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <FormField id="compact-public-location" label="Public location / landmark">
+            <textarea
+              id="compact-public-location"
+              rows={2}
+              maxLength={500}
+              value={draft.publicLocation ?? ""}
+              onChange={(event) => update("publicLocation", event.target.value)}
+              placeholder="Area or nearby landmark"
+              className="focus-ring w-full resize-none rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm outline-none"
+            />
+          </FormField>
+          <FormField id="compact-transport-details" label="Transport details">
+            <textarea
+              id="compact-transport-details"
+              rows={2}
+              maxLength={1000}
+              value={draft.transportDetails ?? ""}
+              onChange={(event) => update("transportDetails", event.target.value)}
+              placeholder="For example: 10 km from the central bus station"
+              className="focus-ring w-full resize-none rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm outline-none"
+            />
+          </FormField>
+        </div>
+      </section>
+    );
+  if (step === 1)
+    return (
+      <section className="space-y-3">
+        <h2 className="font-display text-2xl text-[var(--color-navy)]">Address</h2>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {input("city", "City *")}
+          {input("state", "State *")}
+        </div>
+        {input("address", "Full address *")}
+        <div className="grid gap-3 sm:grid-cols-2">
+          {input("postcode", "Postcode *")}
+          {input("landmark", "Nearest landmark")}
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {input("latitude", "Latitude", "number")}
+          {input("longitude", "Longitude", "number")}
+        </div>
+      </section>
+    );
+  if (step === 2)
+    return (
+      <section className="space-y-4">
+        <div>
+          <h2 className="font-display text-2xl text-[var(--color-navy)]">
+            Capacity, rooms and minimum nights
+          </h2>
+          <p className="mt-1 text-sm text-[var(--color-muted-text)]">
+            For properties with separate cottages or rooms, add each accommodation type below.
+          </p>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          {input("guests", "Maximum guests", "number")}
+          {input("bedrooms", "Bedrooms", "number")}
+          {input("beds", "Beds", "number")}
+          {input("bathrooms", "Bathrooms", "number")}
+          {input("minimumStay", "Minimum nights", "number")}
+        </div>
+        {draft.hasMultipleUnits ? (
+          <div className="rounded-2xl bg-[#f4f6ff] p-4">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h3 className="font-semibold text-[var(--color-navy)]">Individual units</h3>
+                <p className="mt-1 text-xs text-[var(--color-muted-text)]">
+                  Quantity is the number of identical cottages guests can select.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  update("units", [
+                    ...(draft.units ?? []),
+                    {
+                      name: "",
+                      quantity: 1,
+                      maxGuests: 1,
+                      bedrooms: 1,
+                      bathrooms: 1,
+                      pricePerNight: String(draft.basePrice || ""),
+                    },
+                  ])
+                }
+                className="focus-ring rounded-full border border-[var(--color-navy)] px-3 py-1.5 text-xs font-semibold text-[var(--color-navy)]"
+              >
+                Add unit
+              </button>
+            </div>
+            <div className="mt-3 space-y-3">
+              {(draft.units ?? []).map((unit, index) => (
+                <div
+                  key={index}
+                  className="grid gap-2 rounded-xl border border-[var(--color-border)] bg-white p-3 sm:grid-cols-2 lg:grid-cols-3"
+                >
+                  {(
+                    [
+                      ["name", "Unit name"],
+                      ["quantity", "Quantity"],
+                      ["bedrooms", "Bedrooms"],
+                      ["bathrooms", "Bathrooms"],
+                      ["maxGuests", "Max guests"],
+                      ["pricePerNight", "Price per night"],
+                    ] as const
+                  ).map(([field, label]) => (
+                    <label key={field} className="text-xs font-semibold text-[var(--color-navy)]">
+                      {label}
+                      <input
+                        type={field === "name" || field === "pricePerNight" ? "text" : "number"}
+                        min={field === "name" ? undefined : 1}
+                        value={String(unit[field] ?? "")}
+                        onChange={(event) =>
+                          update(
+                            "units",
+                            (draft.units ?? []).map((item, position) =>
+                              position === index
+                                ? {
+                                    ...item,
+                                    [field]:
+                                      event.target.value === ""
+                                        ? field === "name" || field === "pricePerNight"
+                                          ? ""
+                                          : ""
+                                        : field === "name" || field === "pricePerNight"
+                                          ? event.target.value
+                                          : Number(event.target.value),
+                                  }
+                                : item,
+                            ),
+                          )
+                        }
+                        className="mt-1 w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm font-normal outline-none"
+                      />
+                    </label>
+                  ))}
+                  <button
+                    type="button"
+                    disabled={(draft.units?.length ?? 0) <= 1}
+                    onClick={() =>
+                      update(
+                        "units",
+                        (draft.units ?? []).filter((_, position) => position !== index),
+                      )
+                    }
+                    className="rounded-lg border border-red-200 px-3 py-2 text-xs font-semibold text-red-700 disabled:opacity-40"
+                  >
+                    Remove
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : null}
+      </section>
+    );
+  if (step === 3) return renderCompactAmenities(draft, update, customAmenity, setCustomAmenity);
+  if (step === 3)
+    return (
+      <section>
+        <h2 className="font-display text-2xl text-[var(--color-navy)]">Amenities</h2>
+        <div className="mt-4 flex flex-wrap gap-2">
+          {amenities.map((amenity) => (
+            <label
+              key={amenity}
+              className={`cursor-pointer rounded-full border px-3 py-1.5 text-xs ${draft.amenities.includes(amenity) ? "bg-[var(--color-navy)] text-white" : "border-[var(--color-border-strong)] text-[var(--color-navy)]"}`}
+            >
+              <input
+                type="checkbox"
+                className="sr-only"
+                checked={draft.amenities.includes(amenity)}
+                onChange={() =>
+                  update(
+                    "amenities",
+                    draft.amenities.includes(amenity)
+                      ? draft.amenities.filter((item) => item !== amenity)
+                      : [...draft.amenities, amenity],
+                  )
+                }
+              />
+              {amenity}
+            </label>
+          ))}
+        </div>
+      </section>
+    );
+  if (step === 4)
+    return (
+      <section className="space-y-5">
+        <div>
+          <h2 className="font-display text-2xl text-[var(--color-navy)]">Rules and policies</h2>
+          <p className="mt-1 text-sm text-[var(--color-muted-text)]">
+            Set the guest rules, arrival times, and cancellation policy together.
+          </p>
+        </div>
+        <FormField id="compact-rules" label="House rules" hint="One rule per line.">
+          <textarea
+            id="compact-rules"
+            rows={5}
+            value={draft.houseRules.join("\n")}
+            onChange={(event) =>
+              update("houseRules", event.target.value.split("\n").filter(Boolean))
+            }
+            className="focus-ring w-full resize-none rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm outline-none"
+          />
+        </FormField>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {input("checkIn", "Check-in time", "time")}
+          {input("checkOut", "Check-out time", "time")}
+        </div>
+        <FormField id="compact-cancellation" label="Cancellation policy">
+          <textarea
+            id="compact-cancellation"
+            rows={4}
+            value={draft.cancellationPolicy}
+            onChange={(event) => update("cancellationPolicy", event.target.value)}
+            className="focus-ring w-full resize-none rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm outline-none"
+          />
+        </FormField>
+      </section>
+    );
+  if (step === 5)
+    return (
+      <section>
+        <h2 className="font-display text-2xl text-[var(--color-navy)]">Photos</h2>
+        <label className="focus-ring mt-4 block cursor-pointer rounded-xl border border-dashed border-[var(--color-border-strong)] p-5 text-center text-sm font-semibold text-[var(--color-navy)]">
+          <input
+            type="file"
+            accept="image/*"
+            multiple
+            className="sr-only"
+            onChange={(event) => void uploadFiles(event.target.files)}
+          />
+          Choose images (max 10 MB each)
+        </label>
+        <div className="mt-4 grid gap-3 sm:grid-cols-3">
+          {draft.images.map((image) => (
+            <article
+              key={image.id}
+              className="overflow-hidden rounded-xl border border-[var(--color-border)]"
+            >
+              <img src={image.url} alt={image.name} className="aspect-[4/3] w-full object-cover" />
+              <button
+                type="button"
+                onClick={() => void removeImage(image.id)}
+                className="p-2 text-xs font-semibold text-red-700"
+              >
+                Remove
+              </button>
+            </article>
+          ))}
+        </div>
+      </section>
+    );
+  if (step === 6)
+    return (
+      <section className="space-y-4">
+        <h3 className="text-base font-semibold text-[var(--color-navy)]">Pricing and booking</h3>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {input("basePrice", "Base price/night", "number")}
+          {input("cleaningFee", "Cleaning fee", "number")}
+          {input("taxPercent", "GST (%)", "number", !adminMode)}
+          {input("serviceFeePercent", "Service fee (%)", "number", !adminMode)}
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <FormField id="compact-booking-mode" label="Booking mode">
+            <select
+              id="compact-booking-mode"
+              value={draft.bookingMode}
+              onChange={(event) =>
+                update("bookingMode", event.target.value as "request" | "instant")
+              }
+              className="focus-ring w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm outline-none"
+            >
+              <option value="request">Request to book</option>
+              <option value="instant">Instant booking</option>
+            </select>
+          </FormField>
+          {input("weekendPremium", "Weekend premium (%)", "number")}
+        </div>
+        <Toggle
+          checked={draft.freeCancellation}
+          label="Free cancellation"
+          detail="Offer flexible cancellation"
+          onChange={(freeCancellation) => update("freeCancellation", freeCancellation)}
+        />
+      </section>
+    );
+  if (step === 7)
+    return (
+      <section>
+        <h2 className="font-display text-2xl text-[var(--color-navy)]">Review</h2>
+        <div className="mt-4 grid gap-2 text-sm text-[var(--color-muted-text)]">
+          <p>
+            <strong className="text-[var(--color-navy)]">
+              {draft.name || "Untitled property"}
+            </strong>{" "}
+            · {draft.category || "No category"}
+          </p>
+          <p>
+            {draft.city || "City"}, {draft.state || "State"} · {draft.guests} guests ·{" "}
+            {draft.bedrooms} bedrooms
+          </p>
+          <p>
+            {draft.images.length} images · {draft.houseRules.length} house rules ·{" "}
+            {draft.cancellationPolicy || "Cancellation policy pending"}
+          </p>
+        </div>
+      </section>
+    );
+  if (step === 4)
+    return (
+      <section>
+        <h2 className="font-display text-2xl text-[var(--color-navy)]">House rules</h2>
+        <FormField id="compact-rules" label="Rules" hint="One rule per line.">
+          <textarea
+            id="compact-rules"
+            rows={7}
+            value={draft.houseRules.join("\n")}
+            onChange={(event) =>
+              update("houseRules", event.target.value.split("\n").filter(Boolean))
+            }
+            className="focus-ring w-full resize-none rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm outline-none"
+          />
+        </FormField>
+      </section>
+    );
+  if (step === 5)
+    return (
+      <section>
+        <h2 className="font-display text-2xl text-[var(--color-navy)]">Stay times</h2>
+        <div className="mt-4 grid gap-3 sm:grid-cols-2">
+          {input("checkIn", "Check-in time", "time")}
+          {input("checkOut", "Check-out time", "time")}
+        </div>
+      </section>
+    );
+  if (step === 6)
+    return (
+      <section>
+        <h2 className="font-display text-2xl text-[var(--color-navy)]">Cancellation</h2>
+        <FormField id="compact-cancellation" label="Cancellation policy">
+          <textarea
+            id="compact-cancellation"
+            rows={5}
+            value={draft.cancellationPolicy}
+            onChange={(event) => update("cancellationPolicy", event.target.value)}
+            className="focus-ring w-full resize-none rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm outline-none"
+          />
+        </FormField>
+      </section>
+    );
+  if (step === 7)
+    return (
+      <section>
+        <h2 className="font-display text-2xl text-[var(--color-navy)]">Photos</h2>
+        <label className="focus-ring mt-4 block cursor-pointer rounded-xl border border-dashed border-[var(--color-border-strong)] p-5 text-center text-sm font-semibold text-[var(--color-navy)]">
+          <input
+            type="file"
+            accept="image/*"
+            multiple
+            className="sr-only"
+            onChange={(event) => void uploadFiles(event.target.files)}
+          />
+          Choose images (max 10 MB each)
+        </label>
+        <div className="mt-4 grid gap-3 sm:grid-cols-3">
+          {draft.images.map((image) => (
+            <article
+              key={image.id}
+              className="overflow-hidden rounded-xl border border-[var(--color-border)]"
+            >
+              <img src={image.url} alt={image.name} className="aspect-[4/3] w-full object-cover" />
+              <button
+                type="button"
+                onClick={() => void removeImage(image.id)}
+                className="p-2 text-xs font-semibold text-red-700"
+              >
+                Remove
+              </button>
+            </article>
+          ))}
+        </div>
+      </section>
+    );
+  if (step === 8)
+    return (
+      <section className="space-y-4">
+        <h2 className="font-display text-2xl text-[var(--color-navy)]">Pricing and booking</h2>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {input("basePrice", "Base price/night", "number")}
+          {input("cleaningFee", "Cleaning fee", "number")}
+          {input("serviceFee", "Additional fee amount", "number")}
+          {input("serviceFeePercent", "Service fee (%)", "number")}
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <FormField id="compact-booking-mode" label="Booking mode">
+            <select
+              id="compact-booking-mode"
+              value={draft.bookingMode}
+              onChange={(event) =>
+                update("bookingMode", event.target.value as "request" | "instant")
+              }
+              className="focus-ring w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm outline-none"
+            >
+              <option value="request">Request to book</option>
+              <option value="instant">Instant booking</option>
+            </select>
+          </FormField>
+          {input("weekendPremium", "Weekend premium (%)", "number")}
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Toggle
+            checked={draft.freeCancellation}
+            label="Free cancellation"
+            detail="Offer flexible cancellation"
+            onChange={(freeCancellation) => update("freeCancellation", freeCancellation)}
+          />
+        </div>
+      </section>
+    );
+  return (
+    <section>
+      <h2 className="font-display text-2xl text-[var(--color-navy)]">Review</h2>
+      <div className="mt-4 grid gap-2 text-sm text-[var(--color-muted-text)]">
+        <p>
+          <strong className="text-[var(--color-navy)]">{draft.name || "Untitled property"}</strong>{" "}
+          · {draft.category || "No category"}
+        </p>
+        <p>
+          {draft.city || "City"}, {draft.state || "State"} · {draft.guests} guests ·{" "}
+          {draft.bedrooms} bedrooms
+        </p>
+        <p>
+          {draft.images.length} images · {draft.houseRules.length} house rules ·{" "}
+          {draft.cancellationPolicy || "Cancellation policy pending"}
+        </p>
+      </div>
+    </section>
+  );
+}
+
+function renderStep(
+  step: number,
+  draft: DraftFields,
+  update: <Key extends keyof DraftFields>(key: Key, value: DraftFields[Key]) => void,
+  uploadFiles: (files: FileList | null) => Promise<void>,
+  removeImage: (imageId: string) => Promise<void>,
+) {
+  const updateField = (key: keyof DraftFields, value: unknown) => {
+    update(key as never, value as never);
+  };
+  const input = (key: keyof DraftFields, label: string, type = "text", readOnly = false) => (
+    <FormField id={`owner-${String(key)}`} label={label}>
+      <input
+        id={`owner-${String(key)}`}
+        type={type}
+        readOnly={readOnly}
+        value={String(draft[key] ?? "")}
+        onChange={(event) => {
+          const value = type === "number" ? Number(event.target.value) : event.target.value;
+          updateField(key, value);
+        }}
+        className="focus-ring w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 text-sm outline-none"
+      />
+    </FormField>
+  );
+  if (step === 0)
+    return (
+      <section className="space-y-6">
+        <div>
+          <h2 className="font-display text-3xl text-[var(--color-navy)]">Property type</h2>
+          <p className="mt-1 text-sm text-[var(--color-muted-text)]">
+            Choose what best describes your property.
+          </p>
+        </div>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+          {categories.map(([icon, label]) => (
+            <button
+              key={label}
+              type="button"
+              onClick={() => update("category", label)}
+              className={`focus-ring min-h-28 rounded-2xl border p-3 text-center text-sm font-semibold transition ${
+                draft.category === label
+                  ? "border-[var(--color-navy)] bg-[var(--color-navy)] !text-white"
+                  : "border-[var(--color-border-strong)] bg-white text-[var(--color-navy)] hover:border-[var(--color-navy)]"
+              }`}
+            >
+              <span className="block text-2xl" aria-hidden="true">
+                {icon}
+              </span>
+              <span className="mt-2 block">{label}</span>
+            </button>
+          ))}
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          {input("name", "Property name *")}
+          {input("tagline", "Tagline")}
+        </div>
+      </section>
+    );
+  if (step === 1)
+    return (
+      <div className="space-y-4">
+        <FormField id="description" label="Description">
+          <textarea
+            id="description"
+            rows={7}
+            value={draft.description}
+            onChange={(event) => update("description", event.target.value)}
+            className="focus-ring w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 text-sm outline-none"
+          />
+        </FormField>
+      </div>
+    );
+  if (step === 2)
+    return (
+      <section className="space-y-4">
+        <div className="grid gap-4 sm:grid-cols-2">
+          {input("city", "City *")} {input("state", "State *")}
+        </div>
+        {input("address", "Full address *")}
+        <div className="grid gap-4 sm:grid-cols-2">
+          {input("postcode", "Postcode *")} {input("landmark", "Nearest landmark")}
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          {input("latitude", "Latitude", "number")} {input("longitude", "Longitude", "number")}
+        </div>
+        <div className="rounded-2xl border border-dashed border-[var(--color-border-strong)] bg-[var(--color-surface)] px-5 py-10 text-center text-sm text-[var(--color-muted-text)]">
+          <span className="mb-2 block text-3xl" aria-hidden="true">
+            ⌖
+          </span>
+          Map pin will appear here after you save the address.
+        </div>
+      </section>
+    );
+  if (step === 3) return input("guests", "Maximum guests", "number");
+  if (step === 4)
+    return (
+      <div className="grid gap-4 sm:grid-cols-3">
+        {input("bedrooms", "Bedrooms", "number")} {input("beds", "Beds", "number")}{" "}
+        {input("bathrooms", "Bathrooms", "number")}
+      </div>
+    );
+  if (step === 5)
+    return (
+      <div className="flex flex-wrap gap-2">
+        {amenities.map((amenity) => (
+          <label
+            key={amenity}
+            className={`cursor-pointer rounded-full border px-4 py-2 text-sm ${
+              draft.amenities.includes(amenity)
+                ? "bg-[var(--color-navy)] text-white"
+                : "border-[var(--color-border-strong)] text-[var(--color-navy)]"
+            }`}
+          >
+            <input
+              type="checkbox"
+              className="sr-only"
+              checked={draft.amenities.includes(amenity)}
+              onChange={() =>
+                update(
+                  "amenities",
+                  draft.amenities.includes(amenity)
+                    ? draft.amenities.filter((item) => item !== amenity)
+                    : [...draft.amenities, amenity],
+                )
+              }
+            />
+            {amenity}
+          </label>
+        ))}
+      </div>
+    );
+  if (step === 6)
+    return (
+      <FormField id="rules" label="House rules" hint="One rule per line.">
+        <textarea
+          id="rules"
+          rows={7}
+          value={draft.houseRules.join("\n")}
+          onChange={(event) => update("houseRules", event.target.value.split("\n").filter(Boolean))}
+          className="focus-ring w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 text-sm outline-none"
+        />
+      </FormField>
+    );
+  if (step === 7)
+    return (
+      <div className="grid gap-4 sm:grid-cols-2">
+        {input("checkIn", "Check-in time", "time")} {input("checkOut", "Check-out time", "time")}
+      </div>
+    );
+  if (step === 8)
+    return (
+      <FormField id="cancellation" label="Cancellation policy">
+        <textarea
+          id="cancellation"
+          rows={7}
+          value={draft.cancellationPolicy}
+          onChange={(event) => update("cancellationPolicy", event.target.value)}
+          className="focus-ring w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 text-sm outline-none"
+        />
+      </FormField>
+    );
+  if (step === 9)
+    return (
+      <div>
+        <label className="focus-ring block cursor-pointer rounded-2xl border border-dashed border-[var(--color-border-strong)] p-6 text-center text-sm font-semibold text-[var(--color-navy)]">
+          <input
+            type="file"
+            accept="image/*"
+            multiple
+            className="sr-only"
+            onChange={(event) => void uploadFiles(event.target.files)}
+          />
+          Choose images (max 10 MB each)
+        </label>
+        <div className="mt-5 grid gap-3 sm:grid-cols-2">
+          {draft.images.map((image, index) => (
+            <article
+              key={image.id}
+              className="overflow-hidden rounded-2xl border border-[var(--color-border)]"
+            >
+              <img src={image.url} alt={image.name} className="aspect-[4/3] w-full object-cover" />
+              <div className="flex flex-wrap gap-2 p-3">
+                <button
+                  type="button"
+                  onClick={() =>
+                    update(
+                      "images",
+                      draft.images.map((item, position) => ({
+                        ...item,
+                        isCover: position === index,
+                      })),
+                    )
+                  }
+                  className="focus-ring text-xs font-semibold text-[var(--color-navy)]"
+                >
+                  {image.isCover ? "Cover image" : "Set cover"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void removeImage(image.id)}
+                  className="focus-ring text-xs font-semibold text-[var(--color-navy)]"
+                >
+                  Remove
+                </button>
+                <button
+                  type="button"
+                  disabled={index === 0}
+                  onClick={() => {
+                    const next = [...draft.images];
+                    [next[index - 1], next[index]] = [next[index], next[index - 1]];
+                    update("images", next);
+                  }}
+                  className="focus-ring text-xs font-semibold text-[var(--color-navy)] disabled:opacity-40"
+                >
+                  Move up
+                </button>
+              </div>
+            </article>
+          ))}
+        </div>
+      </div>
+    );
+  if (step === 10)
+    return (
+      <div className="grid gap-4 sm:grid-cols-3">
+        {input("basePrice", "Base price/night", "number")}{" "}
+        {input("cleaningFee", "Cleaning fee", "number")}{" "}
+        {input("serviceFee", "Additional fee amount", "number")}{" "}
+        {input("serviceFeePercent", "Service fee (%)", "number")}
+      </div>
+    );
+  if (step === 11) return input("minimumStay", "Minimum nights", "number");
+  if (step === 12)
+    return (
+      <FormField id="mode" label="Booking mode">
+        <select
+          id="mode"
+          value={draft.bookingMode}
+          onChange={(event) => update("bookingMode", event.target.value as "request" | "instant")}
+          className="focus-ring w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 text-sm outline-none"
+        >
+          <option value="request">Request to book</option>
+          <option value="instant">Instant booking (subject to approval)</option>
+        </select>
+      </FormField>
+    );
+  return (
+    <div className="space-y-3 rounded-2xl bg-[var(--color-surface)] p-5 text-sm text-[var(--color-muted-text)]">
+      <p>
+        <strong className="text-[var(--color-navy)]">{draft.name || "Untitled property"}</strong> ·{" "}
+        {draft.category || "No category"}
+      </p>
+      <p>
+        {draft.city || "City"}, {draft.state || "State"} · {draft.guests} guests · {draft.bedrooms}{" "}
+        bedrooms
+      </p>
+      <p>
+        {draft.images.length} images · {draft.minimumStay}-night minimum · {draft.bookingMode}{" "}
+        booking
+      </p>
+      <p>
+        Submission sends this property to review. Only an administrator can approve and publish it.
+      </p>
+    </div>
+  );
+}

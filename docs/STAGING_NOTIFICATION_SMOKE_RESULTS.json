@@ -1,0 +1,27 @@
+{
+  "project": "stayo-staging",
+  "bookingId": "notification-smoke-639a53fd-9c5b-4ceb-8ed7-76932a56593f",
+  "userIds": [
+    "notification-smoke-639a53fd-9c5b-4ceb-8ed7-76932a56593f-guest",
+    "notification-smoke-639a53fd-9c5b-4ceb-8ed7-76932a56593f-host"
+  ],
+  "startedAt": "2026-09-18T11:10:57.426Z",
+  "checks": [
+    "guest and host notifications created",
+    "correct recipients and snapshots",
+    "staging booking links",
+    "booking-write replay idempotent",
+    "read status preserved",
+    "no email outbox"
+  ],
+  "cleanup": [
+    "bookings/notification-smoke-639a53fd-9c5b-4ceb-8ed7-76932a56593f",
+    "notifications/185d0e53cd1fc0a4b3bdd18435dffa47e3f3d6abcefe2618458f39aac7d10d12",
+    "notifications/426413a839e4de4626b872d7036d32242586f0815bc08a05e1b81a11508be252",
+    "users/notification-smoke-639a53fd-9c5b-4ceb-8ed7-76932a56593f-guest",
+    "users/notification-smoke-639a53fd-9c5b-4ceb-8ed7-76932a56593f-host",
+    "properties/notification-smoke-639a53fd-9c5b-4ceb-8ed7-76932a56593f"
+  ],
+  "status": "passed",
+  "completedAt": "2026-09-18T11:11:42.757Z"
+}

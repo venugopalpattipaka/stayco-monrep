@@ -1,0 +1,338 @@
+import {
+  assertFails,
+  assertSucceeds,
+  initializeTestEnvironment,
+  type RulesTestEnvironment,
+} from "@firebase/rules-unit-testing";
+import { doc, getDoc, setDoc, updateDoc, serverTimestamp } from "firebase/firestore";
+import { readFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { afterAll, beforeAll, describe, it } from "vitest";
+
+const emulatorHost = process.env.FIRESTORE_EMULATOR_HOST;
+const emulatorTest = emulatorHost ? it : it.skip;
+let testEnv: RulesTestEnvironment;
+
+beforeAll(async () => {
+  if (!emulatorHost) return;
+  const [host, port] = emulatorHost.split(":");
+  testEnv = await initializeTestEnvironment({
+    projectId: "demo-stayo-rules-test",
+    firestore: {
+      host,
+      port: Number(port),
+      rules: await readFile("firestore.rules", "utf8"),
+    },
+  });
+});
+afterAll(async () => {
+  if (emulatorHost && testEnv) await testEnv.cleanup();
+});
+
+describe("Firestore access rules", () => {
+  emulatorTest("allows owners to save private drafts and submit them later", async () => {
+    const owner = testEnv.authenticatedContext("draft-owner", { role: "guest" }).firestore();
+    const ref = doc(owner, "ownerApplications", "draft-application");
+    await assertSucceeds(
+      setDoc(ref, {
+        userId: "draft-owner",
+        status: "draft",
+        propertyProfile: { name: "Half-finished stay" },
+      }),
+    );
+    await assertSucceeds(getDoc(ref));
+    await assertSucceeds(
+      updateDoc(ref, {
+        status: "pending",
+        message: "Ready for review",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+    await assertFails(
+      updateDoc(
+        doc(
+          testEnv.authenticatedContext("other-owner", { role: "guest" }).firestore(),
+          "ownerApplications",
+          "draft-application",
+        ),
+        { status: "draft" },
+      ),
+    );
+  });
+  emulatorTest("keeps host application coordinates private", async () => {
+    const applicant = testEnv.authenticatedContext("map-applicant", { role: "guest" }).firestore();
+    const ref = doc(applicant, "ownerApplications", "private-pin");
+    await assertSucceeds(
+      setDoc(ref, {
+        userId: "map-applicant",
+        status: "pending",
+        propertyProfile: { latitude: 17.98, longitude: 79.6 },
+      }),
+    );
+    await assertSucceeds(getDoc(ref));
+    await assertSucceeds(updateDoc(ref, { propertyProfile: { latitude: 18, longitude: 79 } }));
+    for (const db of [
+      testEnv.unauthenticatedContext().firestore(),
+      testEnv.authenticatedContext("different-host", { role: "owner" }).firestore(),
+    ]) {
+      await assertFails(getDoc(doc(db, "ownerApplications", "private-pin")));
+      await assertFails(
+        updateDoc(doc(db, "ownerApplications", "private-pin"), {
+          propertyProfile: { latitude: 0, longitude: 0 },
+        }),
+      );
+    }
+  });
+  emulatorTest("restricts public location edits to the owner and validates fields", async () => {
+    await testEnv.withSecurityRulesDisabled((context) =>
+      setDoc(doc(context.firestore(), "properties", "location-property"), {
+        ownerId: "location-owner",
+        status: "published",
+        approvalStatus: "approved",
+      }),
+    );
+    const ref = doc(
+      testEnv.authenticatedContext("location-owner", { role: "owner" }).firestore(),
+      "properties",
+      "location-property",
+    );
+    const fields = {
+      publicLocation: "Near central park",
+      transportDetails: "2 km from the station",
+      updatedAt: serverTimestamp(),
+    };
+    await assertSucceeds(updateDoc(ref, fields));
+    await assertFails(updateDoc(ref, { ...fields, status: "draft" }));
+    await assertFails(updateDoc(ref, { ...fields, publicLocation: "x".repeat(501) }));
+    await assertFails(updateDoc(ref, { ...fields, transportDetails: "x".repeat(1001) }));
+    await assertFails(updateDoc(ref, { ...fields, publicLocation: 123 }));
+    for (const db of [
+      testEnv.unauthenticatedContext().firestore(),
+      testEnv.authenticatedContext("other", { role: "owner" }).firestore(),
+      testEnv.authenticatedContext("location-owner", { role: "guest" }).firestore(),
+    ]) {
+      await assertFails(updateDoc(doc(db, "properties", "location-property"), fields));
+    }
+    await assertSucceeds(
+      updateDoc(ref, { publicLocation: "", transportDetails: "", updatedAt: serverTimestamp() }),
+    );
+  });
+  emulatorTest(
+    "allows owners to manage published house rules without changing listing controls",
+    async () => {
+      await testEnv.withSecurityRulesDisabled((context) =>
+        setDoc(doc(context.firestore(), "properties", "rules-property"), {
+          ownerId: "rules-owner",
+          status: "published",
+          approvalStatus: "approved",
+          houseRules: [],
+        }),
+      );
+      const owner = testEnv.authenticatedContext("rules-owner", { role: "owner" }).firestore();
+      const ref = doc(owner, "properties", "rules-property");
+      await assertSucceeds(
+        updateDoc(ref, { houseRules: ["No smoking"], updatedAt: serverTimestamp() }),
+      );
+      await assertSucceeds(
+        updateDoc(ref, { houseRules: ["Pets allowed"], updatedAt: serverTimestamp() }),
+      );
+      await assertSucceeds(updateDoc(ref, { houseRules: [], updatedAt: serverTimestamp() }));
+      await assertFails(
+        updateDoc(ref, { houseRules: [], status: "draft", updatedAt: serverTimestamp() }),
+      );
+      await assertFails(
+        updateDoc(ref, { houseRules: [], ownerId: "other", updatedAt: serverTimestamp() }),
+      );
+      await assertFails(
+        updateDoc(ref, { houseRules: Array(51).fill("Rule"), updatedAt: serverTimestamp() }),
+      );
+      for (const db of [
+        testEnv.unauthenticatedContext().firestore(),
+        testEnv.authenticatedContext("other", { role: "owner" }).firestore(),
+        testEnv.authenticatedContext("rules-owner", { role: "guest" }).firestore(),
+      ]) {
+        await assertFails(
+          updateDoc(doc(db, "properties", "rules-property"), {
+            houseRules: ["Changed"],
+            updatedAt: serverTimestamp(),
+          }),
+        );
+      }
+    },
+  );
+  emulatorTest("keeps inventory identities and audit records server-only", async () => {
+    for (const collection of [
+      "inventoryHolds",
+      "inventoryBlocks",
+      "inventoryAudit",
+      "unitRefunds",
+    ]) {
+      await testEnv.withSecurityRulesDisabled(async (context) => {
+        await setDoc(doc(context.firestore(), collection, "private-record"), { ownerId: "owner" });
+      });
+      for (const role of ["guest", "owner", "super_admin"]) {
+        const db = testEnv.authenticatedContext("owner", { role }).firestore();
+        await assertFails(getDoc(doc(db, collection, "private-record")));
+        await assertFails(setDoc(doc(db, collection, "private-record"), { status: "released" }));
+      }
+    }
+  });
+  emulatorTest(
+    "protects the individual feature flag and blocks legacy calendar writes after cutover",
+    async () => {
+      await testEnv.withSecurityRulesDisabled(async (context) => {
+        await setDoc(doc(context.firestore(), "properties", "unit-property"), {
+          ownerId: "unit-owner",
+          status: "draft",
+          individualUnitBookingEnabled: true,
+          inventoryVersion: 2,
+        });
+      });
+      const db = testEnv.authenticatedContext("unit-owner", { role: "owner" }).firestore();
+      await assertFails(
+        updateDoc(doc(db, "properties", "unit-property"), { individualUnitBookingEnabled: false }),
+      );
+      await assertFails(updateDoc(doc(db, "properties", "unit-property"), { inventoryVersion: 1 }));
+      await assertFails(
+        setDoc(doc(db, "availabilityDays", "unit-property_date"), {
+          propertyId: "unit-property",
+          status: "blocked",
+        }),
+      );
+    },
+  );
+  emulatorTest(
+    "limits unit catalogue reads to its owner/staff and forbids all direct writes",
+    async () => {
+      await testEnv.withSecurityRulesDisabled(async (context) => {
+        await setDoc(doc(context.firestore(), "properties", "catalogue-parent"), {
+          ownerId: "catalogue-owner",
+          status: "draft",
+        });
+        for (const collection of ["unitTypes", "propertyUnits"])
+          await setDoc(doc(context.firestore(), collection, "catalogue-item"), {
+            propertyId: "catalogue-parent",
+            ownerId: "catalogue-owner",
+          });
+      });
+      for (const collection of ["unitTypes", "propertyUnits"]) {
+        const owner = testEnv
+          .authenticatedContext("catalogue-owner", { role: "owner" })
+          .firestore();
+        await assertSucceeds(getDoc(doc(owner, collection, "catalogue-item")));
+        await assertFails(
+          updateDoc(doc(owner, collection, "catalogue-item"), { propertyId: "other" }),
+        );
+        await assertFails(
+          setDoc(doc(owner, collection, "new"), {
+            propertyId: "catalogue-parent",
+            ownerId: "catalogue-owner",
+          }),
+        );
+        await assertFails(
+          getDoc(
+            doc(
+              testEnv.authenticatedContext("other-owner", { role: "owner" }).firestore(),
+              collection,
+              "catalogue-item",
+            ),
+          ),
+        );
+        await assertFails(
+          getDoc(
+            doc(
+              testEnv.authenticatedContext("guest", { role: "guest" }).firestore(),
+              collection,
+              "catalogue-item",
+            ),
+          ),
+        );
+        await assertFails(
+          getDoc(doc(testEnv.unauthenticatedContext().firestore(), collection, "catalogue-item")),
+        );
+      }
+    },
+  );
+  emulatorTest("restricts notification reads and prevents forged notifications", async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), "notifications", "private-notice"), {
+        userId: "recipient",
+        title: "Confirmed",
+        status: "unread",
+      });
+    });
+    const recipient = testEnv.authenticatedContext("recipient", { role: "guest" }).firestore();
+    await assertSucceeds(getDoc(doc(recipient, "notifications", "private-notice")));
+    await assertSucceeds(
+      updateDoc(doc(recipient, "notifications", "private-notice"), { status: "read" }),
+    );
+    await assertFails(
+      updateDoc(doc(recipient, "notifications", "private-notice"), { userId: "other" }),
+    );
+    await assertFails(setDoc(doc(recipient, "notifications", "forged"), { userId: "recipient" }));
+    for (const db of [
+      testEnv.unauthenticatedContext().firestore(),
+      testEnv.authenticatedContext("other", { role: "guest" }).firestore(),
+      testEnv.authenticatedContext("other-owner", { role: "owner" }).firestore(),
+    ]) {
+      await assertFails(getDoc(doc(db, "notifications", "private-notice")));
+    }
+  });
+  emulatorTest("allows public reads of approved published properties", async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) =>
+      setDoc(doc(context.firestore(), "properties", "published"), {
+        status: "published",
+        approvalStatus: "approved",
+      }),
+    );
+    await assertSucceeds(
+      getDoc(doc(testEnv.unauthenticatedContext().firestore(), "properties", "published")),
+    );
+  });
+  emulatorTest("denies unauthenticated reads of draft properties", async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) =>
+      setDoc(doc(context.firestore(), "properties", "draft"), {
+        status: "draft",
+        approvalStatus: "pending",
+      }),
+    );
+    await assertFails(
+      getDoc(doc(testEnv.unauthenticatedContext().firestore(), "properties", "draft")),
+    );
+  });
+  emulatorTest("allows a guest to create only their own guest profile", async () => {
+    const guestId = `guest-${randomUUID()}`;
+    await assertSucceeds(
+      setDoc(doc(testEnv.authenticatedContext(guestId).firestore(), "users", guestId), {
+        role: "guest",
+        email: "guest@example.com",
+      }),
+    );
+    await assertFails(
+      setDoc(doc(testEnv.authenticatedContext(guestId).firestore(), "users", "someone-else"), {
+        role: "guest",
+        email: "other@example.com",
+      }),
+    );
+  });
+  emulatorTest("prevents a user from changing protected profile fields", async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) =>
+      setDoc(doc(context.firestore(), "users", "guest-2"), {
+        displayName: "Guest Two",
+        emailVerified: false,
+        role: "guest",
+        status: "active",
+      }),
+    );
+    const userDocument = doc(
+      testEnv.authenticatedContext("guest-2").firestore(),
+      "users",
+      "guest-2",
+    );
+
+    await assertSucceeds(updateDoc(userDocument, { displayName: "Updated Guest" }));
+    await assertFails(updateDoc(userDocument, { role: "admin" }));
+    await assertFails(updateDoc(userDocument, { status: "suspended" }));
+    await assertFails(updateDoc(userDocument, { emailVerified: true }));
+  });
+});

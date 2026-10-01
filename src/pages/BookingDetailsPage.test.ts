@@ -1,0 +1,70 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { cleanup, render, screen } from "@testing-library/react";
+import { createElement } from "react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+const state = vi.hoisted(() => ({
+  booking: {} as Record<string, unknown>,
+  user: { uid: "guest", email: "guest@example.com" },
+}));
+vi.mock("@/features/auth/AuthProvider", () => ({ useAuth: () => ({ user: state.user }) }));
+vi.mock("@/lib/firebase", () => ({ firestore: {} }));
+vi.mock("firebase/firestore", () => ({
+  doc: () => ({}),
+  onSnapshot: (_ref: unknown, callback: (value: unknown) => void) => {
+    callback({ id: "legacy-booking", exists: () => true, data: () => state.booking });
+    return () => {};
+  },
+  getDoc: async () => ({
+    exists: () => true,
+    data: () => ({ name: "Legacy stay", slug: "legacy" }),
+  }),
+}));
+import { BookingDetailsPage } from "./BookingDetailsPage";
+beforeEach(() => {
+  state.booking = {
+    propertyId: "p",
+    guestId: "guest",
+    status: "confirmed",
+    guestCount: 2,
+    checkIn: "2026-10-02",
+    checkOut: "2026-10-03",
+    totalAmount: 10800,
+    currency: "INR",
+    bookingMode: "instant",
+    paymentStatus: "paid",
+  };
+});
+afterEach(cleanup);
+function mount() {
+  render(
+    createElement(
+      MemoryRouter,
+      { initialEntries: ["/booking/legacy-booking"] },
+      createElement(
+        Routes,
+        null,
+        createElement(Route, {
+          path: "/booking/:bookingId",
+          element: createElement(BookingDetailsPage),
+        }),
+      ),
+    ),
+  );
+}
+it("loads legacy guest booking details without units or a quote snapshot", async () => {
+  mount();
+  expect(await screen.findByRole("heading", { name: "Legacy stay" })).toBeTruthy();
+  expect(screen.getByText("2 guests")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Download confirmation summary" })).toBeTruthy();
+});
+it.each(["cancelled", "refund_pending", "refunded"])(
+  "keeps legacy %s display read-only",
+  async (status) => {
+    state.booking.status = status;
+    mount();
+    await screen.findByRole("heading", { name: "Legacy stay" });
+    expect(screen.getAllByText(status.replace(/_/g, " "))).toHaveLength(2);
+    expect(screen.queryByRole("button", { name: /cancel|refund|confirmation/i })).toBeNull();
+  },
+);

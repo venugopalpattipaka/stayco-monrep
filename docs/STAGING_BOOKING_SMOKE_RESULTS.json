@@ -1,0 +1,152 @@
+{
+  "project": "stayo-staging",
+  "run": "smoke-1092fdb4-2898-4a4d-a17e-8b6b9d0c5f8c",
+  "propertyId": "smoke-1092fdb4-2898-4a4d-a17e-8b6b9d0c5f8c",
+  "startedAt": "2026-09-18T08:53:14.281Z",
+  "users": [
+    {
+      "uid": "smoke-1092fdb4-2898-4a4d-a17e-8b6b9d0c5f8c-guest",
+      "role": "guest"
+    },
+    {
+      "uid": "smoke-1092fdb4-2898-4a4d-a17e-8b6b9d0c5f8c-owner",
+      "role": "owner"
+    },
+    {
+      "uid": "smoke-1092fdb4-2898-4a4d-a17e-8b6b9d0c5f8c-super_admin",
+      "role": "super_admin"
+    }
+  ],
+  "units": [
+    {
+      "id": "emW2SQ15Zq0ofrD7pU3i",
+      "name": "Unit A"
+    },
+    {
+      "id": "SiQ5phGPmv2LlfHPBBt3",
+      "name": "Unit B"
+    }
+  ],
+  "bookings": ["iu_0f34f1108c990d8ceea36f059077db27", "iu_673f375a10544998aea4bb3a6445a309"],
+  "checks": [
+    {
+      "name": "No previous synthetic accounts or named test property",
+      "pass": true
+    },
+    {
+      "name": "Host creates synthetic property through Firestore rules",
+      "pass": true,
+      "http": 200
+    },
+    {
+      "name": "Guest can read published test property",
+      "pass": true
+    },
+    {
+      "name": "Guest sees Unit A and Unit B",
+      "pass": true,
+      "returnedCount": 2,
+      "error": null
+    },
+    {
+      "name": "Valid dates and server-side price accepted",
+      "pass": true
+    },
+    {
+      "name": "Invalid equal date range rejected",
+      "pass": true
+    },
+    {
+      "name": "Guest capacity enforced",
+      "pass": true
+    },
+    {
+      "name": "Quantity request not exposed by guest API",
+      "pass": true
+    },
+    {
+      "name": "Concurrent guest sessions produce exactly one hold",
+      "pass": true,
+      "successes": 1,
+      "errors": ["ABORTED"]
+    },
+    {
+      "name": "Server-created hold is 15 minutes",
+      "pass": true,
+      "ttlMilliseconds": 892918
+    },
+    {
+      "name": "Unpaid booking not confirmed",
+      "pass": true
+    },
+    {
+      "name": "Duplicate booking hold is idempotent",
+      "pass": true
+    },
+    {
+      "name": "Held unit unavailable to another authenticated user",
+      "pass": true
+    },
+    {
+      "name": "Different unit remains available",
+      "pass": true
+    },
+    {
+      "name": "Host reads own booking",
+      "pass": true
+    },
+    {
+      "name": "Admin reads synthetic booking",
+      "pass": true
+    },
+    {
+      "name": "Unpaid cancellation releases hold",
+      "pass": true
+    },
+    {
+      "name": "Duplicate unpaid cancellation is harmless",
+      "pass": true
+    },
+    {
+      "name": "Cancelled unit is available again",
+      "pass": true
+    }
+  ],
+  "cleanup": [
+    {
+      "bookingId": "iu_0f34f1108c990d8ceea36f059077db27",
+      "status": "terminal-unpaid-evidence-retained"
+    },
+    {
+      "propertyId": "smoke-1092fdb4-2898-4a4d-a17e-8b6b9d0c5f8c",
+      "status": "feature-disabled"
+    },
+    {
+      "kind": "inventory",
+      "status": "no-reservations"
+    },
+    {
+      "kind": "catalogue",
+      "status": "deleted"
+    },
+    {
+      "uid": "smoke-1092fdb4-2898-4a4d-a17e-8b6b9d0c5f8c-guest",
+      "status": "deleted-and-verified"
+    },
+    {
+      "uid": "smoke-1092fdb4-2898-4a4d-a17e-8b6b9d0c5f8c-owner",
+      "status": "deleted-and-verified"
+    },
+    {
+      "uid": "smoke-1092fdb4-2898-4a4d-a17e-8b6b9d0c5f8c-super_admin",
+      "status": "deleted-and-verified"
+    }
+  ],
+  "phase": "pre-payment API checks complete",
+  "unitTypeId": "0XYR916FufSxTFdxKKZl",
+  "dates": {
+    "checkIn": "2026-10-18",
+    "checkOut": "2026-10-20"
+  },
+  "finishedAt": "2026-09-18T08:55:29.337Z"
+}

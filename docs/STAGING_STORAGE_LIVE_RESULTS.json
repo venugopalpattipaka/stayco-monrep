@@ -1,0 +1,122 @@
+{
+  "project": "stayo-staging",
+  "bucket": "stayo-staging.firebasestorage.app",
+  "runId": "storage-test-f2de1b06-c978-475c-ad65-a5c5d0fa5a37",
+  "startedAt": "2026-09-18T04:04:25.727Z",
+  "users": [
+    {
+      "uid": "storage-test-f2de1b06-c978-475c-ad65-a5c5d0fa5a37-guest",
+      "role": "guest"
+    },
+    {
+      "uid": "storage-test-f2de1b06-c978-475c-ad65-a5c5d0fa5a37-owner",
+      "role": "owner"
+    },
+    {
+      "uid": "storage-test-f2de1b06-c978-475c-ad65-a5c5d0fa5a37-super_admin",
+      "role": "super_admin"
+    }
+  ],
+  "tests": [
+    {
+      "name": "Valid owner private upload",
+      "status": 200,
+      "expected": 200,
+      "pass": true
+    },
+    {
+      "name": "Owner reads own private file",
+      "status": 200,
+      "expected": 200,
+      "pass": true
+    },
+    {
+      "name": "Anonymous private read denied",
+      "status": 403,
+      "expected": 403,
+      "pass": true
+    },
+    {
+      "name": "Cross-user private read denied",
+      "status": 403,
+      "expected": 403,
+      "pass": true
+    },
+    {
+      "name": "Unauthorized super-admin private read denied",
+      "status": 403,
+      "expected": 403,
+      "pass": true
+    },
+    {
+      "name": "Oversized private upload rejected",
+      "status": 403,
+      "expected": 403,
+      "pass": true
+    },
+    {
+      "name": "Valid owner public-image upload",
+      "status": 200,
+      "expected": 200,
+      "pass": true
+    },
+    {
+      "name": "Anonymous public-image read unchanged",
+      "status": 200,
+      "expected": 200,
+      "pass": true
+    },
+    {
+      "name": "Default deny anonymous read",
+      "status": 403,
+      "expected": 403,
+      "pass": true
+    },
+    {
+      "name": "Default deny owner read",
+      "status": 403,
+      "expected": 403,
+      "pass": true
+    },
+    {
+      "name": "Default deny admin write",
+      "status": 403,
+      "expected": 403,
+      "pass": true
+    }
+  ],
+  "cleanup": [
+    {
+      "kind": "object",
+      "status": "deleted-and-verified"
+    },
+    {
+      "kind": "object",
+      "status": "absent"
+    },
+    {
+      "kind": "object",
+      "status": "deleted-and-verified"
+    },
+    {
+      "kind": "object",
+      "status": "absent"
+    },
+    {
+      "kind": "user",
+      "uid": "storage-test-f2de1b06-c978-475c-ad65-a5c5d0fa5a37-guest",
+      "status": "deleted-and-verified"
+    },
+    {
+      "kind": "user",
+      "uid": "storage-test-f2de1b06-c978-475c-ad65-a5c5d0fa5a37-owner",
+      "status": "deleted-and-verified"
+    },
+    {
+      "kind": "user",
+      "uid": "storage-test-f2de1b06-c978-475c-ad65-a5c5d0fa5a37-super_admin",
+      "status": "deleted-and-verified"
+    }
+  ],
+  "finishedAt": "2026-09-18T04:05:30.264Z"
+}
