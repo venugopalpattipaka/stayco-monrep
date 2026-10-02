@@ -1,4 +1,3 @@
-import { LogoMark } from "@/components/icons";
 import { NotificationCenter } from "@/components/NotificationCenter";
 import { navItems } from "@/data/siteContent";
 import { useAuth } from "@/features/auth/AuthProvider";
@@ -37,8 +36,11 @@ export function Header() {
           to="/"
           className="focus-ring flex items-center gap-3 rounded-full text-[var(--color-navy)]"
         >
-          <LogoMark />
-          <span className="font-display text-2xl leading-none">StayCo</span>
+          <img
+            src="/brand/StayCo-header.png"
+            alt="StayCo"
+            className="block h-11 w-auto max-w-[190px] shrink-0 object-contain"
+          />
         </NavLink>
 
         <nav aria-label="Primary" className="hidden items-center gap-2 md:flex">

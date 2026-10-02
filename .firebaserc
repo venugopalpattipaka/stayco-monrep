@@ -1,6 +1,6 @@
 {
   "projects": {
-    "production": "stayoweb",
+    "production": "stayco-37344",
     "staging": "stayo-staging"
   },
   "targets": {},

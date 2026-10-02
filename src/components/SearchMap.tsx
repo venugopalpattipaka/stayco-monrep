@@ -3,7 +3,6 @@ import { Link } from "react-router-dom";
 import { Modal } from "./Modal";
 import type { Property } from "@/types/property";
 import { formatINR } from "@/utils/format";
-import { LogoMark } from "./icons";
 
 export default function SearchMap({
   properties,
@@ -35,8 +34,11 @@ export default function SearchMap({
             aria-label="StayCo home"
             className="focus-ring flex items-center gap-2 rounded text-[var(--color-navy)]"
           >
-            <LogoMark />
-            <span className="font-display text-2xl">StayCo</span>
+            <img
+              src="/brand/StayCo-header.png"
+              alt="StayCo"
+              className="block h-11 w-auto max-w-[190px] shrink-0 object-contain"
+            />
           </Link>
           <nav aria-label="Map navigation" className="flex items-center gap-3">
             <button

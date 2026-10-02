@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 293.88 81.21" role="img" aria-labelledby="title">
+  <title id="title">StayCo</title>
+  <defs>
+    <clipPath id="without-tagline">
+      <rect x="0" y="0" width="293.88" height="58" />
+      <rect x="0" y="58" width="95" height="23.21" />
+    </clipPath>
+  </defs>
+  <image href="/brand/StayCo.svg" width="293.88" height="81.21" clip-path="url(#without-tagline)" />
+</svg>
