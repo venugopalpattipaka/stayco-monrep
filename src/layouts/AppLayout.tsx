@@ -1,14 +1,23 @@
 import { Footer } from "@/components/Footer";
 import { Header } from "@/components/Header";
-import { MobileNavigation } from "@/components/MobileNavigation";
 import { WishlistIntentHandler } from "@/features/wishlist/WishlistIntentHandler";
 import { Seo } from "@/components/Seo";
+import { useAuth } from "@/features/auth/AuthProvider";
+import { isStaffRole } from "@/lib/roles";
 import { useLayoutEffect } from "react";
-import { Outlet, useLocation } from "react-router-dom";
+import { Navigate, Outlet, useLocation } from "react-router-dom";
 
 export function AppLayout() {
   const location = useLocation();
+  const { user, isLoading, profileComplete, roles } = useAuth();
   const isAdminWorkspace = location.pathname.startsWith("/admin");
+  const needsProfileCompletion =
+    Boolean(user) &&
+    !isLoading &&
+    !profileComplete &&
+    !roles.some(isStaffRole) &&
+    location.pathname !== "/account/profile";
+  const returnTo = `${location.pathname}${location.search}${location.hash}`;
 
   useLayoutEffect(() => {
     window.scrollTo(0, 0);
@@ -30,11 +39,17 @@ export function AppLayout() {
       <Header />
       <Seo />
       <WishlistIntentHandler />
-      <main id="main-content" className="pb-28 md:pb-0">
-        <Outlet />
+      <main id="main-content">
+        {needsProfileCompletion ? (
+          <Navigate
+            to={`/account/profile?onboarding=1&redirect=${encodeURIComponent(returnTo)}`}
+            replace
+          />
+        ) : (
+          <Outlet />
+        )}
       </main>
       <Footer />
-      <MobileNavigation />
     </div>
   );
 }

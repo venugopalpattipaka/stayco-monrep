@@ -20,6 +20,7 @@ import { notify } from "./notifications.js";
 import { createCheckInCode } from "./checkIn.js";
 export { individualBooking, processIndividualRefunds } from "./individualBookingApi.js";
 export { checkInBooking } from "./checkIn.js";
+export { requestEmailOtp, verifyEmailOtp } from "./authOtp.js";
 
 initializeApp();
 export { unitDetails } from "./unitDetailsApi.js";

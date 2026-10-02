@@ -133,3 +133,12 @@ textarea {
 #profile-date-of-birth[data-empty="false"] {
   color: var(--color-navy);
 }
+
+/* Firebase's invisible phone verifier injects this badge at the viewport's
+   bottom-right. Keep it clear of the fixed mobile navigation. */
+@media (max-width: 767px) {
+  .grecaptcha-badge {
+    bottom: 6.5rem !important;
+    z-index: 50 !important;
+  }
+}

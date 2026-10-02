@@ -15,6 +15,9 @@ export function validateStayRules(
   rules: AvailabilityRules,
   today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date()),
 ) {
+  if (!checkIn || !checkOut || checkOut <= checkIn) {
+    return "Check-out must be after check-in.";
+  }
   const nights = stayNights(checkIn, checkOut);
   if (nights < rules.minimumStay)
     return `This stay requires at least ${rules.minimumStay} night${

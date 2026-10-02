@@ -13,14 +13,22 @@ export function Header() {
   const isHost = roles.includes("owner") && !roles.some(isStaffRole);
   const hasAdminAccess = roles.some(isStaffRole) && permissions.length > 0;
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const accountMenuRef = useRef<HTMLDivElement>(null);
+  const headerRef = useRef<HTMLElement>(null);
   const navigate = useNavigate();
   useEffect(() => {
     const closeMenu = (event: MouseEvent) => {
-      if (!accountMenuRef.current?.contains(event.target as Node)) setAccountMenuOpen(false);
+      if (!headerRef.current?.contains(event.target as Node)) {
+        setAccountMenuOpen(false);
+        setMobileMenuOpen(false);
+      }
     };
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setAccountMenuOpen(false);
+      if (event.key === "Escape") {
+        setAccountMenuOpen(false);
+        setMobileMenuOpen(false);
+      }
     };
     document.addEventListener("mousedown", closeMenu);
     document.addEventListener("keydown", closeOnEscape);
@@ -30,14 +38,14 @@ export function Header() {
     };
   }, []);
   return (
-    <header className="sticky top-0 z-40 border-b border-black/5 bg-white/95 backdrop-blur">
+    <header ref={headerRef} className="sticky top-0 z-40 border-b border-black/5 bg-white/95 backdrop-blur">
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-6 px-4 sm:px-6">
         <NavLink
           to="/"
           className="focus-ring flex items-center gap-3 rounded-full text-[var(--color-navy)]"
         >
           <img
-            src="/brand/StayCo-header.png"
+            src="/brand/StayCo-transparent.png"
             alt="StayCo"
             className="block h-11 w-auto max-w-[190px] shrink-0 object-contain"
           />
@@ -161,7 +169,66 @@ export function Header() {
             </NavLink>
           ) : null}
         </nav>
+
+        <button
+          type="button"
+          aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
+          aria-expanded={mobileMenuOpen}
+          aria-controls="mobile-menu"
+          onClick={() => setMobileMenuOpen((open) => !open)}
+          className="focus-ring grid size-11 place-items-center rounded-full border border-[var(--color-border-strong)] text-[var(--color-navy)] md:hidden"
+        >
+          <span className="sr-only">Menu</span>
+          <svg viewBox="0 0 24 24" aria-hidden="true" className="h-6 w-6 fill-none stroke-current stroke-2">
+            {mobileMenuOpen ? <path d="m6 6 12 12M18 6 6 18" /> : <path d="M4 7h16M4 12h16M4 17h16" />}
+          </svg>
+        </button>
       </div>
+
+      {mobileMenuOpen ? (
+        <div id="mobile-menu" className="absolute inset-x-4 top-[calc(100%+0.5rem)] rounded-2xl border border-[var(--color-border)] bg-white p-3 shadow-xl md:hidden">
+          <nav aria-label="Mobile primary" className="grid gap-1">
+            {navItems
+              .filter((item) => item.to !== "/host" || !hasHostWorkspace)
+              .map((item) => (
+                <NavLink
+                  key={item.to}
+                  to={item.to}
+                  onClick={() => setMobileMenuOpen(false)}
+                  className={({ isActive }) =>
+                    `focus-ring rounded-xl px-4 py-3 text-sm font-semibold ${isActive ? "bg-[var(--color-navy)] text-white" : "text-[var(--color-navy)] hover:bg-[var(--color-surface)]"}`
+                  }
+                >
+                  {item.label}
+                </NavLink>
+              ))}
+            {hasAdminAccess ? (
+              <NavLink to="/admin" onClick={() => setMobileMenuOpen(false)} className="focus-ring rounded-xl px-4 py-3 text-sm font-semibold text-[var(--color-navy)] hover:bg-[var(--color-surface)]">
+                Admin
+              </NavLink>
+            ) : null}
+            {!isLoading && user ? (
+              <>
+                <div className="my-1 border-t border-[var(--color-border)]" />
+                <NavLink to={isHost ? "/host/dashboard" : "/account/profile"} onClick={() => setMobileMenuOpen(false)} className="focus-ring rounded-xl px-4 py-3 text-sm font-semibold text-[var(--color-navy)] hover:bg-[var(--color-surface)]">
+                  {user.displayName?.trim() || user.email?.split("@")[0] || "Account"}
+                </NavLink>
+                <button
+                  type="button"
+                  onClick={() => void signOutUser().then(() => { setMobileMenuOpen(false); navigate("/"); })}
+                  className="focus-ring rounded-xl px-4 py-3 text-left text-sm font-semibold text-red-700 hover:bg-red-50"
+                >
+                  Sign out
+                </button>
+              </>
+            ) : !isLoading ? (
+              <NavLink to="/login" onClick={() => setMobileMenuOpen(false)} className="focus-ring mt-1 rounded-xl border border-[var(--color-border-strong)] px-4 py-3 text-sm font-semibold text-[var(--color-navy)]">
+                Sign in
+              </NavLink>
+            ) : null}
+          </nav>
+        </div>
+      ) : null}
     </header>
   );
 }

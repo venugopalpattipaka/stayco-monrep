@@ -43,6 +43,8 @@ export function PropertyPage() {
   const [mapOpen, setMapOpen] = useState(searchParams.get("map") === "1");
   const [shareMessage, setShareMessage] = useState("");
   const [searchRevision, setSearchRevision] = useState(0);
+  const [descriptionExpanded, setDescriptionExpanded] = useState(false);
+  const [dateToast, setDateToast] = useState<string | null>(null);
   const guestPickerRef = useRef<HTMLDivElement>(null);
   const recommendationsRef = useRef<HTMLDivElement>(null);
   const guests = adults + children;
@@ -87,6 +89,24 @@ export function PropertyPage() {
     document.addEventListener("mousedown", closeGuestPicker);
     return () => document.removeEventListener("mousedown", closeGuestPicker);
   }, []);
+  useEffect(() => {
+    const nextDateError =
+      property && checkIn && checkOut
+        ? validateStayRules(
+            checkIn,
+            checkOut,
+            { minimumStay: property.minimumStay ?? 1, allowSameDayBooking: false },
+            today,
+          )
+        : null;
+    if (!nextDateError) {
+      setDateToast(null);
+      return;
+    }
+    setDateToast(nextDateError);
+    const timer = window.setTimeout(() => setDateToast(null), 4500);
+    return () => window.clearTimeout(timer);
+  }, [checkIn, checkOut, property, today]);
   if (property === undefined)
     return (
       <section className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
@@ -133,8 +153,8 @@ export function PropertyPage() {
             minimumStay: property?.minimumStay ?? 1,
             allowSameDayBooking: false,
           },
-          today,
-        )
+        today,
+      )
       : null;
   if (checkIn && checkOut) {
     try {
@@ -193,6 +213,14 @@ export function PropertyPage() {
   );
   return (
     <>
+      {dateToast ? (
+        <div
+          role="alert"
+          className="fixed inset-x-4 top-20 z-[70] mx-auto max-w-md rounded-2xl border border-red-200 bg-white px-4 py-3 text-sm font-semibold text-red-800 shadow-[0_18px_45px_rgba(27,46,75,0.2)]"
+        >
+          {dateToast}
+        </div>
+      ) : null}
       {mapOpen && (
         <Modal title="Explore the area" fullScreen onClose={() => setMapOpen(false)}>
           <div className="grid min-h-0 flex-1 grid-rows-[auto_minmax(200px,1fr)] gap-3 overflow-y-auto md:grid-cols-[300px_minmax(0,1fr)] md:grid-rows-1">
@@ -393,7 +421,7 @@ export function PropertyPage() {
       )}
       <section id="overview" className="scroll-mt-24 px-4 pb-0 pt-3 sm:px-6">
         <div className="mx-auto max-w-7xl">
-          <div className="-mx-4 mb-4 px-4 py-1 sm:-mx-6 sm:px-6">
+          <div className="-mx-4 mb-4 hidden px-4 py-1 md:block sm:-mx-6 sm:px-6">
             <div className="mx-auto max-w-6xl">
               <SearchBar
                 compact
@@ -487,7 +515,7 @@ export function PropertyPage() {
                 <span>{property.location}</span>
                 <a
                   href="#property-area-map"
-                  className="focus-ring font-semibold !text-blue-600 hover:underline"
+                  className="focus-ring hidden font-semibold !text-blue-600 hover:underline md:inline"
                 >
                   Show on map
                 </a>
@@ -602,7 +630,7 @@ export function PropertyPage() {
             </div>
             <aside
               aria-label="Guest reviews and area map"
-              className="grid min-w-0 gap-3 sm:grid-cols-2 lg:h-[480px] lg:grid-cols-1 lg:grid-rows-[minmax(0,1fr)_240px]"
+              className="hidden min-w-0 gap-3 sm:grid-cols-2 lg:grid lg:h-[480px] lg:grid-cols-1 lg:grid-rows-[minmax(0,1fr)_240px]"
             >
               <section
                 aria-labelledby="guest-reviews-title"
@@ -673,9 +701,19 @@ export function PropertyPage() {
             }
           >
             <div className="min-w-0">
-              <p className="text-base leading-6 text-[var(--color-muted-text)]">
+              <p
+                className={`text-base leading-6 text-[var(--color-muted-text)] ${descriptionExpanded ? "" : "line-clamp-3 md:line-clamp-none"}`}
+              >
                 {property.summary}
               </p>
+              <button
+                type="button"
+                aria-expanded={descriptionExpanded}
+                onClick={() => setDescriptionExpanded((expanded) => !expanded)}
+                className="focus-ring mt-2 text-sm font-semibold text-[var(--color-navy)] underline underline-offset-4 md:hidden"
+              >
+                {descriptionExpanded ? "View less" : "View more"}
+              </button>
               <div
                 id="facilities"
                 className="mt-3 flex scroll-mt-24 flex-wrap gap-x-4 gap-y-2 text-sm text-[var(--color-navy)]"
@@ -999,7 +1037,7 @@ export function PropertyPage() {
               <PropertyHouseRules property={property} availabilityAnchor="availability" />
             </div>
           )}
-          <div className="lg:col-span-full">
+          <div className="hidden md:block lg:col-span-full">
             <GuestReviews availabilityAnchor={hasUnits ? "availability" : "stay-search"} />
           </div>
           {hasUnits && <div className="space-y-6 lg:col-span-full">{stayDetails}</div>}

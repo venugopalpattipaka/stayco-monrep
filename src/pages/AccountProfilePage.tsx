@@ -31,7 +31,9 @@ export function AccountProfilePage() {
   const [params] = useSearchParams();
   const onboarding = params.get("onboarding") === "1";
   const returnTo = params.get("redirect")?.startsWith("/") ? params.get("redirect")! : "/search";
-  const [name, setName] = useState(user?.displayName ?? "");
+  const [name, setName] = useState(
+    user?.displayName && user.displayName !== "Guest" ? user.displayName : "",
+  );
   const [guestRecordId, setGuestRecordId] = useState("");
   const [dateOfBirth, setDateOfBirth] = useState("");
   const [mobileNumber, setMobileNumber] = useState(user?.phoneNumber ?? "");
@@ -42,25 +44,28 @@ export function AccountProfilePage() {
   const [interests, setInterests] = useState<string[]>([]);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
+  const [profileLoading, setProfileLoading] = useState(true);
   useEffect(() => {
     if (!user) return;
     void getProfileDetails()
       .then((profile) => {
         setGuestRecordId(profile.guestRecordId ?? "");
-        setName(profile.displayName ?? user.displayName ?? "");
+        const displayName = profile.displayName ?? user.displayName ?? "";
+        setName(displayName === "Guest" ? "" : displayName);
         setDateOfBirth(profile.dateOfBirth ?? "");
         setMobileNumber(profile.mobileNumber ?? user.phoneNumber ?? "");
         setAlternateMobileNumber(profile.alternateMobileNumber ?? "");
         setPreferredContactMethod(profile.preferredContactMethod ?? "email");
         setInterests(profile.interests ?? []);
       })
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => setProfileLoading(false));
   }, [user]);
   if (!user) return null;
   return (
     <AccountShell title="Profile">
       {guestRecordId && <p className="mb-4 text-sm font-semibold">Guest ID: {guestRecordId}</p>}
-      {!profileComplete ? <ProfileWelcome userId={user.uid} /> : null}
+      {!profileComplete && !profileLoading ? <ProfileWelcome userId={user.uid} /> : null}
       <form
         className="space-y-4"
         onSubmit={(event) => {
@@ -93,11 +98,12 @@ export function AccountProfilePage() {
         <section>
           <h2 className="text-lg font-semibold text-[var(--color-navy)]">Personal details</h2>
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
-            <FormField id="profile-name" label="Your name">
+            <FormField id="profile-name" label="Your name" required>
               <input
                 id="profile-name"
                 value={name}
                 onChange={(event) => setName(event.target.value)}
+                required
                 className="focus-ring w-full rounded-xl border border-[var(--color-border)] bg-white px-4 py-3 text-sm outline-none"
               />
             </FormField>
@@ -298,18 +304,18 @@ function ProfileWelcome({ userId }: { userId: string }) {
         id="profile-welcome-description"
         className="mt-2 text-sm leading-6 text-[var(--color-muted-text)]"
       >
-        One last step: add your mobile number to complete your profile.
+        Complete your profile with your name and email address before you continue.
       </p>
       <button
         autoFocus
         type="button"
         onClick={() => {
           dismiss();
-          document.getElementById("profile-mobile")?.focus();
+          document.getElementById("profile-name")?.focus();
         }}
         className="focus-ring mt-6 w-full rounded-full bg-[var(--color-navy)] px-5 py-3 text-sm font-semibold !text-white"
       >
-        Add mobile number
+        Complete profile
       </button>
       <button
         type="button"

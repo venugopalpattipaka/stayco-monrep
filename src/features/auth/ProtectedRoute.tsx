@@ -27,12 +27,14 @@ export function ProtectedRoute({ children }: { children: ReactNode }) {
         </div>
       </section>
     );
-  if (!user)
-    return <Navigate to={`/login?redirect=${encodeURIComponent(location.pathname)}`} replace />;
+  if (!user) {
+    const returnTo = `${location.pathname}${location.search}${location.hash}`;
+    return <Navigate to={`/login?redirect=${encodeURIComponent(returnTo)}`} replace />;
+  }
   if (!profileComplete && !roles.some(isStaffRole) && location.pathname !== "/account/profile")
     return (
       <Navigate
-        to={`/account/profile?onboarding=1&redirect=${encodeURIComponent(`${location.pathname}${location.search}`)}`}
+        to={`/account/profile?onboarding=1&redirect=${encodeURIComponent(`${location.pathname}${location.search}${location.hash}`)}`}
         replace
       />
     );

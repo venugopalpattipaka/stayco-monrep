@@ -175,7 +175,7 @@ export default function IndividualUnitPicker({
   );
   const matching = unitsForGuests(guestVisibleUnits, guests);
   const weekendSelected = Boolean(
-    checkIn && checkOut && indiaDateRange(checkIn, checkOut).some(isWeekendIndia),
+    validDates && indiaDateRange(checkIn, checkOut).some(isWeekendIndia),
   );
   const weekendMultiplier = weekendSelected ? 1 + Math.max(0, weekendPremium) / 100 : 1;
   const displayPrice = (price: number) => Math.round(price * weekendMultiplier);

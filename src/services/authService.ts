@@ -7,6 +7,7 @@ import {
   sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
+  signInWithCustomToken,
   signInWithPopup,
   signInWithPhoneNumber,
   signOut,
@@ -20,7 +21,9 @@ import {
   isFirebaseConfigured,
   isGoogleAuthEnabled,
   isPhoneAuthEnabled,
+  firebaseFunctions,
 } from "@/lib/firebase";
+import { httpsCallable } from "firebase/functions";
 
 export type AuthMethod = "email" | "google" | "phone";
 export type ProfileDetails = {
@@ -60,7 +63,7 @@ export function readableAuthError(error: unknown) {
     "auth/network-request-failed":
       "We could not reach the sign-in service. Check your connection and try again.",
     "auth/operation-not-allowed":
-      "Email and password sign-in is not enabled for this project. Use Google sign-in or contact StayCo support.",
+      "Firebase rejected phone sign-in. Confirm Phone Authentication is enabled and India (+91) is allowed in the SMS region policy.",
     "auth/unauthorized-domain":
       "This website is not authorised for Firebase sign-in. Please contact StayCo support.",
     "auth/invalid-api-key":
@@ -95,6 +98,7 @@ async function createUserDocument(user: User, displayName?: string) {
     userRef,
     {
       email: user.email ?? "",
+      ...(user.phoneNumber ? { mobileNumber: user.phoneNumber } : {}),
       displayName: displayName ?? user.displayName ?? "Guest",
       photoURL: user.photoURL ?? null,
       status: "active",
@@ -119,6 +123,21 @@ export async function signInWithEmail(email: string, password: string) {
   required();
   return (await signInWithEmailAndPassword(firebaseAuth!, email.trim(), password)).user;
 }
+export async function sendEmailOtp(email: string) {
+  required();
+  if (!firebaseFunctions) throw new Error("Firebase Functions are not configured.");
+  await httpsCallable(firebaseFunctions, "requestEmailOtp")({ email: email.trim() });
+}
+export async function verifyEmailOtp(email: string, code: string) {
+  required();
+  if (!firebaseFunctions) throw new Error("Firebase Functions are not configured.");
+  const result = await httpsCallable<{ email: string; code: string }, { token: string; isNewUser: boolean }>(
+    firebaseFunctions,
+    "verifyEmailOtp",
+  )({ email: email.trim(), code: code.trim() });
+  const user = (await signInWithCustomToken(firebaseAuth!, result.data.token)).user;
+  return { user, isNewUser: result.data.isNewUser };
+}
 export async function signInWithGoogle() {
   required();
   if (!isGoogleAuthEnabled) throw new Error("Google sign-in is not enabled for this environment.");
@@ -132,7 +151,22 @@ export async function sendPhoneSignUpCode(phoneNumber: string, containerId: stri
     throw new Error("Mobile sign-up is not configured for this environment.");
   phoneVerifier?.clear();
   phoneVerifier = new RecaptchaVerifier(firebaseAuth!, containerId, { size: "invisible" });
-  phoneConfirmation = await signInWithPhoneNumber(firebaseAuth!, phoneNumber, phoneVerifier);
+  try {
+    phoneConfirmation = await Promise.race([
+      signInWithPhoneNumber(firebaseAuth!, phoneNumber, phoneVerifier),
+      new Promise<never>((_, reject) =>
+        window.setTimeout(
+          () => reject(new Error("Mobile verification took too long to start. Try again.")),
+          15_000,
+        ),
+      ),
+    ]);
+  } catch (error) {
+    phoneVerifier.clear();
+    phoneVerifier = null;
+    phoneConfirmation = null;
+    throw error;
+  }
 }
 export async function confirmPhoneSignUp(code: string, displayName?: string) {
   if (!phoneConfirmation) throw new Error("Request a new verification code before continuing.");
