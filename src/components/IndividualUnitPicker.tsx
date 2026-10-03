@@ -307,6 +307,15 @@ export default function IndividualUnitPicker({
   }
   return (
     <section id="availability" aria-label="Available units" className="-mt-3 scroll-mt-24 bg-white">
+      {reserveMessage && (
+        <div
+          role="alert"
+          aria-live="assertive"
+          className="fixed left-1/2 top-24 z-50 w-[min(90vw,32rem)] -translate-x-1/2 rounded-xl border border-red-200 bg-red-50 p-4 text-center text-sm font-semibold text-red-800 shadow-xl"
+        >
+          {reserveMessage}
+        </div>
+      )}
       {detail && <UnitDetailsModal details={detail} onClose={() => setDetail(null)} />}
       {detailsUnavailable && (
         <p className="px-5 pt-3 text-xs text-[var(--color-muted-text)]">
@@ -561,12 +570,13 @@ export default function IndividualUnitPicker({
                 <p className="mt-4 text-sm font-semibold">{selected.unitName}</p>
                 <p className="mt-2 text-2xl font-semibold">{formatINR(selected.totalAmount)}</p>
                 <p className="mt-1 text-xs">Total for your stay</p>
-                <Link
+                <button
+                  type="button"
                   className="focus-ring mt-5 block rounded-lg bg-[var(--color-navy)] px-4 py-3 text-center text-sm font-semibold !text-white"
-                  to={checkoutUrl(selected)}
+                  onClick={requestReservation}
                 >
                   Reserve this unit
-                </Link>
+                </button>
               </>
             ) : selectedPreviewRows.length ? (
               <>
@@ -621,11 +631,6 @@ export default function IndividualUnitPicker({
                   {busy ? "Checking availability..." : "Reserve this unit"}
                 </button>
               </>
-            )}
-            {reserveMessage && (
-              <p role="alert" aria-live="assertive" className="mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
-                {reserveMessage}
-              </p>
             )}
             <p className="mt-4 text-xs leading-5 text-[var(--color-muted-text)]">
               You will review your booking before paying. Each booking reserves one named unit.

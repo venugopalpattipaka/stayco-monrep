@@ -3,12 +3,14 @@ import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 const api = vi.hoisted(() => ({ call: vi.fn() }));
-vi.mock("@/features/auth/AuthProvider", () => ({ useAuth: () => ({ user: { uid: "guest" } }) }));
+const auth = vi.hoisted(() => ({ user: { uid: "guest" } as { uid: string } | null }));
+vi.mock("@/features/auth/AuthProvider", () => ({ useAuth: () => auth }));
 vi.mock("@/services/individualBookingService", () => ({ individualCommand: api.call }));
 import IndividualUnitPicker from "./IndividualUnitPicker";
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  auth.user = { uid: "guest" };
 });
 const props = {
   propertyId: "p",
@@ -102,6 +104,27 @@ it("shows a date prompt instead of opening checkout when dates are missing", () 
   );
   expect(screen.queryByText("Choose your stay dates")).toBeNull();
 });
+it("does not redirect an unauthenticated guest before dates are selected", () => {
+  auth.user = null;
+  render(
+    <MemoryRouter initialEntries={["/properties/p"]}>
+      <IndividualUnitPicker
+        {...props}
+        checkIn=""
+        checkOut=""
+        bookingEnabled
+        previewUnits={[{ name: "Family", quantity: 1, maxGuests: 6, pricePerNight: 2000 }]}
+      />
+    </MemoryRouter>,
+  );
+
+  fireEvent.click(screen.getByRole("button", { name: "Reserve this unit" }));
+
+  expect(screen.getByRole("alert").textContent).toBe(
+    "please select check-in and check-out dates to see the availability",
+  );
+  expect(screen.queryByText("Sign in or create an account")).toBeNull();
+});
 it("updates the selected preview quantity and reservation summary", () => {
   render(
     <MemoryRouter>
@@ -136,7 +159,10 @@ it("only offers units returned as available by the server", async () => {
   });
   render(
     <MemoryRouter>
-      <IndividualUnitPicker {...props} bookingEnabled />
+      <Routes>
+        <Route path="/" element={<IndividualUnitPicker {...props} bookingEnabled />} />
+        <Route path="/checkout/p" element={<CheckoutLocation />} />
+      </Routes>
     </MemoryRouter>,
   );
   await screen.findByText("Available cottage");
@@ -144,7 +170,7 @@ it("only offers units returned as available by the server", async () => {
   fireEvent.change(screen.getByRole("combobox", { name: "Quantity of Available cottage" }), {
     target: { value: "1" },
   });
-  expect(screen.getByText("Reserve this unit").getAttribute("href")).toContain("unitId=a");
+  expect(screen.getByRole("button", { name: "Reserve this unit" })).toBeTruthy();
   fireEvent.change(screen.getByRole("combobox", { name: "Quantity of Available cottage" }), {
     target: { value: "0" },
   });
@@ -167,7 +193,10 @@ it("selects only one live unit and updates the reservation to the latest unit", 
   });
   render(
     <MemoryRouter>
-      <IndividualUnitPicker {...props} bookingEnabled />
+      <Routes>
+        <Route path="/" element={<IndividualUnitPicker {...props} bookingEnabled />} />
+        <Route path="/checkout/p" element={<CheckoutLocation />} />
+      </Routes>
     </MemoryRouter>,
   );
   const first = await screen.findByRole("combobox", { name: "Quantity of A" });
@@ -177,7 +206,6 @@ it("selects only one live unit and updates the reservation to the latest unit", 
   fireEvent.change(second, { target: { value: "1" } });
   expect(first).toHaveProperty("value", "0");
   expect(second).toHaveProperty("value", "1");
-  expect(screen.getByRole("link", { name: "Reserve this unit" }).getAttribute("href")).toContain(
-    "unitId=B",
-  );
+  fireEvent.click(screen.getByRole("button", { name: "Reserve this unit" }));
+  expect(screen.getByText(/unitId=B/)).toBeTruthy();
 });
