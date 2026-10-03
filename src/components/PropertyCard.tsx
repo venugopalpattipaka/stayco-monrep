@@ -1,6 +1,6 @@
 import { BathIcon, BedIcon, GuestsIcon } from "@/components/icons";
 import type { Property } from "@/types/property";
-import { formatINR } from "@/utils/format";
+import { formatINR, withCommission } from "@/utils/format";
 import { Link } from "react-router-dom";
 
 type PropertyCardProps = {
@@ -11,6 +11,7 @@ type PropertyCardProps = {
 
 export function PropertyCard({ property, mode = "grid", search = "" }: PropertyCardProps) {
   const propertyLink = `/properties/${property.slug}${search}`;
+  const displayedNightlyPrice = withCommission(property.pricePerNight, property.serviceFeePercent);
   if (mode === "list")
     return (
       <article className="grid min-w-0 gap-4 rounded-lg border border-[var(--color-border)] bg-white p-3 sm:grid-cols-[180px_minmax(0,1fr)] xl:grid-cols-[200px_minmax(0,1fr)_170px]">
@@ -62,9 +63,9 @@ export function PropertyCard({ property, mode = "grid", search = "" }: PropertyC
         <div className="flex flex-wrap items-end justify-between gap-3 border-t border-[var(--color-border)] pt-3 sm:col-span-2 xl:col-span-1 xl:flex-col xl:justify-end xl:border-t-0 xl:text-right">
           <div>
             <p className="text-xs text-[var(--color-muted-text)]">From, per night</p>
-            <p className="mt-1 text-2xl font-semibold">{formatINR(property.pricePerNight)}</p>
+            <p className="mt-1 text-2xl font-semibold">{formatINR(displayedNightlyPrice)}</p>
             <p className="mt-1 text-xs text-[var(--color-muted-text)]">
-              Final fees shown with availability
+              Commission included
             </p>
           </div>
           <Link
@@ -143,7 +144,7 @@ export function PropertyCard({ property, mode = "grid", search = "" }: PropertyC
           <p className="text-sm text-[var(--color-muted-text)]">
             From{" "}
             <strong className="text-[var(--color-navy)]">
-              {formatINR(property.pricePerNight)}
+              {formatINR(displayedNightlyPrice)}
             </strong>
             <br />
             per night

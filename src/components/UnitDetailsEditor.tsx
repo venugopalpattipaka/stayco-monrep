@@ -17,6 +17,9 @@ const amenityOptions = {
     "Electric kettle",
     "Dining area",
     "Clothes rack",
+    "Refrigerator",
+    "Sofa",
+    "Chairs",
   ],
   bathroomAmenities: [
     "Free toiletries",
@@ -26,6 +29,7 @@ const amenityOptions = {
     "Slippers",
     "Towels/sheets (extra fee)",
     "Toilet paper",
+    "Hot Water",
   ],
 };
 

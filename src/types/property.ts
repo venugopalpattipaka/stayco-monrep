@@ -22,6 +22,7 @@ export type PropertyUnitPreview = {
   bedrooms?: number;
   bathrooms?: number;
   pricePerNight: number;
+  images?: string[];
 };
 
 export type Property = {
@@ -29,8 +30,12 @@ export type Property = {
   slug: string;
   title: string;
   location: string;
+  latitude?: number;
+  longitude?: number;
+  distanceKm?: number;
   publicLocation?: string;
   transportDetails?: string;
+  googleMapsLink?: string;
   region: string;
   type: PropertyType;
   pricePerNight: number;

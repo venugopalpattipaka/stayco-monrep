@@ -59,9 +59,9 @@ describe("Search map", () => {
         />
       </MemoryRouter>,
     );
-    expect(screen.getByTitle("Area map: Goa").getAttribute("src")).toContain("q=Goa");
+    expect(screen.getByRole("img", { name: "Map location: First stay" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Second stay/ }));
-    expect(screen.getByTitle("Area map: Hyderabad").getAttribute("src")).toContain("q=Hyderabad");
+    expect(screen.getByRole("img", { name: "Map location: Second stay" })).toBeTruthy();
     expect(screen.getAllByRole("link", { name: "See availability" })[1].getAttribute("href")).toBe(
       "/properties/second-stay?checkIn=2026-10-01&guests=2",
     );

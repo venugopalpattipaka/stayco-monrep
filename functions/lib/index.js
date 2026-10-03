@@ -289,6 +289,16 @@ function indiaToday() {
 function asNumber(value, fallback = 0) {
     return typeof value === "number" && Number.isFinite(value) ? value : fallback;
 }
+function includeServiceFee(rates, baseAccommodation, serviceFee) {
+    let allocated = 0;
+    return rates.map((rate, index) => {
+        const included = index === rates.length - 1
+            ? serviceFee - allocated
+            : Math.round((rate / baseAccommodation) * serviceFee);
+        allocated += included;
+        return rate + included;
+    });
+}
 /** Public contact requests are validated server-side and remain staff-only in Firestore. */
 exports.createSupportCase = (0, https_1.onCall)({ region: "asia-south1" }, async (request) => {
     const parsed = contactCaseSchema.safeParse(request.data);
@@ -382,7 +392,7 @@ exports.quoteStay = (0, https_1.onCall)({ region: "asia-south1" }, async (reques
     const dateRates = property.dateRates && typeof property.dateRates === "object"
         ? property.dateRates
         : {};
-    const nightlyRates = dates.map((date) => {
+    const baseNightlyRates = dates.map((date) => {
         const override = asNumber(dateRates[date], -1);
         if (override >= 0)
             return override;
@@ -391,14 +401,16 @@ exports.quoteStay = (0, https_1.onCall)({ region: "asia-south1" }, async (reques
             ? asNumber(property.weekendNightlyRate, Math.round(asNumber(property.basePrice) * (1 + asNumber(property.weekendPremium) / 100)))
             : asNumber(property.basePrice);
     });
-    const accommodation = nightlyRates.reduce((sum, rate) => sum + rate, 0);
+    const baseAccommodation = baseNightlyRates.reduce((sum, rate) => sum + rate, 0);
     const extraGuestFee = Math.max(0, input.guests - asNumber(property.includedGuests, asNumber(property.guests))) *
         asNumber(property.extraGuestFee) *
         dates.length;
     const cleaningFee = asNumber(property.cleaningFee);
-    const serviceFee = Math.round(((accommodation + extraGuestFee) * asNumber(property.serviceFeePercent, 8)) / 100);
+    const serviceFee = Math.round(((baseAccommodation + extraGuestFee) * asNumber(property.serviceFeePercent, 8)) / 100);
+    const nightlyRates = includeServiceFee(baseNightlyRates, baseAccommodation, serviceFee);
+    const accommodation = nightlyRates.reduce((sum, rate) => sum + rate, 0);
     const discount = asNumber(property.discountAmount);
-    const taxes = Math.round((Math.max(0, accommodation + extraGuestFee + serviceFee - discount) *
+    const taxes = Math.round((Math.max(0, accommodation + extraGuestFee - discount) *
         asNumber(property.taxPercent)) /
         100);
     return {
@@ -412,7 +424,7 @@ exports.quoteStay = (0, https_1.onCall)({ region: "asia-south1" }, async (reques
         serviceFee,
         taxes,
         discount,
-        total: accommodation + cleaningFee + extraGuestFee + serviceFee + taxes - discount,
+        total: accommodation + cleaningFee + extraGuestFee + taxes - discount,
         currency: "INR",
     };
 });
@@ -488,7 +500,7 @@ async function calculateBookingQuote(property, input) {
     const dateRates = property.dateRates && typeof property.dateRates === "object"
         ? property.dateRates
         : {};
-    const nightlyRates = dates.map((date) => {
+    const baseNightlyRates = dates.map((date) => {
         const override = asNumber(dateRates[date], -1);
         if (override >= 0)
             return override;
@@ -497,19 +509,21 @@ async function calculateBookingQuote(property, input) {
             ? asNumber(property.weekendNightlyRate, Math.round(asNumber(property.basePrice) * (1 + asNumber(property.weekendPremium) / 100)))
             : asNumber(property.basePrice);
     });
-    const accommodation = nightlyRates.reduce((total, rate) => total + rate, 0);
+    const baseAccommodation = baseNightlyRates.reduce((total, rate) => total + rate, 0);
     const extraGuestFee = Math.max(0, input.guests - asNumber(property.includedGuests, asNumber(property.guests))) *
         asNumber(property.extraGuestFee) *
         dates.length;
     const cleaningFee = asNumber(property.cleaningFee);
-    const serviceFee = Math.round(((accommodation + extraGuestFee) * asNumber(property.serviceFeePercent, 8)) / 100);
+    const serviceFee = Math.round(((baseAccommodation + extraGuestFee) * asNumber(property.serviceFeePercent, 8)) / 100);
+    const nightlyRates = includeServiceFee(baseNightlyRates, baseAccommodation, serviceFee);
+    const accommodation = nightlyRates.reduce((total, rate) => total + rate, 0);
     const discount = asNumber(property.discountAmount);
-    const taxes = Math.round((Math.max(0, accommodation + extraGuestFee + serviceFee - discount) *
+    const taxes = Math.round((Math.max(0, accommodation + extraGuestFee - discount) *
         asNumber(property.taxPercent)) /
         100);
     return {
         dates,
-        total: accommodation + cleaningFee + extraGuestFee + serviceFee + taxes - discount,
+        total: accommodation + cleaningFee + extraGuestFee + taxes - discount,
         breakdown: {
             accommodation,
             cleaningFee,
@@ -1196,6 +1210,7 @@ exports.adminOperation = (0, https_1.onCall)({ region: "asia-south1" }, async (r
                 "state",
                 "postcode",
                 "landmark",
+                "googleMapsLink",
                 "latitude",
                 "longitude",
                 "guests",
@@ -1532,6 +1547,7 @@ exports.adminOperation = (0, https_1.onCall)({ region: "asia-south1" }, async (r
             "address",
             "postcode",
             "landmark",
+            "googleMapsLink",
             "latitude",
             "longitude",
             "guests",

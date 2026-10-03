@@ -16,6 +16,7 @@ import {
 import { adminOperation } from "@/services/operationsService";
 import { recoverSubmittedUnits } from "@/services/submittedUnits";
 import { submittedUnitsSchema } from "../../../functions/src/domain/submittedUnits";
+import HostLocationPicker from "@/components/HostLocationPicker";
 import type { OwnerPropertyDraft } from "@/types/firestore";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -36,6 +37,28 @@ function normalizeEditorStep(step: number) {
   if (step === 7) return 5;
   if (step === 8 || step === 10 || step === 12) return 6;
   return 7;
+}
+
+function parseGoogleMapsCoordinates(value: string) {
+  const patterns = [
+    /@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/,
+    /[?&](?:q|ll)=(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/,
+    /!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)/,
+  ];
+  for (const pattern of patterns) {
+    const match = value.match(pattern);
+    if (!match) continue;
+    const latitude = Number(match[1]);
+    const longitude = Number(match[2]);
+    if (
+      Number.isFinite(latitude) &&
+      Math.abs(latitude) <= 90 &&
+      Number.isFinite(longitude) &&
+      Math.abs(longitude) <= 180
+    )
+      return { latitude, longitude };
+  }
+  return null;
 }
 const categories = [
   ["🌾", "Farmstay"],
@@ -890,6 +913,35 @@ function renderCompactStep(
           {input("latitude", "Latitude", "number")}
           {input("longitude", "Longitude", "number")}
         </div>
+        <FormField id="compact-google-maps-link" label="Google Maps link">
+          <input
+            id="compact-google-maps-link"
+            type="url"
+            value={draft.googleMapsLink ?? ""}
+            onChange={(event) => {
+              const value = event.target.value;
+              update("googleMapsLink", value);
+              const coordinates = parseGoogleMapsCoordinates(value);
+              if (coordinates) {
+                update("latitude", coordinates.latitude);
+                update("longitude", coordinates.longitude);
+              }
+            }}
+            placeholder="Paste the Google Maps share link"
+            className="focus-ring w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm outline-none"
+          />
+          <p className="mt-1 text-xs text-[var(--color-muted-text)]">
+            Coordinates are filled automatically when the link contains a map pin.
+          </p>
+        </FormField>
+        <HostLocationPicker
+          latitude={draft.latitude}
+          longitude={draft.longitude}
+          onChange={({ latitude, longitude }) => {
+            update("latitude", latitude);
+            update("longitude", longitude);
+          }}
+        />
         <div className="grid gap-3 sm:grid-cols-2">
           <FormField id="compact-public-location" label="Public location / landmark">
             <textarea

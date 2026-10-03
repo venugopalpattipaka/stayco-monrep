@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { individualCommand, type AvailableUnit } from "@/services/individualBookingService";
@@ -9,16 +9,21 @@ import { firebaseFunctions } from "@/lib/firebase";
 import { projectUnitDetails, type UnitDetails } from "../../functions/src/domain/unitDetails";
 import UnitDetailsModal from "./UnitDetailsModal";
 import { unitsForGuests } from "@/utils/unitCapacity";
-import { indiaDateRange, isWeekendIndia } from "@/utils/indiaDate";
+import { indiaDateRange, isWeekendIndia, stayNights } from "@/utils/indiaDate";
 
 type Props = {
   propertyId: string;
   propertyTitle: string;
   checkIn: string;
   checkOut: string;
+  stayCheckIn?: string;
+  stayCheckOut?: string;
+  cancellationPolicy?: string;
   guests: number;
+  fallbackImage?: string;
   previewUnits?: PropertyUnitPreview[];
   weekendPremium?: number;
+  serviceFeePercent?: number;
   bookingEnabled: boolean;
   dateError?: string | null;
   occupancyLabel?: string;
@@ -36,9 +41,14 @@ export default function IndividualUnitPicker({
   propertyTitle,
   checkIn,
   checkOut,
+  stayCheckIn = "Not specified",
+  stayCheckOut = "Not specified",
+  cancellationPolicy = "Not specified",
   guests,
+  fallbackImage,
   previewUnits = [],
   weekendPremium = 0,
+  serviceFeePercent = 8,
   bookingEnabled,
   dateError,
   occupancyLabel,
@@ -109,10 +119,14 @@ export default function IndividualUnitPicker({
   const [selectedId, setSelectedId] = useState("");
   const [selectedQuantity, setSelectedQuantity] = useState(0);
   const [selectedQuantities, setSelectedQuantities] = useState<Record<string, number>>({});
+  const lastPropertyId = useRef(propertyId);
   const validDates = Boolean(checkIn && checkOut && checkOut > checkIn && !dateError);
   useEffect(() => {
     let active = true;
-    setUnits(null);
+    if (lastPropertyId.current !== propertyId) {
+      setUnits(null);
+      lastPropertyId.current = propertyId;
+    }
     setError("");
     setBusy(false);
     setSelectedId("");
@@ -178,7 +192,8 @@ export default function IndividualUnitPicker({
     validDates && indiaDateRange(checkIn, checkOut).some(isWeekendIndia),
   );
   const weekendMultiplier = weekendSelected ? 1 + Math.max(0, weekendPremium) / 100 : 1;
-  const displayPrice = (price: number) => Math.round(price * weekendMultiplier);
+  const displayPrice = (price: number) =>
+    Math.round(price * weekendMultiplier * (1 + Math.max(0, serviceFeePercent) / 100));
   const selected = units?.find((unit) => unit.unitId === selectedId);
   const liveRows = bookingEnabled && user && validDates;
   const liveUnitNames = new Set((units ?? []).map((unit) => unit.unitName));
@@ -192,18 +207,19 @@ export default function IndividualUnitPicker({
         .map((unit) => ({
           id: unit.unitId,
           name: unit.unitName,
+          images: guestVisibleUnits.find((candidate) => candidate.name === unit.unitName)?.images ?? [],
           price: displayPrice(
             guestVisibleUnits.find((candidate) => candidate.name === unit.unitName)
               ?.pricePerNight ?? unit.totalAmount,
           ),
-          capacity: guests,
-          bedrooms: undefined as number | undefined,
-          bathrooms: undefined as number | undefined,
+          capacity: guestVisibleUnits.find((candidate) => candidate.name === unit.unitName)?.maxGuests ?? guests,
           terms: `${unit.cancellationPolicy.name} cancellation`,
           available: true,
           quantity: availableQuantity(
             guestVisibleUnits.find((candidate) => candidate.name === unit.unitName)?.quantity,
           ),
+          bedrooms: guestVisibleUnits.find((candidate) => candidate.name === unit.unitName)?.bedrooms,
+          bathrooms: guestVisibleUnits.find((candidate) => candidate.name === unit.unitName)?.bathrooms,
         }))
         .sort(
           (left, right) =>
@@ -217,8 +233,10 @@ export default function IndividualUnitPicker({
         );
         const submittedQuantity = availableQuantity("quantity" in unit ? unit.quantity : undefined);
         return {
-          id: String("id" in unit ? unit.id : unit.name),
+          // Use the unit name for preview rows so catalogue hydration cannot remount a row.
+          id: unit.name,
           name: unit.name,
+          images: unit.images?.length ? unit.images : fallbackImage ? [fallbackImage] : [],
           price: displayPrice(unit.pricePerNight),
           capacity: unit.maxGuests,
           bedrooms: unit.bedrooms,
@@ -239,8 +257,9 @@ export default function IndividualUnitPicker({
     (total, unit) => total + unit.capacity * (selectedQuantities[unit.id] ?? 0),
     0,
   );
+  const previewNights = validDates ? stayNights(checkIn, checkOut) : 1;
   const selectedPreviewTotal = selectedPreviewRows.reduce(
-    (total, unit) => total + unit.price * (selectedQuantities[unit.id] ?? 0),
+    (total, unit) => total + unit.price * (selectedQuantities[unit.id] ?? 0) * previewNights,
     0,
   );
   const selectedPreviewCanAccommodate = selectedPreviewCapacity >= guests;
@@ -355,15 +374,21 @@ export default function IndividualUnitPicker({
       </h2>
       <div className="grid border-t border-[var(--color-border)] lg:grid-cols-[minmax(0,1fr)_240px]">
         <div className="min-w-0 md:overflow-x-auto">
-          <table className="block w-full border-collapse text-left text-sm md:table md:min-w-[650px]">
+          <table className="block w-full border-collapse text-left text-sm md:table md:table-fixed md:min-w-[650px]">
             <caption className="sr-only">Compare unit details, prices and booking terms</caption>
+            <colgroup>
+              <col className="w-[30%]" />
+              <col className="w-[23%]" />
+              <col className="w-[31%]" />
+              <col className="w-[16%]" />
+            </colgroup>
             <thead className="hidden bg-[var(--color-navy)] text-white md:table-header-group">
               <tr>
-                {["Unit type", "Nightly price", "Your choices", "Select unit"].map((label) => (
+                {["Unit type", "Nightly price", "Booking terms", "Select unit"].map((label) => (
                   <th
                     key={label}
                     scope="col"
-                    className="border-r border-white/20 p-3 align-top font-semibold"
+                    className="border-r border-white/20 p-2 align-top font-semibold"
                   >
                     {label}
                   </th>
@@ -378,12 +403,13 @@ export default function IndividualUnitPicker({
                 >
                   <th
                     scope="row"
-                    className="block p-3 align-top font-normal md:table-cell md:w-[38%] md:border-r md:border-[var(--color-border)]"
+                    className="block p-2 align-top font-normal md:table-cell md:w-[38%] md:border-r md:border-[var(--color-border)]"
                   >
-                    <h3>
+                    <div className="grid grid-cols-[8rem_minmax(0,1fr)] items-start gap-x-3 gap-y-1">
                       <button
                         type="button"
-                        className="focus-ring text-left text-base font-semibold text-[var(--color-navy)] underline underline-offset-4"
+                        aria-label={`View details for ${unit.name}`}
+                        className="focus-ring h-24 w-32 shrink-0 overflow-hidden rounded-lg bg-[var(--color-surface-muted)]"
                         onClick={() => {
                           const matches = catalogue.filter((item) => item.name === unit.name);
                           const saved =
@@ -399,34 +425,66 @@ export default function IndividualUnitPicker({
                           );
                         }}
                       >
-                        {unit.name}
+                        {unit.images[0] ? (
+                          <img
+                            src={unit.images[0]}
+                            alt={`${unit.name} thumbnail`}
+                            className="h-full w-full object-cover transition-transform hover:scale-105"
+                          />
+                        ) : (
+                          <span className="flex h-full w-full items-center justify-center px-2 text-center text-[10px] font-semibold text-[var(--color-muted-text)]">
+                            Unit photo
+                          </span>
+                        )}
                       </button>
-                    </h3>
-                    {unit.available && (
-                      <p className="mt-3 rounded bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-800">
-                        Fits {occupancyLabel || `${guests} guests`}
+                      <div className="min-w-0">
+                        <h3>
+                          <button
+                            type="button"
+                            className="focus-ring text-left text-base font-semibold text-[var(--color-navy)] underline underline-offset-4"
+                            onClick={() => {
+                              const matches = catalogue.filter((item) => item.name === unit.name);
+                              const saved =
+                                catalogue.find((item) => item.id === unit.id) ??
+                                (!unit.available && matches.length === 1 ? matches[0] : undefined);
+                              setDetail(
+                                saved ??
+                                  projectUnitDetails({
+                                    name: unit.name,
+                                    bedrooms: unit.bedrooms,
+                                    bathrooms: unit.bathrooms,
+                                  }),
+                              );
+                            }}
+                          >
+                            {unit.name}
+                          </button>
+                        </h3>
+                        {unit.available && (
+                          <p className="mt-2 rounded bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-800">
+                            Fits {occupancyLabel || `${guests} guests`}
+                          </p>
+                        )}
+                        {unit.bedrooms !== undefined && (
+                          <p className="mt-2 text-sm">
+                            <strong>Bedrooms:</strong> {unit.bedrooms}
+                          </p>
+                        )}
+                        {unit.bathrooms !== undefined && (
+                          <p className="mt-1 text-sm">
+                            <strong>Bathrooms:</strong> {unit.bathrooms}
+                          </p>
+                        )}
+                      </div>
+                      <p className="col-span-2 mt-1 whitespace-nowrap text-sm">
+                        Sleeps up to {unit.capacity} guests
                       </p>
-                    )}
-                    <p className="mt-4">
-                      {unit.available
-                        ? `For ${occupancyLabel || `${guests} guests`}`
-                        : `Sleeps up to ${unit.capacity} guests`}
-                    </p>
-                    {unit.bedrooms !== undefined && (
-                      <p className="mt-3">
-                        <strong>Bedrooms:</strong> {unit.bedrooms}
-                      </p>
-                    )}
-                    {unit.bathrooms !== undefined && (
-                      <p className="mt-2">
-                        <strong>Bathrooms:</strong> {unit.bathrooms}
-                      </p>
-                    )}
-                    <p className="mt-4 border-t border-[var(--color-border)] pt-3 text-xs text-[var(--color-muted-text)]">
+                    </div>
+                    <p className="mt-2 border-t border-[var(--color-border)] pt-2 text-xs text-[var(--color-muted-text)]">
                       Individually bookable accommodation
                     </p>
                   </th>
-                  <td className="block p-3 align-top md:table-cell md:border-r md:border-[var(--color-border)]">
+                  <td className="block p-2 align-top md:table-cell md:border-r md:border-[var(--color-border)]">
                     <p className="text-lg font-bold text-[var(--color-navy)]">
                       {formatINR(unit.price)}
                     </p>
@@ -434,17 +492,25 @@ export default function IndividualUnitPicker({
                       Per night; final fees shown with availability
                     </p>
                   </td>
-                  <td className="block p-3 align-top md:table-cell md:border-r md:border-[var(--color-border)]">
-                    <p className="font-semibold">{unit.terms}</p>
-                    <p className="mt-3 text-xs leading-5 text-[var(--color-muted-text)]">
-                      {unit.available
-                        ? "Review the full cancellation terms before payment."
-                        : bookingEnabled
-                          ? "Select dates and sign in to check live availability."
-                          : "Reservations not open yet."}
-                    </p>
+                  <td className="block p-2 align-top md:table-cell md:border-r md:border-[var(--color-border)]">
+                    <div className="space-y-2 text-xs leading-5">
+                      <p>
+                        <strong>Stay timings:</strong> Check-in {stayCheckIn} / Check-out {stayCheckOut}
+                      </p>
+                      <p>
+                        <strong>Cancellation:</strong> {cancellationPolicy || unit.terms}
+                      </p>
+                      <p className="text-[var(--color-muted-text)]">
+                        <strong className="text-[var(--color-navy)]">Reservation terms:</strong>{" "}
+                        {unit.available
+                          ? "Review the full terms before payment."
+                          : bookingEnabled
+                            ? "Sign in to check live availability."
+                            : "Reservations are not open yet."}
+                      </p>
+                    </div>
                   </td>
-                  <td className="block p-3 align-top md:table-cell">
+                  <td className="block p-2 align-top md:table-cell">
                     <label className="flex items-center gap-2 text-xs font-semibold md:justify-center">
                       <span className="sr-only">Select quantity of {unit.name}</span>
                       <select
@@ -510,14 +576,25 @@ export default function IndividualUnitPicker({
                       <span>
                         {unit.name} × {selectedQuantities[unit.id]}
                       </span>
-                      <span>{formatINR(unit.price * (selectedQuantities[unit.id] ?? 0))}</span>
+                      <span>
+                        {formatINR(
+                          unit.price * (selectedQuantities[unit.id] ?? 0) * previewNights,
+                        )}
+                      </span>
                     </div>
                   ))}
                 </div>
                 <p className="mt-2 text-2xl font-semibold">{formatINR(selectedPreviewTotal)}</p>
-                <p className="mt-1 text-xs">
+                <p className="mt-1 text-xs font-medium text-[var(--color-navy)]">
+                  Estimated total for your stay, including commission
+                </p>
+                <p className="mt-2 text-xs">
                   Capacity {selectedPreviewCapacity} of {guests} guests · {selectedPreviewCount}{" "}
                   cottage{selectedPreviewCount === 1 ? "" : "s"}
+                </p>
+                <p className="mt-2 text-xs leading-5 text-[var(--color-muted-text)]">
+                  Final stay total, including applicable fees, is confirmed after sign-in and the
+                  live availability check.
                 </p>
                 <button
                   type="button"

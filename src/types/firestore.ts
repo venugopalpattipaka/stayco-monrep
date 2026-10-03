@@ -112,6 +112,7 @@ export type OwnerPropertyDraft = {
   landmark: string;
   publicLocation?: string;
   transportDetails?: string;
+  googleMapsLink?: string;
   latitude: number | null;
   longitude: number | null;
   guests: number;

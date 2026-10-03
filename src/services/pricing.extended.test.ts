@@ -20,9 +20,9 @@ describe("pricing integrity", () => {
       dateRates: { "2027-06-10": 1800 },
       discountAmount: 99999,
     });
-    expect(quote.accommodation).toBe(2800);
+    expect(quote.accommodation).toBe(3080);
     expect(quote.discount).toBe(
-      quote.accommodation + quote.cleaningFee + quote.serviceFee + quote.taxes,
+      quote.accommodation + quote.cleaningFee + quote.extraGuestFee + quote.taxes,
     );
     expect(quote.total).toBe(0);
   });

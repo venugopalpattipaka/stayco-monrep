@@ -179,7 +179,7 @@ export class IndividualBookingService {
     if (legacy.some((day) => day.exists && day.get("status") !== "available"))
       throw new HttpsError("failed-precondition", "Property dates are unavailable.");
     const baseNightlyRate = money.parse(unit.priceOverride ?? type.pricePerNight);
-    const nightlyRates = dates.map((date) => {
+    const baseNightlyRates = dates.map((date) => {
       const weekday = new Date(`${date}T00:00:00Z`).getUTCDay();
       return weekday === 0 || weekday === 6
         ? Math.round(
@@ -194,8 +194,7 @@ export class IndividualBookingService {
           )
         : baseNightlyRate;
     });
-    const accommodation = nightlyRates.reduce((total, rate) => total + rate, 0);
-    const nightlyRate = Math.round(accommodation / dates.length);
+    const baseAccommodation = baseNightlyRates.reduce((total, rate) => total + rate, 0);
     const cleaningFee = money.parse(type.cleaningFee ?? 0);
     if (Number(type.securityDeposit ?? 0) !== 0)
       throw new HttpsError(
@@ -207,7 +206,7 @@ export class IndividualBookingService {
       money.parse(type.extraGuestPrice ?? 0) *
       dates.length;
     const serviceFee = Math.round(
-      ((accommodation + extraGuestFee) *
+      ((baseAccommodation + extraGuestFee) *
         z
           .number()
           .min(0)
@@ -215,8 +214,19 @@ export class IndividualBookingService {
           .parse(property.serviceFeePercent ?? 8)) /
         100,
     );
+    let allocatedServiceFee = 0;
+    const nightlyRates = baseNightlyRates.map((rate, index) => {
+      const included =
+        index === baseNightlyRates.length - 1
+          ? serviceFee - allocatedServiceFee
+          : Math.round((rate / baseAccommodation) * serviceFee);
+      allocatedServiceFee += included;
+      return rate + included;
+    });
+    const accommodation = nightlyRates.reduce((total, rate) => total + rate, 0);
+    const nightlyRate = Math.round(accommodation / dates.length);
     const taxes = Math.round(
-      ((accommodation + extraGuestFee + serviceFee) *
+      ((accommodation + extraGuestFee) *
         z
           .number()
           .min(0)
@@ -224,7 +234,7 @@ export class IndividualBookingService {
           .parse(property.taxPercent ?? 0)) /
         100,
     );
-    const total = accommodation + extraGuestFee + cleaningFee + serviceFee + taxes;
+    const total = accommodation + extraGuestFee + cleaningFee + taxes;
     if (!Number.isSafeInteger(Math.round(total * 100)) || total <= 0)
       throw new HttpsError("failed-precondition", "Unit price is not configured.");
     return {

@@ -5,16 +5,16 @@ import { LoadingSkeleton } from "@/components/LoadingSkeleton";
 import { PropertyCard } from "@/components/PropertyCard";
 import IndividualUnitPicker from "@/components/IndividualUnitPicker";
 import GuestReviews from "@/components/GuestReviews";
+import GuestLocationMap from "@/components/GuestLocationMap";
 import PropertyHouseRules from "@/components/PropertyHouseRules";
-import { SearchBar } from "@/components/SearchBar";
-import { defaultSearchFilters, filtersToSearchParams } from "@/utils/searchParams";
 import { WishlistButton } from "@/features/wishlist/WishlistButton";
 import { calculateQuote } from "@/services/pricing";
 import { validateStayRules } from "@/services/availabilityService";
 import { publicPropertyRepository } from "@/services/propertyService";
+import { propertyCoordinates } from "@/services/locationSearch";
 import { properties as catalogueProperties } from "@/data/properties";
 import type { Property } from "@/types/property";
-import { formatINR } from "@/utils/format";
+import { formatINR, withCommission } from "@/utils/format";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 
@@ -37,6 +37,9 @@ export function PropertyPage() {
   const [adults, setAdults] = useState(selectedAdults);
   const [children, setChildren] = useState(selectedChildren);
   const [infants, setInfants] = useState(selectedInfants);
+  const [draftAdults, setDraftAdults] = useState(selectedAdults);
+  const [draftChildren, setDraftChildren] = useState(selectedChildren);
+  const [draftInfants, setDraftInfants] = useState(selectedInfants);
   const [guestPickerOpen, setGuestPickerOpen] = useState(false);
   const [photoIndex, setPhotoIndex] = useState<number | null>(null);
   const [galleryMode, setGalleryMode] = useState<"grid" | "single" | null>(null);
@@ -48,6 +51,7 @@ export function PropertyPage() {
   const guestPickerRef = useRef<HTMLDivElement>(null);
   const recommendationsRef = useRef<HTMLDivElement>(null);
   const guests = adults + children;
+  const draftGuests = draftAdults + draftChildren;
   const today = new Date().toISOString().slice(0, 10);
   const earliestCheckIn = addCalendarDays(today, 1);
   const earliestCheckOut = checkIn ? addCalendarDays(checkIn, 1) : earliestCheckIn;
@@ -81,6 +85,9 @@ export function PropertyPage() {
     setAdults(selectedAdults);
     setChildren(selectedChildren);
     setInfants(selectedInfants);
+    setDraftAdults(selectedAdults);
+    setDraftChildren(selectedChildren);
+    setDraftInfants(selectedInfants);
   }, [selectedAdults, selectedCheckIn, selectedCheckOut, selectedChildren, selectedInfants]);
   useEffect(() => {
     const closeGuestPicker = (event: MouseEvent) => {
@@ -211,6 +218,7 @@ export function PropertyPage() {
       </p>
     </aside>
   );
+  const exactCoordinates = propertyCoordinates(property);
   return (
     <>
       {dateToast ? (
@@ -244,9 +252,9 @@ export function PropertyPage() {
               </div>
               <div className="flex flex-wrap items-center justify-between gap-3 border-y border-[var(--color-border)] py-3">
                 <p className="text-sm">
-                  From <strong>{formatINR(property.pricePerNight)}</strong>
+                  From <strong>{formatINR(withCommission(property.pricePerNight, property.serviceFeePercent))}</strong>
                   <span className="block text-xs text-[var(--color-muted-text)]">
-                    per night, before fees
+                    per night, commission included
                   </span>
                 </p>
                 <a
@@ -268,12 +276,17 @@ export function PropertyPage() {
               </p>
             </aside>
             <div className="relative min-h-[240px] overflow-hidden rounded-lg border border-[var(--color-border)]">
-              <iframe
-                title={`Explore the area around ${property.title}`}
-                src={`https://www.google.com/maps?q=${encodeURIComponent(property.location)}&z=13&output=embed`}
-                referrerPolicy="no-referrer-when-downgrade"
-                className="h-full min-h-[240px] w-full border-0"
-              />
+              {exactCoordinates ? (
+                <GuestLocationMap
+                  latitude={exactCoordinates.latitude}
+                  longitude={exactCoordinates.longitude}
+                  title={property.title}
+                />
+              ) : (
+                <p className="p-5 text-sm text-[var(--color-muted-text)]">
+                  Exact map coordinates are not available yet.
+                </p>
+              )}
             </div>
           </div>
         </Modal>
@@ -421,17 +434,6 @@ export function PropertyPage() {
       )}
       <section id="overview" className="scroll-mt-24 px-4 pb-0 pt-3 sm:px-6">
         <div className="mx-auto max-w-7xl">
-          <div className="-mx-4 mb-4 hidden px-4 py-1 md:block sm:-mx-6 sm:px-6">
-            <div className="mx-auto max-w-6xl">
-              <SearchBar
-                compact
-                onSearch={(next) => {
-                  const params = filtersToSearchParams({ ...defaultSearchFilters, ...next });
-                  navigate(`/search?${params.toString()}`);
-                }}
-              />
-            </div>
-          </div>
           <nav aria-label="Breadcrumb" className="mb-2 text-xs text-[var(--color-navy)]">
             <ol className="flex flex-wrap items-center gap-x-2 gap-y-1">
               {[
@@ -660,13 +662,17 @@ export function PropertyPage() {
               >
                 {property.location ? (
                   <>
-                    <iframe
-                      title={`Area map: ${property.location}`}
-                      src={`https://www.google.com/maps?q=${encodeURIComponent(property.location)}&z=12&output=embed`}
-                      loading="lazy"
-                      referrerPolicy="no-referrer-when-downgrade"
-                      className="absolute inset-0 h-full w-full border-0"
-                    />
+                    {exactCoordinates ? (
+                      <GuestLocationMap
+                        latitude={exactCoordinates.latitude}
+                        longitude={exactCoordinates.longitude}
+                        title={property.title}
+                      />
+                    ) : (
+                      <p className="p-5 text-sm text-[var(--color-muted-text)]">
+                        Exact map coordinates are not available yet.
+                      </p>
+                    )}
                     <span className="pointer-events-none absolute left-2 top-2 rounded bg-white/95 px-2 py-1 text-xs text-[var(--color-navy)]">
                       Approximate area
                     </span>
@@ -809,7 +815,9 @@ export function PropertyPage() {
                       : "font-display text-2xl text-[var(--color-navy)] sm:text-3xl"
                   }
                 >
-                  {hasUnits ? "Availability" : formatINR(property.pricePerNight)}
+                  {hasUnits
+                    ? "Availability"
+                    : formatINR(withCommission(property.pricePerNight, property.serviceFeePercent))}
                 </p>
                 {!property.individualUnitBookingEnabled && !property.units?.length && (
                   <p className="text-sm text-[var(--color-muted-text)]">per night</p>
@@ -862,7 +870,7 @@ export function PropertyPage() {
                     aria-haspopup="dialog"
                     className="focus-ring mt-1 flex w-full items-center justify-between rounded-xl border border-[var(--color-border-strong)] bg-white px-3 py-2 text-left text-sm font-medium text-[var(--color-navy)]"
                   >
-                    <span>{guestSummary(adults, children, infants)}</span>
+                    <span>{guestSummary(draftAdults, draftChildren, draftInfants)}</span>
                     <svg
                       viewBox="0 0 20 20"
                       aria-hidden="true"
@@ -883,37 +891,37 @@ export function PropertyPage() {
                       <GuestStepper
                         label="Adults"
                         detail="Ages 13 or above"
-                        value={adults}
-                        onDecrease={() => setAdults((value) => Math.max(1, value - 1))}
+                        value={draftAdults}
+                        onDecrease={() => setDraftAdults((value) => Math.max(1, value - 1))}
                         onIncrease={() =>
-                          setAdults((value) =>
-                            value + children < maxPropertyGuests ? value + 1 : value,
+                          setDraftAdults((value) =>
+                            value + draftChildren < maxPropertyGuests ? value + 1 : value,
                           )
                         }
-                        canDecrease={adults > 1}
-                        canIncrease={guests < maxPropertyGuests}
+                        canDecrease={draftAdults > 1}
+                        canIncrease={draftGuests < maxPropertyGuests}
                       />
                       <GuestStepper
                         label="Children"
                         detail="Ages 2-12"
-                        value={children}
-                        onDecrease={() => setChildren((value) => Math.max(0, value - 1))}
+                        value={draftChildren}
+                        onDecrease={() => setDraftChildren((value) => Math.max(0, value - 1))}
                         onIncrease={() =>
-                          setChildren((value) =>
-                            adults + value < maxPropertyGuests ? value + 1 : value,
+                          setDraftChildren((value) =>
+                            draftAdults + value < maxPropertyGuests ? value + 1 : value,
                           )
                         }
-                        canDecrease={children > 0}
-                        canIncrease={guests < maxPropertyGuests}
+                        canDecrease={draftChildren > 0}
+                        canIncrease={draftGuests < maxPropertyGuests}
                       />
                       <GuestStepper
                         label="Infants"
                         detail="Under 2"
-                        value={infants}
-                        onDecrease={() => setInfants((value) => Math.max(0, value - 1))}
-                        onIncrease={() => setInfants((value) => Math.min(5, value + 1))}
-                        canDecrease={infants > 0}
-                        canIncrease={infants < 5}
+                        value={draftInfants}
+                        onDecrease={() => setDraftInfants((value) => Math.max(0, value - 1))}
+                        onIncrease={() => setDraftInfants((value) => Math.min(5, value + 1))}
+                        canDecrease={draftInfants > 0}
+                        canIncrease={draftInfants < 5}
                         last
                       />
                       <p className="mt-3 text-xs font-normal leading-5 text-[var(--color-muted-text)]">
@@ -939,6 +947,9 @@ export function PropertyPage() {
                     type="button"
                     disabled={!checkIn || !checkOut || Boolean(dateError)}
                     onClick={() => {
+                      setAdults(draftAdults);
+                      setChildren(draftChildren);
+                      setInfants(draftInfants);
                       setGuestPickerOpen(false);
                       setSearchRevision((value) => value + 1);
                       document
@@ -947,7 +958,7 @@ export function PropertyPage() {
                     }}
                     className="focus-ring rounded-xl bg-[var(--color-navy)] px-6 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
                   >
-                    Change search
+                    Search
                   </button>
                 )}
               </div>
@@ -962,7 +973,7 @@ export function PropertyPage() {
                     <dd>{formatINR(estimate.cleaningFee)}</dd>
                   </div>
                   <div className="flex justify-between">
-                    <dt>Service fee</dt>
+                    <dt>Commission included in nightly price</dt>
                     <dd>{formatINR(estimate.serviceFee)}</dd>
                   </div>
                   <div className="flex justify-between">
@@ -1006,7 +1017,6 @@ export function PropertyPage() {
           {hasUnits ? (
             <div className="lg:col-span-full">
               <IndividualUnitPicker
-                key={`${property.id}:${checkIn}:${checkOut}:${guests}:${searchRevision}`}
                 adults={adults}
                 children={children}
                 infants={infants}
@@ -1016,16 +1026,24 @@ export function PropertyPage() {
                   setAdults(2);
                   setChildren(0);
                   setInfants(0);
+                  setDraftAdults(2);
+                  setDraftChildren(0);
+                  setDraftInfants(0);
                   setGuestPickerOpen(false);
                   setSearchRevision((value) => value + 1);
                 }}
                 propertyId={property.id}
                 propertyTitle={property.title}
+                fallbackImage={property.images[0]}
+                stayCheckIn={property.checkIn}
+                stayCheckOut={property.checkOut}
+                cancellationPolicy={property.cancellationPolicy}
                 checkIn={checkIn}
                 checkOut={checkOut}
                 guests={guests}
                 previewUnits={property.units}
                 weekendPremium={property.weekendPremium}
+                serviceFeePercent={property.serviceFeePercent}
                 bookingEnabled={property.individualUnitBookingEnabled === true}
                 dateError={dateError}
                 occupancyLabel={guestSummary(adults, children, infants)}

@@ -5,7 +5,7 @@ import { isStaffRole } from "@/lib/roles";
 import { loginDestination } from "@/lib/loginDestination";
 import { confirmPhoneSignUp, readableAuthError, sendEmailOtp, sendPhoneSignUpCode, signInWithGoogle, verifyEmailOtp } from "@/services/authService";
 import { useEffect, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 function looksLikePhone(value: string) {
   return !value.includes("@") && /^[+\d][\d\s().-]{6,}$/.test(value.trim());
@@ -113,7 +113,44 @@ export function LoginPage() {
           ) : null}
         </>
       ) : <FirebaseNotice />}
+      <SignInFooter />
     </AuthShell>
+  );
+}
+
+function SignInFooter() {
+  return (
+    <div className="mt-8 text-center text-xs leading-5 text-[var(--color-muted-text)]">
+      <p>
+        Lost access to your email?{" "}
+        <Link
+          to="/forgot-password"
+          className="focus-ring rounded text-[var(--color-navy)] underline underline-offset-2 hover:no-underline"
+        >
+          Recover your account
+        </Link>
+      </p>
+      <div className="my-7 h-px bg-[var(--color-border)]" />
+      <p>
+        By signing in or creating an account, you agree to our{" "}
+        <Link
+          to="/terms-and-conditions"
+          className="focus-ring rounded text-[var(--color-navy)] underline underline-offset-2 hover:no-underline"
+        >
+          Terms and Conditions
+        </Link>{" "}
+        and{" "}
+        <Link
+          to="/privacy-policies"
+          className="focus-ring rounded text-[var(--color-navy)] underline underline-offset-2 hover:no-underline"
+        >
+          Privacy Policy
+        </Link>
+        .
+      </p>
+      <p className="mt-3">All rights reserved.</p>
+      <p>Copyright ({new Date().getFullYear()}) - StayCo</p>
+    </div>
   );
 }
 

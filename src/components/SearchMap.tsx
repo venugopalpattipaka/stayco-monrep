@@ -2,7 +2,9 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Modal } from "./Modal";
 import type { Property } from "@/types/property";
-import { formatINR } from "@/utils/format";
+import { propertyCoordinates } from "@/services/locationSearch";
+import GuestLocationMap from "@/components/GuestLocationMap";
+import { formatINR, withCommission } from "@/utils/format";
 
 export default function SearchMap({
   properties,
@@ -21,7 +23,10 @@ export default function SearchMap({
 }) {
   const [selectedId, setSelectedId] = useState("");
   const selected = properties.find((item) => item.id === selectedId) ?? properties[0];
-  const area = selected?.location || destination;
+  const selectedCoordinates = selected ? propertyCoordinates(selected) : null;
+  const area = selectedCoordinates
+    ? `${selectedCoordinates.latitude},${selectedCoordinates.longitude}`
+    : selected?.googleMapsLink || selected?.location || destination;
   return (
     <Modal
       title="Explore stays on the map"
@@ -98,7 +103,7 @@ export default function SearchMap({
                   </span>
                   <span className="mt-1 block text-xs">{property.location}</span>
                   <span className="mt-2 block text-sm font-semibold">
-                    From {formatINR(property.pricePerNight)} / night
+                    From {formatINR(withCommission(property.pricePerNight, property.serviceFeePercent))} / night
                   </span>
                 </span>
               </button>
@@ -112,14 +117,16 @@ export default function SearchMap({
           ))}
         </aside>
         <div className="relative order-1 min-h-0 overflow-hidden rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] md:order-2">
-          {area ? (
-            <iframe
+          {selectedCoordinates ? (
+            <GuestLocationMap
               key={area}
-              title={`Area map: ${area}`}
-              src={`https://www.google.com/maps?q=${encodeURIComponent(area)}&z=12&output=embed`}
-              referrerPolicy="no-referrer-when-downgrade"
-              className="h-full w-full border-0"
+              latitude={selectedCoordinates.latitude}
+              longitude={selectedCoordinates.longitude}
+              title={selected?.title || destination || "Selected stay"}
+              zoom={12}
             />
+          ) : area ? (
+            <p className="p-5 text-sm">Map coordinates are not available for this stay yet.</p>
           ) : (
             <p className="p-5 text-sm">Choose a destination to explore its area.</p>
           )}

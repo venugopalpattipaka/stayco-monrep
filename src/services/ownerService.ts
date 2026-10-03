@@ -35,6 +35,7 @@ export const emptyDraft = (): Omit<OwnerPropertyDraft, "id" | "ownerId"> => ({
   state: "",
   postcode: "",
   landmark: "",
+  googleMapsLink: "",
   latitude: null,
   longitude: null,
   guests: 1,

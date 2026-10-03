@@ -120,7 +120,7 @@ export function BookingDetailsPage() {
     [nights === 1 ? "1 night" : `${nights} nights`, booking.quote?.accommodation],
     ["Cleaning fee", booking.quote?.cleaningFee],
     ["Extra guest fee", booking.quote?.extraGuestFee],
-    ["Service fee", booking.quote?.serviceFee],
+    ["Commission included in nightly price", booking.quote?.serviceFee],
     ["Taxes", booking.quote?.taxes],
     ["Discount", booking.quote?.discount ? -booking.quote.discount : 0],
   ].filter(([, value]) => typeof value === "number" && value !== 0) as Array<[string, number]>;

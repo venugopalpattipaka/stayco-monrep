@@ -33,13 +33,13 @@ if ($web['VITE_FIREBASE_STORAGE_BUCKET'] -notin @("$ProjectId.appspot.com", "$Pr
 if ($web['VITE_PUBLIC_SITE_URL'].TrimEnd('/') -ne "https://$ProjectId.web.app") { throw 'Frontend URL must be the dedicated staging Hosting site.' }
 if ($web['VITE_USE_FIREBASE_EMULATORS'] -eq 'true') { throw 'Hosted staging must not use local emulators.' }
 if ($web.Keys | Where-Object { ($_ -match 'SECRET|PRIVATE|BREVO') -or (($_ -match 'RAZORPAY') -and $_ -ne 'VITE_RAZORPAY_KEY_ID') -or (($_ -notmatch '^VITE_') -and $_ -match 'KEY|TOKEN|PASSWORD') }) { throw 'Payment or server secrets must not be included in the frontend configuration.' }
-foreach ($name in @('RAZORPAY_KEY_ID', 'RAZORPAY_KEY_SECRET', 'RAZORPAY_WEBHOOK_SECRET')) {
-  if ([string]::IsNullOrWhiteSpace($backend[$name])) { throw "Missing backend configuration key: $name" }
-  $override = [Environment]::GetEnvironmentVariable($name)
-  if ($override -and $override -ne $backend[$name]) { throw "Conflicting process override for $name; staging check refused." }
+if ($backend.ContainsKey('RAZORPAY_KEY_ID') -or $backend.ContainsKey('RAZORPAY_KEY_SECRET') -or $backend.ContainsKey('RAZORPAY_WEBHOOK_SECRET')) {
+  throw 'Razorpay secrets must not be stored in the staging dotenv; bind the dedicated staging Secret Manager secrets at deploy time.'
 }
-if ($backend['RAZORPAY_KEY_ID'] -notmatch '^rzp_test_[A-Za-z0-9]+$') { throw 'Only Razorpay test-mode credentials are permitted.' }
-if ($backend['RAZORPAY_WEBHOOK_SECRET'].Length -lt 16) { throw 'Use a dedicated staging webhook secret of at least 16 characters.' }
+if ($backend['APP_BASE_URL'].TrimEnd('/') -ne "https://$ProjectId.web.app") { throw 'Backend APP_BASE_URL must match the dedicated staging Hosting site.' }
+if ($backend['EMAIL_DELIVERY_DISABLED'] -ne 'true') { throw 'Staging email delivery must remain disabled.' }
+if ($backend['SUPER_ADMIN_EMAIL'] -notmatch '@example\.invalid$') { throw 'Staging bootstrap identity must use a synthetic example.invalid address.' }
 Write-Output 'LOCAL CONFIGURATION CHECK PASSED. No secret values were printed.'
+Write-Output 'Razorpay credentials must be supplied only by the dedicated staging Secret Manager bindings.'
 Write-Output 'This does not verify cloud project ownership, database, billing, deployed secrets, webhook registration or provider authentication.'
 Write-Output 'Deploy only from a clean staging copy with explicit --project; never reuse production dist or ambient .env files.'

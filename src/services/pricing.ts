@@ -25,9 +25,29 @@ export type Quote = {
   total: number;
   nightlyRates: Record<string, number>;
 };
+
+function includeServiceFee(
+  rates: Record<string, number>,
+  commissionableAmount: number,
+  serviceFee: number,
+) {
+  const entries = Object.entries(rates);
+  let allocated = 0;
+  return Object.fromEntries(
+    entries.map(([date, rate], index) => {
+      const included =
+        index === entries.length - 1
+          ? serviceFee - allocated
+          : Math.round((rate / commissionableAmount) * serviceFee);
+      allocated += included;
+      return [date, rate + included];
+    }),
+  );
+}
+
 export function calculateQuote(input: PricingInput): Quote {
   const dates = indiaDateRange(input.checkIn, input.checkOut);
-  const nightlyRates = Object.fromEntries(
+  const baseNightlyRates = Object.fromEntries(
     dates.map((date) => [
       date,
       input.dateRates?.[date] ??
@@ -36,13 +56,20 @@ export function calculateQuote(input: PricingInput): Quote {
           : input.baseNightlyRate),
     ]),
   );
-  const accommodation = Object.values(nightlyRates).reduce((total, rate) => total + rate, 0);
+  const baseAccommodation = Object.values(baseNightlyRates).reduce(
+    (total, rate) => total + rate,
+    0,
+  );
   const extraGuestFee =
     Math.max(0, input.guests - input.includedGuests) *
     input.extraGuestFee *
     stayNights(input.checkIn, input.checkOut);
-  const serviceFee = Math.round(((accommodation + extraGuestFee) * input.serviceFeePercent) / 100);
-  const taxableSubtotal = accommodation + extraGuestFee + serviceFee;
+  const serviceFee = Math.round(
+    ((baseAccommodation + extraGuestFee) * input.serviceFeePercent) / 100,
+  );
+  const nightlyRates = includeServiceFee(baseNightlyRates, baseAccommodation, serviceFee);
+  const accommodation = Object.values(nightlyRates).reduce((total, rate) => total + rate, 0);
+  const taxableSubtotal = accommodation + extraGuestFee;
   const taxes = Math.round((taxableSubtotal * input.taxPercent) / 100);
   const beforeTax = taxableSubtotal + input.cleaningFee;
   const discount = Math.min(input.discountAmount ?? 0, beforeTax + taxes);

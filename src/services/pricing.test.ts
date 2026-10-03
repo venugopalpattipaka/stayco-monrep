@@ -24,7 +24,7 @@ describe("India date and quote calculations", () => {
       serviceFeePercent: 10,
       taxPercent: 5,
     });
-    expect(quote.accommodation).toBe(4000);
+    expect(quote.accommodation).toBe(4460);
     expect(quote.extraGuestFee).toBe(600);
     expect(quote.total).toBe(5513);
   });

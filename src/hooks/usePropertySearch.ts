@@ -1,16 +1,59 @@
 import { publicPropertyRepository } from "@/services/propertyService";
+import {
+  distanceInKm,
+  geocodeDestination,
+  matchesDestination,
+  propertyCoordinates,
+  sortByDistance,
+  type Coordinates,
+} from "@/services/locationSearch";
 import type { Property, SearchFilters } from "@/types/property";
-import { useEffect, useState } from "react";
+import { withCommission } from "@/utils/format";
+import { useEffect, useRef, useState } from "react";
 
 type SearchState = {
   data: Property[];
   error: string | null;
   isLoading: boolean;
+  notice: string | null;
 };
-const initialState: SearchState = { data: [], error: null, isLoading: true };
+const initialState: SearchState = { data: [], error: null, isLoading: true, notice: null };
+
+const nearbyKeywordRadiusKm = 50;
+const nearbyFallbackRadiusKm = 100;
 
 export function usePropertySearch(filters: SearchFilters) {
   const [state, setState] = useState<SearchState>(initialState);
+  const [guestCoordinates, setGuestCoordinates] = useState<Coordinates | null>(null);
+  const [locationMessage, setLocationMessage] = useState<string | null>(null);
+  const locationRequest = useRef(0);
+
+  useEffect(() => {
+    const request = ++locationRequest.current;
+    if (filters.destination.trim() || !navigator.geolocation) {
+      setGuestCoordinates(null);
+      setLocationMessage(filters.destination.trim() ? null : "Location services are unavailable.");
+      return;
+    }
+    setLocationMessage("Allow location access to show stays near you.");
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        if (request !== locationRequest.current) return;
+        setGuestCoordinates({
+          latitude: position.coords.latitude,
+          longitude: position.coords.longitude,
+        });
+        setLocationMessage("Showing stays closest to your location.");
+      },
+      () => {
+        if (request !== locationRequest.current) return;
+        setGuestCoordinates(null);
+        setLocationMessage("Location access was not granted. Showing all destinations.");
+      },
+      { enableHighAccuracy: false, maximumAge: 300000, timeout: 10000 },
+    );
+  }, [filters.destination]);
+
   useEffect(() => {
     let active = true;
     setState((current) => ({ ...current, isLoading: true, error: null }));
@@ -26,10 +69,62 @@ export function usePropertySearch(filters: SearchFilters) {
         if (result.cursor) visitedCursors.add(result.cursor.id);
         cursor = result.cursor;
       } while (cursor);
-      const data = [...items.values()];
-      if (filters.sort === "price-low") data.sort((a, b) => a.pricePerNight - b.pricePerNight);
-      if (filters.sort === "price-high") data.sort((a, b) => b.pricePerNight - a.pricePerNight);
-      if (active) setState({ data, error: null, isLoading: false });
+      const candidates = [...items.values()];
+      const destination = filters.destination.trim();
+      let data = candidates;
+      let notice: string | null = null;
+
+      if (destination) {
+        const keywordMatches = candidates.filter((property) =>
+          matchesDestination(property, destination),
+        );
+        const keywordAnchor = keywordMatches
+          .map(propertyCoordinates)
+          .find((coordinates): coordinates is Coordinates => coordinates !== null);
+        const anchor = keywordAnchor ?? (await geocodeDestination(destination));
+        if (keywordMatches.length) {
+          const nearby = anchor
+            ? sortByDistance(
+                candidates.filter(
+                  (property) =>
+                    !matchesDestination(property, destination) &&
+                    propertyCoordinates(property) &&
+                    distanceInKm(anchor, propertyCoordinates(property)!) <= nearbyKeywordRadiusKm,
+                ),
+                anchor,
+              )
+            : [];
+          data = [...keywordMatches, ...nearby];
+        } else if (anchor) {
+          data = sortByDistance(
+            candidates.filter((property) => {
+              const coordinates = propertyCoordinates(property);
+              return coordinates && distanceInKm(anchor, coordinates) <= nearbyFallbackRadiusKm;
+            }),
+            anchor,
+          );
+          notice = `No properties found in ${destination}, however consider nearby destinations within ${nearbyFallbackRadiusKm} km.`;
+        } else {
+          data = [];
+          notice = `No properties found in ${destination}, and nearby destinations could not be located.`;
+        }
+      } else if (guestCoordinates) {
+        data = sortByDistance(candidates, guestCoordinates);
+      } else if (filters.sort === "price-low") {
+        data.sort(
+          (a, b) =>
+            withCommission(a.pricePerNight, a.serviceFeePercent) -
+            withCommission(b.pricePerNight, b.serviceFeePercent),
+        );
+      } else if (filters.sort === "price-high") {
+        data.sort(
+          (a, b) =>
+            withCommission(b.pricePerNight, b.serviceFeePercent) -
+            withCommission(a.pricePerNight, a.serviceFeePercent),
+        );
+      }
+
+      if (active) setState({ data, error: null, isLoading: false, notice });
     };
     load().catch((error: unknown) => {
       if (active)
@@ -38,11 +133,12 @@ export function usePropertySearch(filters: SearchFilters) {
           error:
             error instanceof Error ? error.message : "Something went wrong while loading stays.",
           isLoading: false,
+          notice: null,
         });
     });
     return () => {
       active = false;
     };
-  }, [filters]);
-  return state;
+  }, [filters, guestCoordinates]);
+  return { ...state, locationMessage };
 }

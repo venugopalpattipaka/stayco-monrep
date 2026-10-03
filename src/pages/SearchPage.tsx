@@ -27,7 +27,7 @@ export function SearchPage() {
       ),
     [searchParams],
   );
-  const { data, error, isLoading } = usePropertySearch(filters);
+  const { data, error, isLoading, notice, locationMessage } = usePropertySearch(filters);
   const update = (next: SearchFilters) => {
     const params = filtersToSearchParams(next);
     preserveGuestBreakdown(params, searchParams);
@@ -112,9 +112,14 @@ export function SearchPage() {
           </aside>
           <div className="min-w-0">
             <h1 className="mb-3 text-xl font-semibold text-[var(--color-navy)]">
-              {filters.destination || "All destinations"}:{" "}
+              {notice ?? `${filters.destination || "Stays near you"}:`}{" "}
               {isLoading ? "Finding properties..." : `${data.length} properties found`}
             </h1>
+            {locationMessage && !filters.destination ? (
+              <p className="mb-3 text-sm text-[var(--color-muted-text)]" role="status">
+                {locationMessage}
+              </p>
+            ) : null}
             <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
               <p className="text-sm text-[var(--color-muted-text)]">
                 {isLoading

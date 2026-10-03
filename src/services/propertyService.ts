@@ -3,6 +3,7 @@ import { firestore, isFirebaseConfigured } from "@/lib/firebase";
 import { getPropertyAvailability, hasUnavailableNight } from "@/services/availabilityService";
 import type { OwnerPropertyDraft } from "@/types/firestore";
 import type { Property, SearchFilters } from "@/types/property";
+import { withCommission } from "@/utils/format";
 import {
   collection,
   doc,
@@ -30,13 +31,12 @@ export interface PropertyRepository {
   similar(property: Property, limit: number): Promise<Property[]>;
 }
 function matches(property: Property, filters: SearchFilters) {
-  const text = `${property.title} ${property.location} ${property.type}`.toLowerCase();
+  const displayedPrice = withCommission(property.pricePerNight, property.serviceFeePercent);
   return (
-    (!filters.destination || text.includes(filters.destination.toLowerCase())) &&
     (!filters.guests || property.guests >= filters.guests) &&
     (!filters.types.length || filters.types.includes(property.type)) &&
-    (!filters.minPrice || property.pricePerNight >= filters.minPrice) &&
-    (!filters.maxPrice || property.pricePerNight <= filters.maxPrice) &&
+    (!filters.minPrice || displayedPrice >= filters.minPrice) &&
+    (!filters.maxPrice || displayedPrice <= filters.maxPrice) &&
     (!filters.bedrooms || property.bedrooms >= filters.bedrooms) &&
     (!filters.starRatings.length ||
       (property.starRating !== undefined &&
@@ -50,9 +50,17 @@ function matches(property: Property, filters: SearchFilters) {
 }
 function sort(items: Property[], sortBy: SearchFilters["sort"]) {
   return sortBy === "price-low"
-    ? [...items].sort((a, b) => a.pricePerNight - b.pricePerNight)
+    ? [...items].sort(
+        (a, b) =>
+          withCommission(a.pricePerNight, a.serviceFeePercent) -
+          withCommission(b.pricePerNight, b.serviceFeePercent),
+      )
     : sortBy === "price-high"
-      ? [...items].sort((a, b) => b.pricePerNight - a.pricePerNight)
+      ? [...items].sort(
+          (a, b) =>
+            withCommission(b.pricePerNight, b.serviceFeePercent) -
+            withCommission(a.pricePerNight, a.serviceFeePercent),
+        )
       : items;
 }
 async function datesWork(property: Property, filters: SearchFilters) {
@@ -65,6 +73,14 @@ async function datesWork(property: Property, filters: SearchFilters) {
 }
 function toProperty(id: string, value: OwnerPropertyDraft & Record<string, unknown>): Property {
   const imageUrls = value.images?.map((image) => image.url) ?? [];
+  const addressDetails =
+    value.addressDetails && typeof value.addressDetails === "object"
+      ? (value.addressDetails as Record<string, unknown>)
+      : {};
+  const city = String(value.city ?? addressDetails.city ?? value.location ?? "").trim();
+  const state = String(value.state ?? addressDetails.state ?? "").trim();
+  const latitude = Number(value.latitude ?? addressDetails.latitude);
+  const longitude = Number(value.longitude ?? addressDetails.longitude);
   const units = Array.isArray(value.units)
     ? value.units.flatMap((unit) => {
         if (!unit || typeof unit !== "object") return [];
@@ -105,10 +121,13 @@ function toProperty(id: string, value: OwnerPropertyDraft & Record<string, unkno
     id,
     slug: String(value.slug ?? id),
     title: value.name,
-    location: `${value.city}, ${value.state}`,
+    location: [city, state].filter(Boolean).join(", "),
+    latitude: Number.isFinite(latitude) ? latitude : undefined,
+    longitude: Number.isFinite(longitude) ? longitude : undefined,
     publicLocation: typeof value.publicLocation === "string" ? value.publicLocation : "",
     transportDetails: typeof value.transportDetails === "string" ? value.transportDetails : "",
-    region: value.city,
+    googleMapsLink: typeof value.googleMapsLink === "string" ? value.googleMapsLink : "",
+    region: city,
     type: value.category as Property["type"],
     pricePerNight: basePrice,
     cleaningFee: value.cleaningFee,

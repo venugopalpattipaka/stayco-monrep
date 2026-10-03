@@ -146,7 +146,7 @@ class IndividualBookingService {
         if (legacy.some((day) => day.exists && day.get("status") !== "available"))
             throw new https_1.HttpsError("failed-precondition", "Property dates are unavailable.");
         const baseNightlyRate = money.parse(unit.priceOverride ?? type.pricePerNight);
-        const nightlyRates = dates.map((date) => {
+        const baseNightlyRates = dates.map((date) => {
             const weekday = new Date(`${date}T00:00:00Z`).getUTCDay();
             return weekday === 0 || weekday === 6
                 ? Math.round(baseNightlyRate *
@@ -159,29 +159,38 @@ class IndividualBookingService {
                             100))
                 : baseNightlyRate;
         });
-        const accommodation = nightlyRates.reduce((total, rate) => total + rate, 0);
-        const nightlyRate = Math.round(accommodation / dates.length);
+        const baseAccommodation = baseNightlyRates.reduce((total, rate) => total + rate, 0);
         const cleaningFee = money.parse(type.cleaningFee ?? 0);
         if (Number(type.securityDeposit ?? 0) !== 0)
             throw new https_1.HttpsError("failed-precondition", "Deposit-based units are not supported by the MVP.");
         const extraGuestFee = Math.max(0, input.guests - zod_1.z.number().int().positive().parse(type.baseGuests)) *
             money.parse(type.extraGuestPrice ?? 0) *
             dates.length;
-        const serviceFee = Math.round(((accommodation + extraGuestFee) *
+        const serviceFee = Math.round(((baseAccommodation + extraGuestFee) *
             zod_1.z
                 .number()
                 .min(0)
                 .max(100)
                 .parse(property.serviceFeePercent ?? 8)) /
             100);
-        const taxes = Math.round(((accommodation + extraGuestFee + serviceFee) *
+        let allocatedServiceFee = 0;
+        const nightlyRates = baseNightlyRates.map((rate, index) => {
+            const included = index === baseNightlyRates.length - 1
+                ? serviceFee - allocatedServiceFee
+                : Math.round((rate / baseAccommodation) * serviceFee);
+            allocatedServiceFee += included;
+            return rate + included;
+        });
+        const accommodation = nightlyRates.reduce((total, rate) => total + rate, 0);
+        const nightlyRate = Math.round(accommodation / dates.length);
+        const taxes = Math.round(((accommodation + extraGuestFee) *
             zod_1.z
                 .number()
                 .min(0)
                 .max(100)
                 .parse(property.taxPercent ?? 0)) /
             100);
-        const total = accommodation + extraGuestFee + cleaningFee + serviceFee + taxes;
+        const total = accommodation + extraGuestFee + cleaningFee + taxes;
         if (!Number.isSafeInteger(Math.round(total * 100)) || total <= 0)
             throw new https_1.HttpsError("failed-precondition", "Unit price is not configured.");
         return {
