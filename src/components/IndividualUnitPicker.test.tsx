@@ -79,8 +79,28 @@ it("shows unit types that can participate in a valid capacity combination", () =
   expect(screen.getByText("Family")).toBeTruthy();
   expect(screen.queryByRole("checkbox")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Reserve this unit" }));
-  expect(screen.getByRole("status").textContent).toContain("Reservations are not open");
+  expect(screen.getByRole("alert").textContent).toContain("Reservations are not open");
   expect(api.call).not.toHaveBeenCalled();
+});
+it("shows a date prompt instead of opening checkout when dates are missing", () => {
+  render(
+    <MemoryRouter>
+      <IndividualUnitPicker
+        {...props}
+        checkIn=""
+        checkOut=""
+        bookingEnabled={false}
+        previewUnits={[{ name: "Family", quantity: 1, maxGuests: 6, pricePerNight: 2000 }]}
+      />
+    </MemoryRouter>,
+  );
+
+  fireEvent.click(screen.getByRole("button", { name: "Reserve this unit" }));
+
+  expect(screen.getByRole("alert").textContent).toBe(
+    "please select check-in and check-out dates to see the availability",
+  );
+  expect(screen.queryByText("Choose your stay dates")).toBeNull();
 });
 it("updates the selected preview quantity and reservation summary", () => {
   render(

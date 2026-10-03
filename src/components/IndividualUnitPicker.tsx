@@ -274,6 +274,11 @@ export default function IndividualUnitPicker({
     return `/checkout/${propertyId}?${new URLSearchParams({ checkIn, checkOut, guests: String(guests), adults: String(adults), children: String(children), infants: String(infants), propertyTitle, bookingMode: "instant", unitSelections: JSON.stringify(selection) })}`;
   };
   function requestReservation() {
+    if (!validDates) {
+      setReserveMessage("please select check-in and check-out dates to see the availability");
+      document.getElementById("stay-search")?.scrollIntoView({ behavior: "smooth" });
+      return;
+    }
     if (!user) {
       navigate(`/login?redirect=${encodeURIComponent(returnTo)}`);
       return;
@@ -288,11 +293,6 @@ export default function IndividualUnitPicker({
     }
     if (!bookingEnabled) {
       setReserveMessage("Reservations are not open for this property yet.");
-      return;
-    }
-    if (!validDates) {
-      setReserveMessage("Choose valid dates before reserving.");
-      document.getElementById("stay-search")?.scrollIntoView({ behavior: "smooth" });
       return;
     }
     if (selected) {
@@ -623,7 +623,7 @@ export default function IndividualUnitPicker({
               </>
             )}
             {reserveMessage && (
-              <p role="status" className="mt-3 text-sm">
+              <p role="alert" aria-live="assertive" className="mt-3 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
                 {reserveMessage}
               </p>
             )}
