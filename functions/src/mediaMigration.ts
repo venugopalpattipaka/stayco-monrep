@@ -40,10 +40,7 @@ export async function migrateExistingPublicMedia(db: Firestore) {
   const migrated = new Map<string, string>();
   let copied = 0;
 
-  async function migrateUrl(value: string) {
-    if (value.startsWith(`${baseUrl}/`)) return value;
-    const sourcePath = firebaseStoragePath(value);
-    if (!sourcePath) return value;
+  async function migratePath(sourcePath: string) {
     const existing = migrated.get(sourcePath);
     if (existing) return existing;
     const source = sourceBucket.file(sourcePath);
@@ -61,6 +58,12 @@ export async function migrateExistingPublicMedia(db: Firestore) {
     return result;
   }
 
+  async function migrateUrl(value: string) {
+    if (value.startsWith(`${baseUrl}/`)) return value;
+    const sourcePath = firebaseStoragePath(value);
+    return sourcePath ? migratePath(sourcePath) : value;
+  }
+
   async function migrateImage(value: unknown): Promise<unknown> {
     if (typeof value === "string") return migrateUrl(value);
     if (!value || typeof value !== "object") return value;
@@ -76,6 +79,13 @@ export async function migrateExistingPublicMedia(db: Firestore) {
 
   const properties = await db.collection("properties").where("status", "==", "published").get();
   const publishedIds = new Set(properties.docs.map((doc) => doc.id));
+  const [propertyFiles] = await sourceBucket.getFiles({ prefix: "property-images/" });
+  for (const file of propertyFiles) {
+    const parts = file.name.split("/");
+    if (parts.length === 4 && publishedIds.has(parts[2])) await migratePath(file.name);
+  }
+  const [stayTypeFiles] = await sourceBucket.getFiles({ prefix: "stay-type-images/" });
+  for (const file of stayTypeFiles) await migratePath(file.name);
   let recordsUpdated = 0;
   for (const property of properties.docs) {
     const data = property.data();
@@ -99,5 +109,12 @@ export async function migrateExistingPublicMedia(db: Firestore) {
       }
     }
   }
-  return { publishedProperties: properties.size, copied, recordsUpdated, originalsDeleted: 0 };
+  return {
+    publishedProperties: properties.size,
+    scannedPropertyObjects: propertyFiles.length,
+    scannedStayTypeObjects: stayTypeFiles.length,
+    copied,
+    recordsUpdated,
+    originalsDeleted: 0,
+  };
 }

@@ -41,12 +41,7 @@ async function migrateExistingPublicMedia(db) {
     const sourceBucket = (0, storage_1.getStorage)().bucket();
     const migrated = new Map();
     let copied = 0;
-    async function migrateUrl(value) {
-        if (value.startsWith(`${baseUrl}/`))
-            return value;
-        const sourcePath = firebaseStoragePath(value);
-        if (!sourcePath)
-            return value;
+    async function migratePath(sourcePath) {
         const existing = migrated.get(sourcePath);
         if (existing)
             return existing;
@@ -64,6 +59,12 @@ async function migrateExistingPublicMedia(db) {
         copied += 1;
         return result;
     }
+    async function migrateUrl(value) {
+        if (value.startsWith(`${baseUrl}/`))
+            return value;
+        const sourcePath = firebaseStoragePath(value);
+        return sourcePath ? migratePath(sourcePath) : value;
+    }
     async function migrateImage(value) {
         if (typeof value === "string")
             return migrateUrl(value);
@@ -80,6 +81,15 @@ async function migrateExistingPublicMedia(db) {
     }
     const properties = await db.collection("properties").where("status", "==", "published").get();
     const publishedIds = new Set(properties.docs.map((doc) => doc.id));
+    const [propertyFiles] = await sourceBucket.getFiles({ prefix: "property-images/" });
+    for (const file of propertyFiles) {
+        const parts = file.name.split("/");
+        if (parts.length === 4 && publishedIds.has(parts[2]))
+            await migratePath(file.name);
+    }
+    const [stayTypeFiles] = await sourceBucket.getFiles({ prefix: "stay-type-images/" });
+    for (const file of stayTypeFiles)
+        await migratePath(file.name);
     let recordsUpdated = 0;
     for (const property of properties.docs) {
         const data = property.data();
@@ -104,5 +114,12 @@ async function migrateExistingPublicMedia(db) {
             }
         }
     }
-    return { publishedProperties: properties.size, copied, recordsUpdated, originalsDeleted: 0 };
+    return {
+        publishedProperties: properties.size,
+        scannedPropertyObjects: propertyFiles.length,
+        scannedStayTypeObjects: stayTypeFiles.length,
+        copied,
+        recordsUpdated,
+        originalsDeleted: 0,
+    };
 }
