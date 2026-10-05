@@ -39,7 +39,12 @@ async function requestMediaUpload(
       visibility,
     }),
   });
-  if (!response.ok) throw new Error("The media upload service could not authorize this file.");
+  if (!response.ok) {
+    const detail = await response.text().catch(() => "");
+    throw new Error(
+      detail || `The media upload service could not authorize this file (HTTP ${response.status}).`,
+    );
+  }
   const result = (await response.json()) as Partial<MediaUploadResponse>;
   if (!result.uploadUrl || !result.path)
     throw new Error("The media upload service returned an invalid response.");
@@ -63,7 +68,7 @@ function uploadWithProgress(
     request.onload = () =>
       request.status >= 200 && request.status < 300
         ? resolve()
-        : reject(new Error(`Media upload failed with status ${request.status}.`));
+        : reject(new Error(`Cloudflare R2 upload failed with status ${request.status}.`));
     request.send(file);
   });
 }
@@ -109,6 +114,36 @@ export async function uploadPublicPropertyImage(
       async () =>
         resolve({
           id: path.split("/").at(-1)?.split("-")[0] ?? crypto.randomUUID(),
+          path,
+          url: await getDownloadURL(task.snapshot.ref),
+          name: file.name,
+          isCover: false,
+        }),
+    ),
+  );
+}
+
+export function uploadPendingPropertyImage(
+  ownerId: string,
+  propertyId: string,
+  file: File,
+  onProgress: (value: number) => void,
+): Promise<OwnerPropertyImage> {
+  const validation = validatePropertyImage(file);
+  if (validation) return Promise.reject(new Error(validation));
+  if (!firebaseStorage) return Promise.reject(new Error("Firebase Storage is not configured."));
+  const id = crypto.randomUUID();
+  const path = `user-uploads/${ownerId}/property-${propertyId}-${id}-${safeFileName(file.name)}`;
+  const storageRef = ref(firebaseStorage, path);
+  const task = uploadBytesResumable(storageRef, file, { contentType: file.type });
+  return new Promise<OwnerPropertyImage>((resolve, reject) =>
+    task.on(
+      "state_changed",
+      (snapshot) => onProgress(Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100)),
+      reject,
+      async () =>
+        resolve({
+          id,
           path,
           url: await getDownloadURL(task.snapshot.ref),
           name: file.name,

@@ -1,10 +1,13 @@
 import { initializeApp } from "firebase-admin/app";
 import { getAuth, type UserRecord } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
+import { getStorage } from "firebase-admin/storage";
 import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { onCall, onRequest, HttpsError } from "firebase-functions/https";
 import { onDocumentWritten } from "firebase-functions/firestore";
 import { onSchedule } from "firebase-functions/scheduler";
+import { defineSecret } from "firebase-functions/params";
+import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import Razorpay from "razorpay";
 import { z } from "zod";
@@ -23,6 +26,9 @@ export { checkInBooking } from "./checkIn.js";
 export { requestEmailOtp, verifyEmailOtp } from "./authOtp.js";
 
 initializeApp();
+const r2AccountId = defineSecret("R2_ACCOUNT_ID");
+const r2AccessKeyId = defineSecret("R2_ACCESS_KEY_ID");
+const r2SecretAccessKey = defineSecret("R2_SECRET_ACCESS_KEY");
 export { unitDetails } from "./unitDetailsApi.js";
 export { mediaUpload } from "./mediaGateway.js";
 export { manageUnitCatalogue } from "./unitCatalogue.js";
@@ -1269,8 +1275,63 @@ const propertyTransitions: Record<string, string[]> = {
   rejected: ["under_review", "approved"],
 };
 
+async function promotePendingPropertyImages(
+  propertyId: string,
+  ownerId: string,
+  images: unknown,
+) {
+  if (!Array.isArray(images) || !ownerId) return images;
+  const pending = images.filter(
+    (image): image is Record<string, unknown> =>
+      Boolean(image && typeof image === "object" && typeof image.path === "string") &&
+      String((image as Record<string, unknown>).path).startsWith(`user-uploads/${ownerId}/`),
+  );
+  if (!pending.length) return images;
+  const accountId = r2AccountId.value().trim();
+  const bucket = process.env.R2_BUCKET?.trim();
+  const baseUrl = process.env.R2_PUBLIC_BASE_URL?.trim().replace(/\/$/, "");
+  if (!accountId || !bucket || !baseUrl) throw new Error("R2 publishing configuration is incomplete.");
+  const client = new S3Client({
+    region: "auto",
+    endpoint: `https://${accountId}.r2.cloudflarestorage.com`,
+    credentials: {
+      accessKeyId: r2AccessKeyId.value().trim(),
+      secretAccessKey: r2SecretAccessKey.value().trim(),
+    },
+  });
+  const sourceBucket = getStorage().bucket();
+  const copied: Array<{ source: ReturnType<typeof sourceBucket.file>; target: Record<string, unknown> }> = [];
+  for (const image of pending) {
+    const sourcePath = String(image.path);
+    const file = sourceBucket.file(sourcePath);
+    const [contents, metadata] = await Promise.all([file.download(), file.getMetadata()]);
+    const fileName = sourcePath.split("/").at(-1) ?? `${randomBytes(16).toString("hex")}.jpg`;
+    const key = `property-images/${ownerId}/${propertyId}/${fileName}`;
+    await client.send(
+      new PutObjectCommand({
+        Bucket: bucket,
+        Key: key,
+        Body: contents[0],
+        ContentType: metadata[0].contentType ?? "application/octet-stream",
+      }),
+    );
+    copied.push({
+      source: file,
+      target: { ...image, path: key, url: `${baseUrl}/${key.split("/").map(encodeURIComponent).join("/")}` },
+    });
+  }
+  await Promise.all(copied.map(({ source }) => source.delete()));
+  const replacements = new Map(copied.map(({ source, target }) => [source.name, target]));
+  return images.map((image) => {
+    const path = image && typeof image === "object" ? String((image as Record<string, unknown>).path ?? "") : "";
+    return replacements.get(sourceBucket.file(path).name) ?? image;
+  });
+}
+
 /** Audited administrative changes; clients cannot write operational records directly. */
-export const adminOperation = onCall({ region: "asia-south1" }, async (request) => {
+export const adminOperation = onCall(
+  { region: "asia-south1", secrets: [r2AccountId, r2AccessKeyId, r2SecretAccessKey] },
+  async (request) => {
   const parsed = adminOperationSchema.safeParse(request.data);
   if (!parsed.success) throw new HttpsError("invalid-argument", "Invalid administrative action.");
   const input = parsed.data;
@@ -1633,8 +1694,15 @@ export const adminOperation = onCall({ region: "asia-south1" }, async (request) 
         "failed-precondition",
         "This property status transition is not allowed.",
       );
+    const propertyData = property.data() ?? {};
+    const ownerId = String(propertyData.ownerId ?? "");
+    const publishedImages =
+      status === "published"
+        ? await promotePendingPropertyImages(input.targetId, ownerId, propertyData.images)
+        : propertyData.images;
     await propertyRef.update({
       status,
+      ...(publishedImages !== undefined ? { images: publishedImages } : {}),
       ...(status === "approved"
         ? {
             approvedBy: caller.uid,
@@ -1653,7 +1721,6 @@ export const adminOperation = onCall({ region: "asia-south1" }, async (request) 
       updatedAt: FieldValue.serverTimestamp(),
     });
     if (status === "published") {
-      const ownerId = String(property.data()?.ownerId ?? "");
       if (ownerId) {
         const ownerProperties = await db
           .collection("properties")
@@ -2221,4 +2288,5 @@ export const adminOperation = onCall({ region: "asia-south1" }, async (request) 
       updatedAt: FieldValue.serverTimestamp(),
     });
   return { ok: true };
-});
+  },
+);

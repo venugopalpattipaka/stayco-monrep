@@ -2,6 +2,7 @@ import { FormField } from "@/components/FormField";
 import { useAuth } from "@/features/auth/AuthProvider";
 import {
   deletePropertyImage,
+  uploadPendingPropertyImage,
   uploadPropertyImage,
   validatePropertyImage,
 } from "@/services/imageUploadService";
@@ -266,7 +267,11 @@ export function OwnerPropertyForm({
       }
       try {
         setMessage(`Uploading ${file.name}...`);
-        const image = await uploadPropertyImage(user.uid, draftId, file, (progress) =>
+        const image = await (activeProperty ? uploadPropertyImage : uploadPendingPropertyImage)(
+          user.uid,
+          draftId,
+          file,
+          (progress) =>
           setMessage(`Uploading ${file.name}: ${progress}%`),
         );
         setDraft((current) => ({

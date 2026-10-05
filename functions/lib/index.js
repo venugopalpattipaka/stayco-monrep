@@ -8,10 +8,13 @@ exports.propertyPrefix = propertyPrefix;
 const app_1 = require("firebase-admin/app");
 const auth_1 = require("firebase-admin/auth");
 const firestore_1 = require("firebase-admin/firestore");
+const storage_1 = require("firebase-admin/storage");
 const firestore_2 = require("firebase-admin/firestore");
 const https_1 = require("firebase-functions/https");
 const firestore_3 = require("firebase-functions/firestore");
 const scheduler_1 = require("firebase-functions/scheduler");
+const params_1 = require("firebase-functions/params");
+const client_s3_1 = require("@aws-sdk/client-s3");
 const node_crypto_1 = require("node:crypto");
 const razorpay_1 = __importDefault(require("razorpay"));
 const zod_1 = require("zod");
@@ -37,6 +40,9 @@ var authOtp_js_1 = require("./authOtp.js");
 Object.defineProperty(exports, "requestEmailOtp", { enumerable: true, get: function () { return authOtp_js_1.requestEmailOtp; } });
 Object.defineProperty(exports, "verifyEmailOtp", { enumerable: true, get: function () { return authOtp_js_1.verifyEmailOtp; } });
 (0, app_1.initializeApp)();
+const r2AccountId = (0, params_1.defineSecret)("R2_ACCOUNT_ID");
+const r2AccessKeyId = (0, params_1.defineSecret)("R2_ACCESS_KEY_ID");
+const r2SecretAccessKey = (0, params_1.defineSecret)("R2_SECRET_ACCESS_KEY");
 var unitDetailsApi_js_1 = require("./unitDetailsApi.js");
 Object.defineProperty(exports, "unitDetails", { enumerable: true, get: function () { return unitDetailsApi_js_1.unitDetails; } });
 var mediaGateway_js_1 = require("./mediaGateway.js");
@@ -1008,8 +1014,54 @@ const propertyTransitions = {
     suspended: ["approved", "published"],
     rejected: ["under_review", "approved"],
 };
+async function promotePendingPropertyImages(propertyId, ownerId, images) {
+    if (!Array.isArray(images) || !ownerId)
+        return images;
+    const pending = images.filter((image) => Boolean(image && typeof image === "object" && typeof image.path === "string") &&
+        String(image.path).startsWith(`user-uploads/${ownerId}/`));
+    if (!pending.length)
+        return images;
+    const accountId = r2AccountId.value().trim();
+    const bucket = process.env.R2_BUCKET?.trim();
+    const baseUrl = process.env.R2_PUBLIC_BASE_URL?.trim().replace(/\/$/, "");
+    if (!accountId || !bucket || !baseUrl)
+        throw new Error("R2 publishing configuration is incomplete.");
+    const client = new client_s3_1.S3Client({
+        region: "auto",
+        endpoint: `https://${accountId}.r2.cloudflarestorage.com`,
+        credentials: {
+            accessKeyId: r2AccessKeyId.value().trim(),
+            secretAccessKey: r2SecretAccessKey.value().trim(),
+        },
+    });
+    const sourceBucket = (0, storage_1.getStorage)().bucket();
+    const copied = [];
+    for (const image of pending) {
+        const sourcePath = String(image.path);
+        const file = sourceBucket.file(sourcePath);
+        const [contents, metadata] = await Promise.all([file.download(), file.getMetadata()]);
+        const fileName = sourcePath.split("/").at(-1) ?? `${(0, node_crypto_1.randomBytes)(16).toString("hex")}.jpg`;
+        const key = `property-images/${ownerId}/${propertyId}/${fileName}`;
+        await client.send(new client_s3_1.PutObjectCommand({
+            Bucket: bucket,
+            Key: key,
+            Body: contents[0],
+            ContentType: metadata[0].contentType ?? "application/octet-stream",
+        }));
+        copied.push({
+            source: file,
+            target: { ...image, path: key, url: `${baseUrl}/${key.split("/").map(encodeURIComponent).join("/")}` },
+        });
+    }
+    await Promise.all(copied.map(({ source }) => source.delete()));
+    const replacements = new Map(copied.map(({ source, target }) => [source.name, target]));
+    return images.map((image) => {
+        const path = image && typeof image === "object" ? String(image.path ?? "") : "";
+        return replacements.get(sourceBucket.file(path).name) ?? image;
+    });
+}
 /** Audited administrative changes; clients cannot write operational records directly. */
-exports.adminOperation = (0, https_1.onCall)({ region: "asia-south1" }, async (request) => {
+exports.adminOperation = (0, https_1.onCall)({ region: "asia-south1", secrets: [r2AccountId, r2AccessKeyId, r2SecretAccessKey] }, async (request) => {
     const parsed = adminOperationSchema.safeParse(request.data);
     if (!parsed.success)
         throw new https_1.HttpsError("invalid-argument", "Invalid administrative action.");
@@ -1328,8 +1380,14 @@ exports.adminOperation = (0, https_1.onCall)({ region: "asia-south1" }, async (r
         const currentStatus = String(property.data()?.status ?? "");
         if (!propertyTransitions[currentStatus]?.includes(status))
             throw new https_1.HttpsError("failed-precondition", "This property status transition is not allowed.");
+        const propertyData = property.data() ?? {};
+        const ownerId = String(propertyData.ownerId ?? "");
+        const publishedImages = status === "published"
+            ? await promotePendingPropertyImages(input.targetId, ownerId, propertyData.images)
+            : propertyData.images;
         await propertyRef.update({
             status,
+            ...(publishedImages !== undefined ? { images: publishedImages } : {}),
             ...(status === "approved"
                 ? {
                     approvedBy: caller.uid,
@@ -1347,7 +1405,6 @@ exports.adminOperation = (0, https_1.onCall)({ region: "asia-south1" }, async (r
             updatedAt: firestore_2.FieldValue.serverTimestamp(),
         });
         if (status === "published") {
-            const ownerId = String(property.data()?.ownerId ?? "");
             if (ownerId) {
                 const ownerProperties = await db
                     .collection("properties")
