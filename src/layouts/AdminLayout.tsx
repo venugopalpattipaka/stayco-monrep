@@ -53,9 +53,17 @@ export function AdminLayout({ children }: { children: ReactNode }) {
         >
           Menu
         </button>
-        <Link to="/admin" className="font-display text-2xl text-[var(--color-navy)]">
-          StayCo Control
-        </Link>
+        <div className="flex items-center gap-3">
+          <Link to="/admin" className="font-display text-2xl text-[var(--color-navy)]">
+            StayCo Control
+          </Link>
+          <Link
+            to="/"
+            className="focus-ring rounded-full border border-slate-300 px-3 py-1.5 text-sm font-semibold text-[var(--color-navy)] hover:bg-slate-50"
+          >
+            Home
+          </Link>
+        </div>
         <div className="ml-auto hidden min-w-0 flex-1 px-8 md:block">
           <input
             aria-label="Global admin search"
@@ -87,6 +95,7 @@ export function AdminLayout({ children }: { children: ReactNode }) {
               className="absolute right-0 top-[calc(100%+0.5rem)] z-50 w-48 rounded-xl border border-slate-200 bg-white p-2 shadow-xl"
             >
               {[
+                ["Home", "/"],
                 ["Profile", "/account/profile"],
                 ["Bookings", "/account/bookings"],
                 ["Wishlist", "/account/wishlist"],

@@ -112,6 +112,7 @@ export function Header() {
                 >
                   {(isHost
                     ? [
+                        ["Home", "/"],
                         ["Dashboard", "/host/dashboard"],
                         ["My Properties", "/host/properties"],
                         ["Bookings", "/host/bookings"],
@@ -122,12 +123,14 @@ export function Header() {
                       ]
                     : hasHostWorkspace
                       ? [
+                          ["Home", "/"],
                           ["My Properties", "/account/properties"],
                           ["Profile", "/account/profile"],
                           ["Wishlist", "/account/wishlist"],
                           ["Bookings", "/account/bookings"],
                         ]
                       : [
+                          ["Home", "/"],
                           ["Profile", "/account/profile"],
                           ["Wishlist", "/account/wishlist"],
                           ["Bookings", "/account/bookings"],
@@ -212,6 +215,9 @@ export function Header() {
                 <div className="my-1 border-t border-[var(--color-border)]" />
                 <NavLink to={isHost ? "/host/dashboard" : "/account/profile"} onClick={() => setMobileMenuOpen(false)} className="focus-ring rounded-xl px-4 py-3 text-sm font-semibold text-[var(--color-navy)] hover:bg-[var(--color-surface)]">
                   {user.displayName?.trim() || user.email?.split("@")[0] || "Account"}
+                </NavLink>
+                <NavLink to="/" onClick={() => setMobileMenuOpen(false)} className="focus-ring rounded-xl px-4 py-3 text-sm font-semibold text-[var(--color-navy)] hover:bg-[var(--color-surface)]">
+                  Home
                 </NavLink>
                 <button
                   type="button"
