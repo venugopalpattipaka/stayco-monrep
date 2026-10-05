@@ -17,6 +17,7 @@ Use the reference in deployment notes, testing records, and production migration
 | `20261002#01_stayco-brand-migration` | Migrated cleaned StayCo branding/logo updates to production configuration. | `18bb86d`, `c39c436` | Previously migrated |
 | `20261005#05_change-tracker` | Added this change and production migration reference tracker. | `4ec61d9` | Documentation complete |
 | `20261005#06_safe-public-media-migration` | Added a Super Admin migration action that copies published property/unit images to R2, verifies each object, and updates Firestore without deleting Firebase originals. | `11aff42` | Staging deployed; migration ready to run |
+| `20261005#07_full-published-media-scan` | Expanded migration to scan all Firebase `property-images/` and `stay-type-images/` objects, not only Firestore-referenced URLs. | `62bdb23` | Staging deployed; migration ready to run |
 
 ## R2 Migration Status
 
