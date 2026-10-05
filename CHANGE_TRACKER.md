@@ -19,6 +19,7 @@ Use the reference in deployment notes, testing records, and production migration
 | `20261005#06_safe-public-media-migration` | Added a Super Admin migration action that copies published property/unit images to R2, verifies each object, and updates Firestore without deleting Firebase originals. | `11aff42` | Staging deployed; migration ready to run |
 | `20261005#07_full-published-media-scan` | Expanded migration to scan all Firebase `property-images/` and `stay-type-images/` objects, not only Firestore-referenced URLs. | `62bdb23` | Staging deployed; migration ready to run |
 | `20261005#08_resumable-media-migration` | Fixed undefined Firestore updates, increased migration timeout, and exposed actionable migration errors in the admin dashboard. | `880df64` | Staging deployed; retry required |
+| `20261005#09_media-migration-report` | Added persistent `mediaMigrationReports` records with migration counts, status, report ID, and failure details for admin review. | `2601fb4`, `d89a621` | Staging deployed; retry required |
 
 ## R2 Migration Status
 
