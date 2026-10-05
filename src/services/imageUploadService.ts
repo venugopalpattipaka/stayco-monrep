@@ -89,40 +89,44 @@ export function validatePropertyImage(file: File) {
   if (file.size > maximumBytes) return "Images must be smaller than 10 MB.";
   return null;
 }
+
+export async function uploadPublicPropertyImage(
+  path: string,
+  file: File,
+  onProgress: (value: number) => void,
+): Promise<OwnerPropertyImage> {
+  const validation = validatePropertyImage(file);
+  if (validation) throw new Error(validation);
+  if (mediaUploadUrl) return uploadToMediaGateway(path, file, "public", onProgress);
+  if (!firebaseStorage) throw new Error("Firebase Storage is not configured.");
+  const storageRef = ref(firebaseStorage, path);
+  const task = uploadBytesResumable(storageRef, file, { contentType: file.type });
+  return new Promise<OwnerPropertyImage>((resolve, reject) =>
+    task.on(
+      "state_changed",
+      (snapshot) => onProgress(Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100)),
+      reject,
+      async () =>
+        resolve({
+          id: path.split("/").at(-1)?.split("-")[0] ?? crypto.randomUUID(),
+          path,
+          url: await getDownloadURL(task.snapshot.ref),
+          name: file.name,
+          isCover: false,
+        }),
+    ),
+  );
+}
+
 export function uploadPropertyImage(
   ownerId: string,
   propertyId: string,
   file: File,
   onProgress: (value: number) => void,
 ): Promise<OwnerPropertyImage> {
-  if (!firebaseStorage) return Promise.reject(new Error("Firebase Storage is not configured."));
-  const storage = firebaseStorage;
-  const validation = validatePropertyImage(file);
-  if (validation) return Promise.reject(new Error(validation));
   const id = crypto.randomUUID();
   const path = `property-images/${ownerId}/${propertyId}/${id}-${safeFileName(file.name)}`;
-  if (mediaUploadUrl) return uploadToMediaGateway(path, file, "public", onProgress);
-  const upload = async () => {
-    await firebaseAuth?.currentUser?.getIdToken(true);
-    const task = uploadBytesResumable(ref(storage, path), file, { contentType: file.type });
-    return new Promise<OwnerPropertyImage>((resolve, reject) =>
-      task.on(
-        "state_changed",
-        (snapshot) =>
-          onProgress(Math.round((snapshot.bytesTransferred / snapshot.totalBytes) * 100)),
-        reject,
-        async () =>
-          resolve({
-            id,
-            path,
-            url: await getDownloadURL(task.snapshot.ref),
-            name: file.name,
-            isCover: false,
-          }),
-      ),
-    );
-  };
-  return upload();
+  return uploadPublicPropertyImage(path, file, onProgress);
 }
 
 export function uploadOwnerApplicationImage(

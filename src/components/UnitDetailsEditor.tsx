@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { httpsCallable } from "firebase/functions";
-import { getDownloadURL, ref, uploadBytes } from "firebase/storage";
-import { firebaseAuth, firebaseFunctions, firebaseStorage } from "@/lib/firebase";
+import { firebaseAuth, firebaseFunctions } from "@/lib/firebase";
+import { uploadPublicPropertyImage } from "@/services/imageUploadService";
 import { unitDetailsSchema, type UnitDetails } from "../../functions/src/domain/unitDetails";
 import { Modal } from "./Modal";
 
@@ -52,7 +52,7 @@ export default function UnitDetailsEditor({
   const change = <K extends keyof UnitDetails>(key: K, value: UnitDetails[K]) =>
     setDetails((old) => ({ ...old, [key]: value }));
   async function upload(files: FileList | null) {
-    if (!files?.length || !firebaseStorage || !firebaseAuth?.currentUser) return;
+    if (!files?.length || !firebaseAuth?.currentUser) return;
     if (
       files.length + details.images.length > 20 ||
       Array.from(files).some(
@@ -68,12 +68,9 @@ export default function UnitDetailsEditor({
     setError("");
     try {
       for (const file of Array.from(files)) {
-        const imageRef = ref(
-          firebaseStorage,
-          `property-images/${firebaseAuth.currentUser.uid}/${propertyId}/unit-${unitId}-${crypto.randomUUID()}`,
-        );
-        await uploadBytes(imageRef, file, { contentType: file.type });
-        const url = await getDownloadURL(imageRef);
+        const path = `property-images/${firebaseAuth.currentUser.uid}/${propertyId}/unit-${unitId}-${crypto.randomUUID()}-${file.name.replace(/[^a-zA-Z0-9._-]/g, "-")}`;
+        const image = await uploadPublicPropertyImage(path, file, () => undefined);
+        const url = image.url;
         setDetails((old) => ({ ...old, images: [...old.images, url] }));
       }
     } catch {
