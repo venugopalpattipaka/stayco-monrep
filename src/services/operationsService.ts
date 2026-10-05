@@ -32,7 +32,8 @@ export async function adminOperation(input: {
     | "reconcile_user_directory"
     | "directory_list"
     | "role_permissions"
-    | "backfill_business_ids";
+    | "backfill_business_ids"
+    | "migrate_public_media";
   targetId?: string;
   enabled?: boolean;
   cancellationPolicy?: "flexible" | "moderate" | "strict";

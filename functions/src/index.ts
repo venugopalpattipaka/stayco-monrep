@@ -12,6 +12,7 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import Razorpay from "razorpay";
 import { z } from "zod";
 import { submittedUnitFields } from "./domain/submittedUnits.js";
+import { migrateExistingPublicMedia } from "./mediaMigration.js";
 import { setUnitBookingEnabled } from "./unitBookingControl.js";
 import { setupUnitInventory } from "./unitInventorySetup.js";
 import { ensureCustomerReference } from "./customerReferences.js";
@@ -1234,6 +1235,7 @@ const adminOperationSchema = z.object({
     "directory_list",
     "role_permissions",
     "backfill_business_ids",
+    "migrate_public_media",
   ]),
   targetId: z.string().optional(),
   enabled: z.boolean().optional(),
@@ -1359,6 +1361,11 @@ export const adminOperation = onCall(
   );
   const can = (permission: string) =>
     callerRole === "super_admin" || effectivePermissions.has(permission);
+  if (input.action === "migrate_public_media") {
+    if (callerRole !== "super_admin")
+      throw new HttpsError("permission-denied", "Only a Super Admin can migrate public media.");
+    return migrateExistingPublicMedia(db);
+  }
   if (input.action === "unit_inventory_setup") {
     if (!can("properties.review"))
       throw new HttpsError("permission-denied", "Property review access is required.");

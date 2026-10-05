@@ -89,6 +89,7 @@ export function AdminDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [backfillStatus, setBackfillStatus] = useState("");
   const [backfilling, setBackfilling] = useState(false);
+  const [migratingMedia, setMigratingMedia] = useState(false);
 
   useEffect(() => {
     const db = firestore;
@@ -141,6 +142,24 @@ export function AdminDashboardPage() {
               className="focus-ring rounded-full bg-[var(--color-navy)] px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"
             >
               {backfilling ? "Assigning IDs..." : "Assign missing IDs"}
+            </button>
+          ) : null}
+          {role === "super_admin" ? (
+            <button
+              type="button"
+              disabled={migratingMedia}
+              onClick={() => {
+                if (!window.confirm("Copy published Firebase images to R2 and update their URLs?")) return;
+                setMigratingMedia(true);
+                setBackfillStatus("");
+                void adminOperation({ action: "migrate_public_media" })
+                  .then((result) => setBackfillStatus(`Media migration completed: ${JSON.stringify(result)}.`))
+                  .catch(() => setBackfillStatus("Media migration failed. Firebase originals were not deleted."))
+                  .finally(() => setMigratingMedia(false));
+              }}
+              className="focus-ring rounded-full border border-[var(--color-navy)] bg-white px-4 py-2 text-sm font-semibold text-[var(--color-navy)] disabled:opacity-60"
+            >
+              {migratingMedia ? "Migrating images..." : "Migrate images to R2"}
             </button>
           ) : null}
           <span className="rounded-full border border-slate-200 bg-white px-4 py-2 text-sm text-slate-600">

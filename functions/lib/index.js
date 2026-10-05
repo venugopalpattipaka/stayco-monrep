@@ -19,6 +19,7 @@ const node_crypto_1 = require("node:crypto");
 const razorpay_1 = __importDefault(require("razorpay"));
 const zod_1 = require("zod");
 const submittedUnits_js_1 = require("./domain/submittedUnits.js");
+const mediaMigration_js_1 = require("./mediaMigration.js");
 const unitBookingControl_js_1 = require("./unitBookingControl.js");
 const unitInventorySetup_js_1 = require("./unitInventorySetup.js");
 const customerReferences_js_1 = require("./customerReferences.js");
@@ -974,6 +975,7 @@ const adminOperationSchema = zod_1.z.object({
         "directory_list",
         "role_permissions",
         "backfill_business_ids",
+        "migrate_public_media",
     ]),
     targetId: zod_1.z.string().optional(),
     enabled: zod_1.z.boolean().optional(),
@@ -1083,6 +1085,11 @@ exports.adminOperation = (0, https_1.onCall)({ region: "asia-south1", secrets: [
         ? configured.filter((permission) => typeof permission === "string")
         : (defaultRolePermissions[callerRole] ?? []));
     const can = (permission) => callerRole === "super_admin" || effectivePermissions.has(permission);
+    if (input.action === "migrate_public_media") {
+        if (callerRole !== "super_admin")
+            throw new https_1.HttpsError("permission-denied", "Only a Super Admin can migrate public media.");
+        return (0, mediaMigration_js_1.migrateExistingPublicMedia)(db);
+    }
     if (input.action === "unit_inventory_setup") {
         if (!can("properties.review"))
             throw new https_1.HttpsError("permission-denied", "Property review access is required.");
