@@ -53,17 +53,9 @@ export function AdminLayout({ children }: { children: ReactNode }) {
         >
           Menu
         </button>
-        <div className="flex items-center gap-3">
-          <Link to="/admin" className="font-display text-2xl text-[var(--color-navy)]">
-            StayCo Control
-          </Link>
-          <Link
-            to="/"
-            className="focus-ring rounded-full border border-slate-300 px-3 py-1.5 text-sm font-semibold text-[var(--color-navy)] hover:bg-slate-50"
-          >
-            Home
-          </Link>
-        </div>
+        <Link to="/admin" className="font-display text-2xl text-[var(--color-navy)]">
+          StayCo Control
+        </Link>
         <div className="ml-auto hidden min-w-0 flex-1 px-8 md:block">
           <input
             aria-label="Global admin search"
@@ -71,6 +63,12 @@ export function AdminLayout({ children }: { children: ReactNode }) {
             className="focus-ring w-full max-w-xl rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 text-sm outline-none"
           />
         </div>
+        <Link
+          to="/"
+          className="focus-ring shrink-0 rounded-full border border-slate-300 px-3 py-1.5 text-sm font-semibold text-[var(--color-navy)] hover:bg-slate-50"
+        >
+          Home
+        </Link>
         <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
           Production
         </span>
