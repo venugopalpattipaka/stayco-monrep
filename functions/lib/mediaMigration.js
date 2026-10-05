@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.migrateExistingPublicMedia = migrateExistingPublicMedia;
+exports.migratePublicMediaBatch = migratePublicMediaBatch;
 const storage_1 = require("firebase-admin/storage");
 const firestore_1 = require("firebase-admin/firestore");
 const client_s3_1 = require("@aws-sdk/client-s3");
@@ -160,4 +161,133 @@ async function migrateExistingPublicMedia(db, initiatedBy) {
         completedAt: firestore_1.FieldValue.serverTimestamp(),
     }, { merge: true });
     return { ...result, reportId: reportRef.id };
+}
+async function migratePublicMediaBatch(db, initiatedBy, options) {
+    const reportRef = options.reportId
+        ? db.collection("mediaMigrationReports").doc(options.reportId)
+        : db.collection("mediaMigrationReports").doc();
+    const previous = (await reportRef.get()).data() ?? {};
+    if (!options.reportId) {
+        await reportRef.set({
+            status: "running",
+            initiatedBy,
+            startedAt: firestore_1.FieldValue.serverTimestamp(),
+            errors: [],
+            copied: 0,
+            recordsUpdated: 0,
+            originalsDeleted: 0,
+        });
+    }
+    const accountId = r2AccountId.value().trim();
+    const bucket = process.env.R2_BUCKET?.trim();
+    const baseUrl = process.env.R2_PUBLIC_BASE_URL?.trim().replace(/\/$/, "");
+    if (!accountId || !bucket || !baseUrl)
+        throw new Error("R2 migration configuration is incomplete.");
+    const client = new client_s3_1.S3Client({
+        region: "auto",
+        endpoint: `https://${accountId}.r2.cloudflarestorage.com`,
+        credentials: { accessKeyId: r2AccessKeyId.value().trim(), secretAccessKey: r2SecretAccessKey.value().trim() },
+    });
+    const sourceBucket = (0, storage_1.getStorage)().bucket();
+    const properties = await db.collection("properties").where("status", "==", "published").get();
+    const publishedIds = new Set(properties.docs.map((doc) => doc.id));
+    const [propertyFiles] = await sourceBucket.getFiles({ prefix: "property-images/" });
+    const [stayTypeFiles] = await sourceBucket.getFiles({ prefix: "stay-type-images/" });
+    const candidates = [
+        ...propertyFiles.filter((file) => {
+            const parts = file.name.split("/");
+            return parts.length === 4 && publishedIds.has(parts[2]);
+        }).map((file) => file.name),
+        ...stayTypeFiles.map((file) => file.name),
+    ];
+    const cursor = Math.max(0, Number(options.cursor ?? 0));
+    const batchSize = Math.min(5, Math.max(1, Number(options.batchSize ?? 5)));
+    const current = candidates.slice(cursor, cursor + batchSize);
+    const migrated = new Map();
+    const errors = Array.isArray(previous.errors) ? [...previous.errors] : [];
+    let copied = Number(previous.copied ?? 0);
+    for (const sourcePath of current) {
+        try {
+            const source = sourceBucket.file(sourcePath);
+            const [contents, metadata] = await Promise.all([source.download(), source.getMetadata()]);
+            await client.send(new client_s3_1.PutObjectCommand({
+                Bucket: bucket,
+                Key: sourcePath,
+                Body: contents[0],
+                ContentType: metadata[0].contentType ?? "application/octet-stream",
+            }));
+            await client.send(new client_s3_1.HeadObjectCommand({ Bucket: bucket, Key: sourcePath }));
+            migrated.set(sourcePath, publicUrl(baseUrl, sourcePath));
+            copied += 1;
+        }
+        catch (error) {
+            if (errors.length < 200)
+                errors.push(`${sourcePath}: ${error instanceof Error ? error.message : "copy or verification failed"}`);
+        }
+    }
+    const replaceUrl = (value) => {
+        const sourcePath = firebaseStoragePath(value);
+        return sourcePath && migrated.has(sourcePath) ? migrated.get(sourcePath) : value;
+    };
+    const replaceImages = (values) => Array.isArray(values)
+        ? values.map((value) => {
+            if (typeof value === "string")
+                return replaceUrl(value);
+            if (!value || typeof value !== "object")
+                return value;
+            const image = value;
+            if (typeof image.url !== "string")
+                return value;
+            const url = replaceUrl(image.url);
+            const path = firebaseStoragePath(image.url);
+            return url === image.url ? value : { ...image, url, ...(path ? { path } : {}) };
+        })
+        : values;
+    let recordsUpdated = Number(previous.recordsUpdated ?? 0);
+    for (const property of properties.docs) {
+        const data = property.data();
+        const images = replaceImages(data.images);
+        const gallery = replaceImages(data.gallery);
+        const cover = typeof data.coverImageUrl === "string" ? replaceUrl(data.coverImageUrl) : data.coverImageUrl;
+        const update = {};
+        if (JSON.stringify(images) !== JSON.stringify(data.images))
+            update.images = images;
+        if (data.gallery !== undefined && JSON.stringify(gallery) !== JSON.stringify(data.gallery))
+            update.gallery = gallery;
+        if (typeof data.coverImageUrl === "string" && cover !== data.coverImageUrl)
+            update.coverImageUrl = cover;
+        if (Object.keys(update).length) {
+            await property.ref.update(update);
+            recordsUpdated += 1;
+        }
+    }
+    for (const collectionName of ["unitTypes", "propertyUnits"]) {
+        const records = await db.collection(collectionName).get();
+        for (const record of records.docs) {
+            if (!publishedIds.has(String(record.get("propertyId") ?? "")))
+                continue;
+            const images = replaceImages(record.get("images"));
+            if (JSON.stringify(images) !== JSON.stringify(record.get("images"))) {
+                await record.ref.update({ images });
+                recordsUpdated += 1;
+            }
+        }
+    }
+    const nextCursor = cursor + current.length;
+    const done = nextCursor >= candidates.length;
+    const result = {
+        reportId: reportRef.id,
+        status: done ? (errors.length ? "completed_with_errors" : "completed") : "running",
+        publishedProperties: properties.size,
+        scannedPropertyObjects: propertyFiles.length,
+        scannedStayTypeObjects: stayTypeFiles.length,
+        copied,
+        recordsUpdated,
+        originalsDeleted: 0,
+        errors,
+        cursor: nextCursor,
+        done,
+    };
+    await reportRef.set({ ...result, completedAt: done ? firestore_1.FieldValue.serverTimestamp() : null }, { merge: true });
+    return result;
 }

@@ -53,6 +53,9 @@ export async function adminOperation(input: {
   city?: string;
   state?: string;
   ownerId?: string;
+  migrationReportId?: string;
+  migrationCursor?: number;
+  migrationBatchSize?: number;
   basePrice?: number;
   propertyData?: Record<string, unknown>;
   applyPendingChanges?: boolean;

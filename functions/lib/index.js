@@ -999,6 +999,9 @@ const adminOperationSchema = zod_1.z.object({
     city: zod_1.z.string().trim().min(2).max(80).optional(),
     state: zod_1.z.string().trim().min(2).max(80).optional(),
     ownerId: zod_1.z.string().min(1).optional(),
+    migrationReportId: zod_1.z.string().optional(),
+    migrationCursor: zod_1.z.number().int().nonnegative().optional(),
+    migrationBatchSize: zod_1.z.number().int().min(1).max(5).optional(),
     basePrice: zod_1.z.number().int().positive().optional(),
     propertyData: zod_1.z.record(zod_1.z.string(), zod_1.z.unknown()).optional(),
     applyPendingChanges: zod_1.z.boolean().optional(),
@@ -1092,7 +1095,11 @@ exports.adminOperation = (0, https_1.onCall)({
     if (input.action === "migrate_public_media") {
         if (callerRole !== "super_admin")
             throw new https_1.HttpsError("permission-denied", "Only a Super Admin can migrate public media.");
-        return (0, mediaMigration_js_1.migrateExistingPublicMedia)(db, caller.uid);
+        return (0, mediaMigration_js_1.migratePublicMediaBatch)(db, caller.uid, {
+            reportId: input.migrationReportId,
+            cursor: input.migrationCursor,
+            batchSize: input.migrationBatchSize,
+        });
     }
     if (input.action === "unit_inventory_setup") {
         if (!can("properties.review"))

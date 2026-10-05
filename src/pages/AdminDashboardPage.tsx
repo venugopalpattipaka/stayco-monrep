@@ -152,8 +152,23 @@ export function AdminDashboardPage() {
                 if (!window.confirm("Copy published Firebase images to R2 and update their URLs?")) return;
                 setMigratingMedia(true);
                 setBackfillStatus("");
-                void adminOperation({ action: "migrate_public_media" })
-                  .then((result) => setBackfillStatus(`Media migration completed. Report: ${JSON.stringify(result)}.`))
+                void (async () => {
+                  let cursor = 0;
+                  let reportId: string | undefined;
+                  let result: { done?: boolean; cursor?: number; reportId?: string; [key: string]: unknown } = {};
+                  do {
+                    result = await adminOperation({
+                      action: "migrate_public_media",
+                      migrationCursor: cursor,
+                      migrationReportId: reportId,
+                      migrationBatchSize: 5,
+                    });
+                    reportId = result.reportId;
+                    cursor = Number(result.cursor ?? cursor);
+                    setBackfillStatus(`Migrating images... ${JSON.stringify(result)}`);
+                  } while (!result.done);
+                  setBackfillStatus(`Media migration completed. Report: ${JSON.stringify(result)}.`);
+                })()
                   .catch((reason) =>
                     setBackfillStatus(
                       `Media migration failed: ${reason instanceof Error ? reason.message : "unknown server error"}. Firebase originals were not deleted.`,

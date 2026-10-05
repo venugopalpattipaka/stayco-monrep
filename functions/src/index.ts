@@ -12,7 +12,7 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import Razorpay from "razorpay";
 import { z } from "zod";
 import { submittedUnitFields } from "./domain/submittedUnits.js";
-import { migrateExistingPublicMedia } from "./mediaMigration.js";
+import { migratePublicMediaBatch } from "./mediaMigration.js";
 import { setUnitBookingEnabled } from "./unitBookingControl.js";
 import { setupUnitInventory } from "./unitInventorySetup.js";
 import { ensureCustomerReference } from "./customerReferences.js";
@@ -1259,6 +1259,9 @@ const adminOperationSchema = z.object({
   city: z.string().trim().min(2).max(80).optional(),
   state: z.string().trim().min(2).max(80).optional(),
   ownerId: z.string().min(1).optional(),
+  migrationReportId: z.string().optional(),
+  migrationCursor: z.number().int().nonnegative().optional(),
+  migrationBatchSize: z.number().int().min(1).max(5).optional(),
   basePrice: z.number().int().positive().optional(),
   propertyData: z.record(z.string(), z.unknown()).optional(),
   applyPendingChanges: z.boolean().optional(),
@@ -1368,7 +1371,11 @@ export const adminOperation = onCall(
   if (input.action === "migrate_public_media") {
     if (callerRole !== "super_admin")
       throw new HttpsError("permission-denied", "Only a Super Admin can migrate public media.");
-    return migrateExistingPublicMedia(db, caller.uid);
+    return migratePublicMediaBatch(db, caller.uid, {
+      reportId: input.migrationReportId,
+      cursor: input.migrationCursor,
+      batchSize: input.migrationBatchSize,
+    });
   }
   if (input.action === "unit_inventory_setup") {
     if (!can("properties.review"))
