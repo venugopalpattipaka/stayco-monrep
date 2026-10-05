@@ -138,7 +138,6 @@ export function uploadOwnerApplicationImage(
   if (validation) return Promise.reject(new Error(validation));
   const id = crypto.randomUUID();
   const path = `user-uploads/${userId}/owner-application-${applicationId}-${id}-${safeFileName(file.name)}`;
-  if (mediaUploadUrl) return uploadToMediaGateway(path, file, "private", onProgress);
   const task = uploadBytesResumable(ref(firebaseStorage, path), file, { contentType: file.type });
   return new Promise<OwnerPropertyImage>((resolve, reject) =>
     task.on(
@@ -158,7 +157,7 @@ export function uploadOwnerApplicationImage(
 }
 
 export async function deletePropertyImage(path: string) {
-  if (mediaUploadUrl) {
+  if (mediaUploadUrl && path.startsWith("property-images/")) {
     const response = await fetch(mediaUploadUrl, {
       method: "DELETE",
       headers: {

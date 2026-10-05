@@ -24,6 +24,7 @@ export { requestEmailOtp, verifyEmailOtp } from "./authOtp.js";
 
 initializeApp();
 export { unitDetails } from "./unitDetailsApi.js";
+export { mediaUpload } from "./mediaGateway.js";
 export { manageUnitCatalogue } from "./unitCatalogue.js";
 export { inventoryCommand } from "./inventoryService.js";
 export { adminWorkspace } from "./adminWorkspace.js";

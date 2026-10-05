@@ -1,0 +1,179 @@
+import { DeleteObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { getAuth } from "firebase-admin/auth";
+import { defineSecret } from "firebase-functions/params";
+import { onRequest } from "firebase-functions/https";
+
+const r2AccountId = defineSecret("R2_ACCOUNT_ID");
+const r2AccessKeyId = defineSecret("R2_ACCESS_KEY_ID");
+const r2SecretAccessKey = defineSecret("R2_SECRET_ACCESS_KEY");
+
+const defaultOrigins = [
+  "https://stayo-staging.web.app",
+  "https://stayco.app",
+  "https://www.stayco.app",
+  "http://localhost:5173",
+  "http://localhost:8443",
+];
+
+function allowedOrigins() {
+  return new Set(
+    (process.env.MEDIA_ALLOWED_ORIGINS ?? defaultOrigins.join(","))
+      .split(",")
+      .map((origin) => origin.trim().replace(/\/$/, ""))
+      .filter(Boolean),
+  );
+}
+
+type ResponseLike = {
+  setHeader(name: string, value: string): void;
+};
+
+type RequestLike = {
+  get(name: string): string | undefined;
+};
+
+function setCors(response: ResponseLike, origin: unknown) {
+  const requestOrigin = typeof origin === "string" ? origin.replace(/\/$/, "") : "";
+  if (allowedOrigins().has(requestOrigin)) {
+    response.setHeader("Access-Control-Allow-Origin", requestOrigin);
+    response.setHeader("Vary", "Origin");
+  }
+  response.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
+  response.setHeader("Access-Control-Allow-Methods", "DELETE, OPTIONS, POST");
+}
+
+function publicBaseUrl() {
+  const value = process.env.R2_PUBLIC_BASE_URL?.trim().replace(/\/$/, "");
+  if (!value || !/^https:\/\//.test(value)) throw new Error("R2_PUBLIC_BASE_URL is not configured.");
+  return value;
+}
+
+function r2Client() {
+  const accountId = r2AccountId.value().trim();
+  if (!accountId) throw new Error("R2_ACCOUNT_ID is not configured.");
+  return new S3Client({
+    region: "auto",
+    endpoint: `https://${accountId}.r2.cloudflarestorage.com`,
+    credentials: {
+      accessKeyId: r2AccessKeyId.value().trim(),
+      secretAccessKey: r2SecretAccessKey.value().trim(),
+    },
+  });
+}
+
+function bucketName() {
+  const bucket = process.env.R2_BUCKET?.trim();
+  if (!bucket) throw new Error("R2_BUCKET is not configured.");
+  return bucket;
+}
+
+function bearerToken(request: RequestLike) {
+  const header = request.get("authorization") ?? "";
+  return /^Bearer\s+\S+$/i.test(header) ? header.replace(/^Bearer\s+/i, "") : "";
+}
+
+function roles(claims: Record<string, unknown>) {
+  const values = Array.isArray(claims.roles) ? claims.roles : [claims.role];
+  return values.filter((value): value is string => typeof value === "string");
+}
+
+function isStaff(claims: Record<string, unknown>) {
+  return roles(claims).some(
+    (role) => role === "super_admin" || role.endsWith("_admin") || role === "property_reviewer",
+  );
+}
+
+function pathSegments(path: unknown) {
+  if (typeof path !== "string" || path.length < 1 || path.length > 500) return null;
+  const segments = path.split("/");
+  if (segments.some((segment) => !segment || segment === "." || segment === "..")) return null;
+  if (!segments.every((segment) => /^[a-zA-Z0-9._-]+$/.test(segment))) return null;
+  return segments;
+}
+
+function canManagePublicPropertyPath(path: string[], uid: string, claims: Record<string, unknown>) {
+  return path.length === 4 && path[0] === "property-images" && (path[1] === uid || isStaff(claims));
+}
+
+function publicObjectUrl(path: string) {
+  return `${publicBaseUrl()}/${path.split("/").map(encodeURIComponent).join("/")}`;
+}
+
+export const mediaUpload = onRequest(
+  {
+    region: "asia-south1",
+    secrets: [r2AccountId, r2AccessKeyId, r2SecretAccessKey],
+    timeoutSeconds: 60,
+  },
+  async (request, response) => {
+    setCors(response, request.get("origin"));
+    if (request.method === "OPTIONS") {
+      response.status(204).send("");
+      return;
+    }
+    if (request.method !== "POST" && request.method !== "DELETE") {
+      response.status(405).json({ error: "Method not allowed." });
+      return;
+    }
+
+    const token = bearerToken(request);
+    if (!token) {
+      response.status(401).json({ error: "Authentication is required." });
+      return;
+    }
+    let decoded;
+    try {
+      decoded = await getAuth().verifyIdToken(token);
+    } catch {
+      response.status(401).json({ error: "The authentication token is invalid or expired." });
+      return;
+    }
+
+    const path = pathSegments(request.body?.path ?? request.body?.suggestedPath);
+    if (!path || !canManagePublicPropertyPath(path, decoded.uid, decoded as Record<string, unknown>)) {
+      response.status(403).json({ error: "This account cannot manage that media path." });
+      return;
+    }
+
+    try {
+      const client = r2Client();
+      const key = path.join("/");
+      if (request.method === "DELETE") {
+        await client.send(new DeleteObjectCommand({ Bucket: bucketName(), Key: key }));
+        response.status(204).send("");
+        return;
+      }
+
+      const contentType = request.body?.contentType;
+      const size = Number(request.body?.size);
+      if (typeof contentType !== "string" || !contentType.startsWith("image/")) {
+        response.status(400).json({ error: "Only image uploads are supported." });
+        return;
+      }
+      if (!Number.isSafeInteger(size) || size < 1 || size > 10 * 1024 * 1024) {
+        response.status(400).json({ error: "Images must be smaller than 10 MB." });
+        return;
+      }
+      const uploadUrl = await getSignedUrl(
+        client,
+        new PutObjectCommand({
+          Bucket: bucketName(),
+          Key: key,
+          ContentType: contentType,
+          ContentLength: size,
+        }),
+        { expiresIn: 600 },
+      );
+      response.json({
+        uploadUrl,
+        path: key,
+        url: publicObjectUrl(key),
+        headers: { "Content-Type": contentType },
+      });
+    } catch (error) {
+      console.error("R2 media gateway failed", error);
+      response.status(500).json({ error: "The media service is not configured correctly." });
+    }
+  },
+);

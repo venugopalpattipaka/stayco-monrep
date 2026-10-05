@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.adminOperation = exports.expireBookingHolds = exports.razorpayWebhook = exports.verifyBookingPayment = exports.decideBookingRequest = exports.createBooking = exports.quoteStay = exports.setUserRole = exports.createSupportCase = exports.assignOwnerRecordId = exports.assignPropertyRecordId = exports.queueAdminSupportEmails = exports.queueAdminHostEmails = exports.notifyPendingPropertyChanges = exports.queueAdminPropertyEmails = exports.deliverWorkflowEmails = exports.scheduleStayEmails = exports.queuePaymentEmails = exports.queueBookingEmails = exports.queueWelcomeEmails = exports.manageEmailTemplates = exports.sendAdminTestEmail = exports.adminWorkspace = exports.inventoryCommand = exports.manageUnitCatalogue = exports.unitDetails = exports.verifyEmailOtp = exports.requestEmailOtp = exports.checkInBooking = exports.processIndividualRefunds = exports.individualBooking = exports.ownerUnitBookingControl = exports.assignGuestRecordId = exports.assignBookingReference = void 0;
+exports.adminOperation = exports.expireBookingHolds = exports.razorpayWebhook = exports.verifyBookingPayment = exports.decideBookingRequest = exports.createBooking = exports.quoteStay = exports.setUserRole = exports.createSupportCase = exports.assignOwnerRecordId = exports.assignPropertyRecordId = exports.queueAdminSupportEmails = exports.queueAdminHostEmails = exports.notifyPendingPropertyChanges = exports.queueAdminPropertyEmails = exports.deliverWorkflowEmails = exports.scheduleStayEmails = exports.queuePaymentEmails = exports.queueBookingEmails = exports.queueWelcomeEmails = exports.manageEmailTemplates = exports.sendAdminTestEmail = exports.adminWorkspace = exports.inventoryCommand = exports.manageUnitCatalogue = exports.mediaUpload = exports.unitDetails = exports.verifyEmailOtp = exports.requestEmailOtp = exports.checkInBooking = exports.processIndividualRefunds = exports.individualBooking = exports.ownerUnitBookingControl = exports.assignGuestRecordId = exports.assignBookingReference = void 0;
 exports.propertyPrefix = propertyPrefix;
 const app_1 = require("firebase-admin/app");
 const auth_1 = require("firebase-admin/auth");
@@ -39,6 +39,8 @@ Object.defineProperty(exports, "verifyEmailOtp", { enumerable: true, get: functi
 (0, app_1.initializeApp)();
 var unitDetailsApi_js_1 = require("./unitDetailsApi.js");
 Object.defineProperty(exports, "unitDetails", { enumerable: true, get: function () { return unitDetailsApi_js_1.unitDetails; } });
+var mediaGateway_js_1 = require("./mediaGateway.js");
+Object.defineProperty(exports, "mediaUpload", { enumerable: true, get: function () { return mediaGateway_js_1.mediaUpload; } });
 var unitCatalogue_js_1 = require("./unitCatalogue.js");
 Object.defineProperty(exports, "manageUnitCatalogue", { enumerable: true, get: function () { return unitCatalogue_js_1.manageUnitCatalogue; } });
 var inventoryService_js_1 = require("./inventoryService.js");
