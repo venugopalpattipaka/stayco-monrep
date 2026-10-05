@@ -1,5 +1,5 @@
 import { getStorage } from "firebase-admin/storage";
-import type { Firestore } from "firebase-admin/firestore";
+import { FieldValue, type Firestore } from "firebase-admin/firestore";
 import { HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { defineSecret } from "firebase-functions/params";
 
@@ -25,11 +25,25 @@ function publicUrl(baseUrl: string, path: string) {
   return `${baseUrl}/${path.split("/").map(encodeURIComponent).join("/")}`;
 }
 
-export async function migrateExistingPublicMedia(db: Firestore) {
+export async function migrateExistingPublicMedia(db: Firestore, initiatedBy: string) {
+  const reportRef = db.collection("mediaMigrationReports").doc();
+  const errors: string[] = [];
+  const addError = (message: string) => {
+    if (errors.length < 200) errors.push(message);
+  };
+  await reportRef.set({
+    status: "running",
+    initiatedBy,
+    startedAt: FieldValue.serverTimestamp(),
+    errors: [],
+  });
   const accountId = r2AccountId.value().trim();
   const bucket = process.env.R2_BUCKET?.trim();
   const configuredBaseUrl = process.env.R2_PUBLIC_BASE_URL?.trim().replace(/\/$/, "");
-  if (!accountId || !bucket || !configuredBaseUrl) throw new Error("R2 migration configuration is incomplete.");
+  if (!accountId || !bucket || !configuredBaseUrl) {
+    await reportRef.set({ status: "failed", errors: ["R2 migration configuration is incomplete."], completedAt: FieldValue.serverTimestamp() }, { merge: true });
+    throw new Error("R2 migration configuration is incomplete.");
+  }
   const baseUrl = configuredBaseUrl;
   const client = new S3Client({
     region: "auto",
@@ -44,14 +58,19 @@ export async function migrateExistingPublicMedia(db: Firestore) {
     const existing = migrated.get(sourcePath);
     if (existing) return existing;
     const source = sourceBucket.file(sourcePath);
-    const [contents, metadata] = await Promise.all([source.download(), source.getMetadata()]);
-    await client.send(new PutObjectCommand({
-      Bucket: bucket,
-      Key: sourcePath,
-      Body: contents[0],
-      ContentType: metadata[0].contentType ?? "application/octet-stream",
-    }));
-    await client.send(new HeadObjectCommand({ Bucket: bucket, Key: sourcePath }));
+    try {
+      const [contents, metadata] = await Promise.all([source.download(), source.getMetadata()]);
+      await client.send(new PutObjectCommand({
+        Bucket: bucket,
+        Key: sourcePath,
+        Body: contents[0],
+        ContentType: metadata[0].contentType ?? "application/octet-stream",
+      }));
+      await client.send(new HeadObjectCommand({ Bucket: bucket, Key: sourcePath }));
+    } catch (error) {
+      addError(`${sourcePath}: ${error instanceof Error ? error.message : "copy or verification failed"}`);
+      return null;
+    }
     const result = publicUrl(baseUrl, sourcePath);
     migrated.set(sourcePath, result);
     copied += 1;
@@ -61,7 +80,8 @@ export async function migrateExistingPublicMedia(db: Firestore) {
   async function migrateUrl(value: string) {
     if (value.startsWith(`${baseUrl}/`)) return value;
     const sourcePath = firebaseStoragePath(value);
-    return sourcePath ? migratePath(sourcePath) : value;
+    if (!sourcePath) return value;
+    return (await migratePath(sourcePath)) ?? value;
   }
 
   async function migrateImage(value: unknown): Promise<unknown> {
@@ -115,12 +135,20 @@ export async function migrateExistingPublicMedia(db: Firestore) {
       }
     }
   }
-  return {
+  const result = {
     publishedProperties: properties.size,
     scannedPropertyObjects: propertyFiles.length,
     scannedStayTypeObjects: stayTypeFiles.length,
     copied,
     recordsUpdated,
     originalsDeleted: 0,
+    errors,
   };
+  await reportRef.set({
+    status: errors.length ? "completed_with_errors" : "completed",
+    ...result,
+    reportId: reportRef.id,
+    completedAt: FieldValue.serverTimestamp(),
+  }, { merge: true });
+  return { ...result, reportId: reportRef.id };
 }

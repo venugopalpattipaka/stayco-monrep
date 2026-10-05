@@ -153,7 +153,7 @@ export function AdminDashboardPage() {
                 setMigratingMedia(true);
                 setBackfillStatus("");
                 void adminOperation({ action: "migrate_public_media" })
-                  .then((result) => setBackfillStatus(`Media migration completed: ${JSON.stringify(result)}.`))
+                  .then((result) => setBackfillStatus(`Media migration completed. Report: ${JSON.stringify(result)}.`))
                   .catch((reason) =>
                     setBackfillStatus(
                       `Media migration failed: ${reason instanceof Error ? reason.message : "unknown server error"}. Firebase originals were not deleted.`,

@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.migrateExistingPublicMedia = migrateExistingPublicMedia;
 const storage_1 = require("firebase-admin/storage");
+const firestore_1 = require("firebase-admin/firestore");
 const client_s3_1 = require("@aws-sdk/client-s3");
 const params_1 = require("firebase-functions/params");
 const r2AccountId = (0, params_1.defineSecret)("R2_ACCOUNT_ID");
@@ -26,12 +27,26 @@ function firebaseStoragePath(value) {
 function publicUrl(baseUrl, path) {
     return `${baseUrl}/${path.split("/").map(encodeURIComponent).join("/")}`;
 }
-async function migrateExistingPublicMedia(db) {
+async function migrateExistingPublicMedia(db, initiatedBy) {
+    const reportRef = db.collection("mediaMigrationReports").doc();
+    const errors = [];
+    const addError = (message) => {
+        if (errors.length < 200)
+            errors.push(message);
+    };
+    await reportRef.set({
+        status: "running",
+        initiatedBy,
+        startedAt: firestore_1.FieldValue.serverTimestamp(),
+        errors: [],
+    });
     const accountId = r2AccountId.value().trim();
     const bucket = process.env.R2_BUCKET?.trim();
     const configuredBaseUrl = process.env.R2_PUBLIC_BASE_URL?.trim().replace(/\/$/, "");
-    if (!accountId || !bucket || !configuredBaseUrl)
+    if (!accountId || !bucket || !configuredBaseUrl) {
+        await reportRef.set({ status: "failed", errors: ["R2 migration configuration is incomplete."], completedAt: firestore_1.FieldValue.serverTimestamp() }, { merge: true });
         throw new Error("R2 migration configuration is incomplete.");
+    }
     const baseUrl = configuredBaseUrl;
     const client = new client_s3_1.S3Client({
         region: "auto",
@@ -46,14 +61,20 @@ async function migrateExistingPublicMedia(db) {
         if (existing)
             return existing;
         const source = sourceBucket.file(sourcePath);
-        const [contents, metadata] = await Promise.all([source.download(), source.getMetadata()]);
-        await client.send(new client_s3_1.PutObjectCommand({
-            Bucket: bucket,
-            Key: sourcePath,
-            Body: contents[0],
-            ContentType: metadata[0].contentType ?? "application/octet-stream",
-        }));
-        await client.send(new client_s3_1.HeadObjectCommand({ Bucket: bucket, Key: sourcePath }));
+        try {
+            const [contents, metadata] = await Promise.all([source.download(), source.getMetadata()]);
+            await client.send(new client_s3_1.PutObjectCommand({
+                Bucket: bucket,
+                Key: sourcePath,
+                Body: contents[0],
+                ContentType: metadata[0].contentType ?? "application/octet-stream",
+            }));
+            await client.send(new client_s3_1.HeadObjectCommand({ Bucket: bucket, Key: sourcePath }));
+        }
+        catch (error) {
+            addError(`${sourcePath}: ${error instanceof Error ? error.message : "copy or verification failed"}`);
+            return null;
+        }
         const result = publicUrl(baseUrl, sourcePath);
         migrated.set(sourcePath, result);
         copied += 1;
@@ -63,7 +84,9 @@ async function migrateExistingPublicMedia(db) {
         if (value.startsWith(`${baseUrl}/`))
             return value;
         const sourcePath = firebaseStoragePath(value);
-        return sourcePath ? migratePath(sourcePath) : value;
+        if (!sourcePath)
+            return value;
+        return (await migratePath(sourcePath)) ?? value;
     }
     async function migrateImage(value) {
         if (typeof value === "string")
@@ -121,12 +144,20 @@ async function migrateExistingPublicMedia(db) {
             }
         }
     }
-    return {
+    const result = {
         publishedProperties: properties.size,
         scannedPropertyObjects: propertyFiles.length,
         scannedStayTypeObjects: stayTypeFiles.length,
         copied,
         recordsUpdated,
         originalsDeleted: 0,
+        errors,
     };
+    await reportRef.set({
+        status: errors.length ? "completed_with_errors" : "completed",
+        ...result,
+        reportId: reportRef.id,
+        completedAt: firestore_1.FieldValue.serverTimestamp(),
+    }, { merge: true });
+    return { ...result, reportId: reportRef.id };
 }
