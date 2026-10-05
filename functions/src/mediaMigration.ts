@@ -92,8 +92,14 @@ export async function migrateExistingPublicMedia(db: Firestore) {
     const images = await migrateArray(data.images);
     const gallery = await migrateArray(data.gallery);
     const cover = typeof data.coverImageUrl === "string" ? await migrateUrl(data.coverImageUrl) : data.coverImageUrl;
-    if (JSON.stringify(images) !== JSON.stringify(data.images) || JSON.stringify(gallery) !== JSON.stringify(data.gallery) || cover !== data.coverImageUrl) {
-      await property.ref.update({ images, gallery, coverImageUrl: cover });
+    const update: Record<string, unknown> = {};
+    if (JSON.stringify(images) !== JSON.stringify(data.images)) update.images = images;
+    if (data.gallery !== undefined && JSON.stringify(gallery) !== JSON.stringify(data.gallery))
+      update.gallery = gallery;
+    if (typeof data.coverImageUrl === "string" && cover !== data.coverImageUrl)
+      update.coverImageUrl = cover;
+    if (Object.keys(update).length > 0) {
+      await property.ref.update(update);
       recordsUpdated += 1;
     }
   }

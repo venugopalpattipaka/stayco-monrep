@@ -1063,7 +1063,11 @@ async function promotePendingPropertyImages(propertyId, ownerId, images) {
     });
 }
 /** Audited administrative changes; clients cannot write operational records directly. */
-exports.adminOperation = (0, https_1.onCall)({ region: "asia-south1", secrets: [r2AccountId, r2AccessKeyId, r2SecretAccessKey] }, async (request) => {
+exports.adminOperation = (0, https_1.onCall)({
+    region: "asia-south1",
+    timeoutSeconds: 540,
+    secrets: [r2AccountId, r2AccessKeyId, r2SecretAccessKey],
+}, async (request) => {
     const parsed = adminOperationSchema.safeParse(request.data);
     if (!parsed.success)
         throw new https_1.HttpsError("invalid-argument", "Invalid administrative action.");

@@ -154,7 +154,11 @@ export function AdminDashboardPage() {
                 setBackfillStatus("");
                 void adminOperation({ action: "migrate_public_media" })
                   .then((result) => setBackfillStatus(`Media migration completed: ${JSON.stringify(result)}.`))
-                  .catch(() => setBackfillStatus("Media migration failed. Firebase originals were not deleted."))
+                  .catch((reason) =>
+                    setBackfillStatus(
+                      `Media migration failed: ${reason instanceof Error ? reason.message : "unknown server error"}. Firebase originals were not deleted.`,
+                    ),
+                  )
                   .finally(() => setMigratingMedia(false));
               }}
               className="focus-ring rounded-full border border-[var(--color-navy)] bg-white px-4 py-2 text-sm font-semibold text-[var(--color-navy)] disabled:opacity-60"

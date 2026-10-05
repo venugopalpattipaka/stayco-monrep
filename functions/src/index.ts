@@ -1332,7 +1332,11 @@ async function promotePendingPropertyImages(
 
 /** Audited administrative changes; clients cannot write operational records directly. */
 export const adminOperation = onCall(
-  { region: "asia-south1", secrets: [r2AccountId, r2AccessKeyId, r2SecretAccessKey] },
+  {
+    region: "asia-south1",
+    timeoutSeconds: 540,
+    secrets: [r2AccountId, r2AccessKeyId, r2SecretAccessKey],
+  },
   async (request) => {
   const parsed = adminOperationSchema.safeParse(request.data);
   if (!parsed.success) throw new HttpsError("invalid-argument", "Invalid administrative action.");
