@@ -1092,7 +1092,7 @@ exports.adminOperation = (0, https_1.onCall)({
     if (input.action === "migrate_public_media") {
         if (callerRole !== "super_admin")
             throw new https_1.HttpsError("permission-denied", "Only a Super Admin can migrate public media.");
-        return (0, mediaMigration_js_1.migrateExistingPublicMedia)(db);
+        return (0, mediaMigration_js_1.migrateExistingPublicMedia)(db, caller.uid);
     }
     if (input.action === "unit_inventory_setup") {
         if (!can("properties.review"))

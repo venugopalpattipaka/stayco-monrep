@@ -1368,7 +1368,7 @@ export const adminOperation = onCall(
   if (input.action === "migrate_public_media") {
     if (callerRole !== "super_admin")
       throw new HttpsError("permission-denied", "Only a Super Admin can migrate public media.");
-    return migrateExistingPublicMedia(db);
+    return migrateExistingPublicMedia(db, caller.uid);
   }
   if (input.action === "unit_inventory_setup") {
     if (!can("properties.review"))
