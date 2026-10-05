@@ -15,6 +15,7 @@ Use the reference in deployment notes, testing records, and production migration
 | `20261003#01_reserve-date-validation` | Prevented reservation navigation until check-in and check-out dates are selected. | `5ae080b`, `675d2b4` | Pending production deployment |
 | `20261001#01_guest-picker-layout` | Fixed guest picker stacking and layout behavior. | `5e92c6e` | Pending production deployment |
 | `20261002#01_stayco-brand-migration` | Migrated cleaned StayCo branding/logo updates to production configuration. | `18bb86d`, `c39c436` | Previously migrated |
+| `20261005#05_change-tracker` | Added this change and production migration reference tracker. | `4ec61d9` | Documentation complete |
 
 ## R2 Migration Status
 
