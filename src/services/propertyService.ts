@@ -104,6 +104,9 @@ function toProperty(id: string, value: OwnerPropertyDraft & Record<string, unkno
             bedrooms: Number(item.bedrooms ?? 1),
             bathrooms: Number(item.bathrooms ?? 1),
             pricePerNight: price,
+            images: Array.isArray(item.images)
+              ? item.images.filter((image): image is string => typeof image === "string")
+              : [],
           },
         ];
       })

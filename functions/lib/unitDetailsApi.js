@@ -59,10 +59,15 @@ exports.unitDetails = (0, https_1.onCall)({ region: "asia-south1" }, async (requ
                 .map(Number)
                 .filter((value) => Number.isInteger(value) && value > 0);
             const quantity = Math.max(...quantities, 1);
+            const detailsSource = unit.data();
+            if ((!Array.isArray(detailsSource.images) || detailsSource.images.length === 0) &&
+                Array.isArray(type?.get("images"))) {
+                detailsSource.images = type?.get("images");
+            }
             return [
                 {
                     id: unit.id,
-                    ...(0, unitDetails_js_1.projectUnitDetails)(unit.data()),
+                    ...(0, unitDetails_js_1.projectUnitDetails)(detailsSource),
                     maxGuests,
                     pricePerNight,
                     quantity: Number.isInteger(quantity) && quantity > 0 ? quantity : 1,

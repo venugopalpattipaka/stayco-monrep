@@ -160,8 +160,8 @@ export function AdminDashboardPage() {
                     result = await adminOperation({
                       action: "migrate_public_media",
                       migrationCursor: cursor,
-                      migrationReportId: reportId,
                       migrationBatchSize: 5,
+                      ...(reportId ? { migrationReportId: reportId } : {}),
                     });
                     reportId = result.reportId;
                     cursor = Number(result.cursor ?? cursor);

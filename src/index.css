@@ -142,3 +142,13 @@ textarea {
     z-index: 50 !important;
   }
 }
+
+/* Keep embedded maps beneath the site header and account controls. */
+.leaflet-container {
+  z-index: 0;
+}
+
+header {
+  position: relative;
+  z-index: 1000;
+}

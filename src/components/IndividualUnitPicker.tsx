@@ -66,12 +66,17 @@ export default function IndividualUnitPicker({
   const [catalogue, setCatalogue] = useState<
     (UnitDetails & { id: string; maxGuests: number; pricePerNight: number; quantity?: number })[]
   >([]);
+  const [catalogueLoading, setCatalogueLoading] = useState(true);
   const [detail, setDetail] = useState<UnitDetails | null>(null);
   const [detailsUnavailable, setDetailsUnavailable] = useState(false);
   useEffect(() => {
     let active = true;
     const loadCatalogue = () => {
-      if (!firebaseFunctions) return;
+      if (!firebaseFunctions) {
+        setCatalogueLoading(false);
+        return;
+      }
+      setCatalogueLoading(true);
       void httpsCallable<
         { action: string; propertyId: string },
         {
@@ -94,10 +99,14 @@ export default function IndividualUnitPicker({
         })
         .catch(() => {
           if (active) setDetailsUnavailable(true);
+        })
+        .finally(() => {
+          if (active) setCatalogueLoading(false);
         });
     };
     setCatalogue([]);
     setDetailsUnavailable(false);
+    setCatalogueLoading(true);
     loadCatalogue();
     const refresh = () => {
       if (document.visibilityState === "visible") loadCatalogue();
@@ -179,8 +188,21 @@ export default function IndividualUnitPicker({
   const guestUnitMap = new Map<string, (typeof sourceUnits)[number]>();
   for (const unit of sourceUnits) {
     const existing = guestUnitMap.get(unit.name);
-    if (!existing || availableQuantity(unit.quantity) > availableQuantity(existing.quantity))
+    if (!existing) {
       guestUnitMap.set(unit.name, unit);
+      continue;
+    }
+    const prefersIncoming =
+      (unit.images?.length ?? 0) > 0 && (existing.images?.length ?? 0) === 0;
+    if (
+      prefersIncoming ||
+      availableQuantity(unit.quantity) > availableQuantity(existing.quantity)
+    )
+      guestUnitMap.set(unit.name, {
+        ...existing,
+        ...unit,
+        images: unit.images?.length ? unit.images : existing.images,
+      });
   }
   const guestVisibleUnits = [...guestUnitMap.values()].sort(
     (left, right) =>
@@ -236,7 +258,7 @@ export default function IndividualUnitPicker({
           // Use the unit name for preview rows so catalogue hydration cannot remount a row.
           id: unit.name,
           name: unit.name,
-          images: unit.images?.length ? unit.images : fallbackImage ? [fallbackImage] : [],
+          images: unit.images?.length || catalogueLoading ? unit.images ?? [] : fallbackImage ? [fallbackImage] : [],
           price: displayPrice(unit.pricePerNight),
           capacity: unit.maxGuests,
           bedrooms: unit.bedrooms,
@@ -580,7 +602,7 @@ export default function IndividualUnitPicker({
               </>
             ) : selectedPreviewRows.length ? (
               <>
-                <div className="mt-4 space-y-2 text-sm font-semibold">
+                  <div className="mt-4 space-y-2 text-sm">
                   {selectedPreviewRows.map((unit) => (
                     <div key={unit.id} className="flex justify-between gap-3">
                       <span>
@@ -594,25 +616,35 @@ export default function IndividualUnitPicker({
                     </div>
                   ))}
                 </div>
-                <p className="mt-2 text-2xl font-semibold">{formatINR(selectedPreviewTotal)}</p>
-                <p className="mt-1 text-xs font-medium text-[var(--color-navy)]">
-                  Estimated total for your stay, including commission
-                </p>
+                  <p className="mt-3 text-sm text-[var(--color-muted-text)]">
+                    {selectedPreviewCount} {selectedPreviewCount === 1 ? "room" : "rooms"} for
+                  </p>
+                  <p className="mt-1 text-2xl font-semibold">{formatINR(selectedPreviewTotal)}</p>
+                  <p className="mt-1 text-xs text-[var(--color-muted-text)]">
+                    Estimated total including commission
+                  </p>
+                  <p className="mt-1 text-xs text-[var(--color-muted-text)]">
+                    Applicable taxes and fees are confirmed at checkout.
+                  </p>
                 <p className="mt-2 text-xs">
                   Capacity {selectedPreviewCapacity} of {guests} guests · {selectedPreviewCount}{" "}
                   cottage{selectedPreviewCount === 1 ? "" : "s"}
                 </p>
-                <p className="mt-2 text-xs leading-5 text-[var(--color-muted-text)]">
-                  Final stay total, including applicable fees, is confirmed after sign-in and the
-                  live availability check.
-                </p>
+                  <div className="mt-4 border-t border-[var(--color-border)] pt-3 text-xs leading-5">
+                    <p className="font-semibold text-[var(--color-navy)]">Let&apos;s go to the next step</p>
+                    <p className="mt-1">You won&apos;t be charged yet.</p>
+                    <p className="mt-3 font-semibold text-[var(--color-navy)]">Your package:</p>
+                    <p className="mt-1">Guests: {guests}</p>
+                    <p>Capacity: {selectedPreviewCapacity} guests</p>
+                    <p>Review availability and reservation terms before payment.</p>
+                  </div>
                 <button
                   type="button"
                   disabled={!selectedPreviewCanAccommodate}
                   onClick={requestReservation}
                   className="mt-5 w-full rounded-lg bg-[var(--color-navy)] px-4 py-3 text-sm font-semibold text-white disabled:opacity-50"
                 >
-                  Continue
+                    I&apos;ll reserve
                 </button>
               </>
             ) : (

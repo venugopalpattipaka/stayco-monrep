@@ -23,7 +23,17 @@ afterEach(() => {
 });
 it("uses only public eligible units before sign-in, never submitted previews", async () => {
   api.list.mockResolvedValue({
-    data: { units: [{ id: "u", name: "Open unit", maxGuests: 2, pricePerNight: 1200 }] },
+    data: {
+      units: [
+        {
+          id: "u",
+          name: "Open unit",
+          maxGuests: 2,
+          pricePerNight: 1200,
+          images: ["https://example.com/open-unit-cover.jpg"],
+        },
+      ],
+    },
   });
   render(
     <MemoryRouter>
@@ -31,6 +41,9 @@ it("uses only public eligible units before sign-in, never submitted previews", a
     </MemoryRouter>,
   );
   await screen.findByText("Open unit");
+  expect(screen.getByRole("img", { name: "Open unit thumbnail" }).getAttribute("src")).toBe(
+    "https://example.com/open-unit-cover.jpg",
+  );
   expect(screen.queryByText("Maintenance unit")).toBeNull();
   expect(api.booking).not.toHaveBeenCalled();
 });
