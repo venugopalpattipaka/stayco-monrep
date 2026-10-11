@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { addIndiaDays, indiaDateRange, stayNights } from "@/utils/indiaDate";
 
 describe("India date-only handling", () => {
-  it("rejects same-day and reversed stays", () => {
-    expect(() => stayNights("2028-02-29", "2028-02-29")).toThrow();
+  it("treats same-day checkout as one billable day and rejects reversed stays", () => {
+    expect(stayNights("2028-02-29", "2028-02-29")).toBe(1);
     expect(() => stayNights("2028-03-01", "2028-02-29")).toThrow();
   });
 
@@ -15,5 +15,9 @@ describe("India date-only handling", () => {
 
   it("does not shift a YYYY-MM-DD value across the India timezone boundary", () => {
     expect(addIndiaDays("2027-06-30", 0)).toBe("2027-06-30");
+  });
+
+  it("includes the check-in date for same-day checkout", () => {
+    expect(indiaDateRange("2027-06-30", "2027-06-30")).toEqual(["2027-06-30"]);
   });
 });

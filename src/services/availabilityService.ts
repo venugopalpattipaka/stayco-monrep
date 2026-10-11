@@ -15,15 +15,16 @@ export function validateStayRules(
   rules: AvailabilityRules,
   today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date()),
 ) {
-  if (!checkIn || !checkOut || checkOut <= checkIn) {
-    return "Check-out must be after check-in.";
+  if (!checkIn || !checkOut || checkOut < checkIn) {
+    return "Check-out cannot be before check-in.";
   }
   const nights = stayNights(checkIn, checkOut);
-  if (nights < rules.minimumStay)
+  if (checkIn !== checkOut && nights < rules.minimumStay)
     return `This stay requires at least ${rules.minimumStay} night${
       rules.minimumStay === 1 ? "" : "s"
     }.`;
-  if (!rules.allowSameDayBooking && checkIn <= today) return "Same-day bookings are not available.";
+  if (rules.allowSameDayBooking === false && checkIn === today)
+    return "Same-day bookings are not available.";
   if (rules.advanceBookingDays) {
     const lastBookable = new Date(`${today}T00:00:00Z`);
     lastBookable.setUTCDate(lastBookable.getUTCDate() + rules.advanceBookingDays);
@@ -33,15 +34,31 @@ export function validateStayRules(
   return null;
 }
 
+export function validateSearchDateRange(
+  checkIn: string,
+  checkOut: string,
+  today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date()),
+) {
+  if (!checkIn || !checkOut) return null;
+  if (checkIn < today) return "Check-in cannot be before today.";
+  if (checkOut <= checkIn) return "Check-out must be after check-in.";
+  return null;
+}
+
 export function hasUnavailableNight(
   days: AvailabilityDayDocument[],
   checkIn: string,
   checkOut: string,
+  unitCount = 1,
 ) {
-  const byDate = new Map(days.map((day) => [day.date, day]));
   return indiaDateRange(checkIn, checkOut).some((date) => {
-    const day = byDate.get(date);
-    return day?.status === "held" || day?.status === "booked";
+    const unavailableUnits = new Set(
+      days
+        .filter((day) => day.date === date)
+        .filter((day) => day.status === "held" || day.status === "booked" || day.blockReason === "owner")
+        .map((day) => day.unitId),
+    );
+    return unavailableUnits.size >= Math.max(1, unitCount);
   });
 }
 
@@ -51,4 +68,34 @@ export async function getPropertyAvailability(propertyId: string) {
     query(collection(firestore, "availabilityDays"), where("propertyId", "==", propertyId)),
   );
   return result.docs.map((item) => ({ id: item.id, ...item.data() }) as AvailabilityDayDocument);
+}
+
+export async function getPropertiesAvailability(
+  propertyIds: string[],
+  checkIn: string,
+  checkOut: string,
+) {
+  const result = new Map<string, AvailabilityDayDocument[]>();
+  const ids = [...new Set(propertyIds.filter(Boolean))];
+  ids.forEach((propertyId) => result.set(propertyId, []));
+  if (!firestore || !isFirebaseConfigured || !ids.length || !checkIn || !checkOut) return result;
+
+  // Firestore `in` supports at most 30 values. The existing propertyId/date
+  // composite index keeps this bounded to the requested date range.
+  for (let index = 0; index < ids.length; index += 30) {
+    const batch = ids.slice(index, index + 30);
+    const snapshot = await getDocs(
+      query(
+        collection(firestore, "availabilityDays"),
+        where("propertyId", "in", batch),
+        where("date", ">=", checkIn),
+        where("date", "<=", checkOut),
+      ),
+    );
+    snapshot.docs.forEach((item) => {
+      const day = { id: item.id, ...item.data() } as AvailabilityDayDocument;
+      result.get(day.propertyId)?.push(day);
+    });
+  }
+  return result;
 }

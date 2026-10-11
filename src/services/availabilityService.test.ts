@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { hasUnavailableNight, validateStayRules } from "@/services/availabilityService";
+import {
+  hasUnavailableNight,
+  validateSearchDateRange,
+  validateStayRules,
+} from "@/services/availabilityService";
 import type { AvailabilityDayDocument } from "@/types/firestore";
 
 const day = (date: string, status: AvailabilityDayDocument["status"]): AvailabilityDayDocument => ({
@@ -41,5 +45,18 @@ describe("availability rules", () => {
         "2026-04-01",
       ),
     ).toContain("advance-booking");
+  });
+
+  it("allows same-day booking and same-day checkout by default", () => {
+    expect(validateStayRules("2026-04-10", "2026-04-10", { minimumStay: 3 }, "2026-04-10")).toBeNull();
+  });
+
+  it("rejects same-day and reversed ranges for search", () => {
+    expect(validateSearchDateRange("2026-04-10", "2026-04-10", "2026-04-01")).toBe(
+      "Check-out must be after check-in.",
+    );
+    expect(validateSearchDateRange("2026-04-11", "2026-04-10", "2026-04-01")).toBe(
+      "Check-out must be after check-in.",
+    );
   });
 });

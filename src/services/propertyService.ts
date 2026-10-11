@@ -1,6 +1,6 @@
 import { properties } from "@/data/properties";
 import { firestore, isFirebaseConfigured } from "@/lib/firebase";
-import { getPropertyAvailability, hasUnavailableNight } from "@/services/availabilityService";
+import { getPropertiesAvailability, hasUnavailableNight } from "@/services/availabilityService";
 import type { OwnerPropertyDraft } from "@/types/firestore";
 import type { Property, SearchFilters } from "@/types/property";
 import { withCommission } from "@/utils/format";
@@ -62,14 +62,6 @@ function sort(items: Property[], sortBy: SearchFilters["sort"]) {
             withCommission(a.pricePerNight, a.serviceFeePercent),
         )
       : items;
-}
-async function datesWork(property: Property, filters: SearchFilters) {
-  if (!filters.checkIn || !filters.checkOut) return true;
-  return !hasUnavailableNight(
-    await getPropertyAvailability(property.id),
-    filters.checkIn,
-    filters.checkOut,
-  );
 }
 function toProperty(id: string, value: OwnerPropertyDraft & Record<string, unknown>): Property {
   const imageUrls = value.images?.map((image) => image.url) ?? [];
@@ -160,6 +152,9 @@ function toProperty(id: string, value: OwnerPropertyDraft & Record<string, unkno
     cancellationPolicy: value.cancellationPolicy,
     instantBook: value.bookingMode === "instant",
     individualUnitBookingEnabled: value.individualUnitBookingEnabled === true,
+    inventoryVersion: Number.isFinite(Number(value.inventoryVersion))
+      ? Number(value.inventoryVersion)
+      : undefined,
     units,
     verified: value.verificationStatus === "verified",
     starRating: Number.isFinite(Number(value.starRating ?? value.rating))
@@ -178,10 +173,22 @@ function toProperty(id: string, value: OwnerPropertyDraft & Record<string, unkno
   };
 }
 async function filterAvailable(items: Property[], filters: SearchFilters) {
-  const results = await Promise.all(
-    items.map(async (property) => ((await datesWork(property, filters)) ? property : null)),
+  if (!filters.checkIn || !filters.checkOut || !items.length) return items;
+  const availability = await getPropertiesAvailability(
+    items.map((property) => property.id),
+    filters.checkIn,
+    filters.checkOut,
   );
-  return results.filter((item): item is Property => item !== null);
+  return items.filter((property) => {
+    const unitCount =
+      property.units?.reduce((total, unit) => total + Math.max(1, unit.quantity ?? 1), 0) ?? 1;
+    return !hasUnavailableNight(
+      availability.get(property.id) ?? [],
+      filters.checkIn!,
+      filters.checkOut!,
+      unitCount,
+    );
+  });
 }
 export const developmentPropertyRepository: PropertyRepository = {
   async search(filters) {

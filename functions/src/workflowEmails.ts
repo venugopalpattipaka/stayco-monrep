@@ -209,6 +209,7 @@ async function enqueue(
     });
   });
 }
+
 export const queueWelcomeEmails = onDocumentWritten(
   { document: "users/{uid}", region, retry: true },
   async (event) => {

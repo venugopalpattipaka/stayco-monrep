@@ -7,6 +7,7 @@ import { InventoryService, type InventoryRequest } from "./inventoryService.js";
 import { notifyIndividualConfirmation } from "./notifications.js";
 import { warn } from "firebase-functions/logger";
 import { createCheckInCode } from "./checkIn.js";
+import { normalizeCouponCode } from "./coupons.js";
 
 const stamp = () => FieldValue.serverTimestamp();
 const money = z.number().finite().nonnegative().max(10000000);
@@ -47,6 +48,7 @@ export const individualCreateSchema = individualSelectionSchema.safeExtend({
   idempotencyKey: z.string().uuid(),
   acceptedTerms: z.literal(true),
   acceptedCancellation: z.literal(true),
+  couponCode: z.string().trim().max(32).optional(),
   guestDetails: z
     .object({
       fullName: z.string().trim().min(2).max(160),
@@ -55,6 +57,37 @@ export const individualCreateSchema = individualSelectionSchema.safeExtend({
     })
     .strict(),
 });
+const multiCreateSchema = z
+  .object({
+    propertyId: documentIdSchema,
+    checkIn: z.string(),
+    checkOut: z.string(),
+    guests: z.number().int().min(1).max(100),
+    unitSelections: z
+      .array(
+        z
+          .object({ unitTypeId: documentIdSchema, unitId: documentIdSchema })
+          .strict(),
+      )
+      .min(1)
+      .max(100),
+    idempotencyKey: z.string().uuid(),
+    acceptedTerms: z.literal(true),
+    acceptedCancellation: z.literal(true),
+    couponCode: z.string().trim().max(32).optional(),
+    guestDetails: z
+      .object({
+        fullName: z.string().trim().min(2).max(160),
+        email: z.email(),
+        phone: z.string().trim().min(8).max(20),
+      })
+      .strict(),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (!dateRangeSchema.safeParse(value).success)
+      ctx.addIssue({ code: "custom", message: "Invalid dates." });
+  });
 type Selection = z.infer<typeof individualSelectionSchema>;
 function allocation(value: DocumentData): InventoryRequest {
   return {
@@ -68,11 +101,12 @@ function allocation(value: DocumentData): InventoryRequest {
 }
 function nights(input: { checkIn: string; checkOut: string }) {
   const count = (Date.parse(input.checkOut) - Date.parse(input.checkIn)) / 86400000;
+  if (count === 0) return [input.checkIn];
   return Array.from({ length: count }, (_, i) =>
     new Date(Date.parse(input.checkIn) + i * 86400000).toISOString().slice(0, 10),
   );
 }
-function policy(property: DocumentData) {
+function policy(property: DocumentData, sameDayCheckout = false) {
   const name = z
     .enum(["flexible", "moderate", "strict"])
     .parse(String(property.cancellationPolicy).toLowerCase());
@@ -103,6 +137,7 @@ function policy(property: DocumentData) {
       refundPercent,
     })),
     checkInTime,
+    checkOutTime: sameDayCheckout ? "23:59" : String(property.checkOut ?? "11:00"),
     timezone: "Asia/Kolkata",
   };
 }
@@ -140,7 +175,7 @@ export class IndividualBookingService {
     const unit = unitDoc.data();
     if (
       !property ||
-      property.individualUnitBookingEnabled !== true ||
+      (property.individualUnitBookingEnabled !== true && property.inventoryVersion !== 2) ||
       property.status !== "published" ||
       property.approvalStatus !== "approved"
     )
@@ -160,8 +195,8 @@ export class IndividualBookingService {
     const dates = nights(input);
     const today = new Date(this.now() + 19800000).toISOString().slice(0, 10);
     if (
-      input.checkIn <= today ||
-      dates.length < Number(property.minimumStay ?? 1) ||
+      input.checkIn < today ||
+      (input.checkIn !== input.checkOut && dates.length < Number(property.minimumStay ?? 1)) ||
       input.guests >
         z
           .number()
@@ -234,7 +269,22 @@ export class IndividualBookingService {
           .parse(property.taxPercent ?? 0)) /
         100,
     );
-    const total = accommodation + extraGuestFee + cleaningFee + taxes;
+    const subtotal = accommodation + extraGuestFee + cleaningFee + taxes;
+    const couponCode = "couponCode" in input && input.couponCode ? normalizeCouponCode(input.couponCode) : "";
+    let discount = 0;
+    if (couponCode) {
+      const coupon = (await tx.get(this.db.doc(`coupons/${couponCode}`))).data();
+      if (!coupon?.active || !(coupon.expiresAt instanceof Timestamp) || coupon.expiresAt.toMillis() <= this.now())
+        throw new HttpsError("failed-precondition", "This coupon is invalid or expired.");
+      if (
+        coupon.scope === "host" &&
+        (coupon.ownerId !== property.ownerId || coupon.propertyId !== input.propertyId)
+      )
+        throw new HttpsError("failed-precondition", "This coupon is not valid for this property.");
+      const percent = z.number().int().min(1).max(100).parse(coupon.discountPercent);
+      discount = Math.floor((subtotal * percent) / 100);
+    }
+    const total = subtotal - discount;
     if (!Number.isSafeInteger(Math.round(total * 100)) || total <= 0)
       throw new HttpsError("failed-precondition", "Unit price is not configured.");
     return {
@@ -242,15 +292,16 @@ export class IndividualBookingService {
       unitName: z.string().parse(unit.name),
       nightlyRate,
       total,
-      cancellationPolicySnapshot: policy(property),
+      cancellationPolicySnapshot: policy(property, input.checkIn === input.checkOut),
       breakdown: {
         accommodation,
         cleaningFee,
         extraGuestFee,
         serviceFee,
         taxes,
-        discount: 0,
+        discount,
         nights: dates.length,
+        ...(couponCode ? { couponCode } : {}),
       },
     };
   }
@@ -266,7 +317,23 @@ export class IndividualBookingService {
       quote: quote.breakdown,
     };
   }
+  async availabilityBatch(inputs: Selection[]) {
+    if (!inputs.length) return [];
+    // Availability is a read-only display operation. Running every unit in one
+    // large transaction causes repeated reads of the same property/type docs
+    // and makes the request slow or prone to transaction retries as inventory
+    // changes. Booking creation still performs the authoritative transaction.
+    const results: Awaited<ReturnType<IndividualBookingService["availability"]>>[] = [];
+    const batchSize = 8;
+    for (let index = 0; index < inputs.length; index += batchSize) {
+      const batch = await Promise.all(inputs.slice(index, index + batchSize).map((input) => this.availability(input)));
+      results.push(...batch);
+    }
+    return results;
+  }
   async create(raw: unknown) {
+    const multi = multiCreateSchema.safeParse(raw);
+    if (multi.success) return this.createMultiple(multi.data);
     const input = individualCreateSchema.parse(raw);
     const bookingId = `iu_${createHash("sha256").update(`${this.actor.uid}:${input.idempotencyKey}`).digest("hex").slice(0, 32)}`;
     const ref = this.db.doc(`bookings/${bookingId}`);
@@ -311,6 +378,7 @@ export class IndividualBookingService {
         status: "payment_pending",
         paymentStatus: "pending",
         cancellationPolicySnapshot: quote.cancellationPolicySnapshot,
+        checkOutTime: quote.cancellationPolicySnapshot.checkOutTime,
         holdExpiresAt: expiresAt,
         createdAt: stamp(),
         updatedAt: stamp(),
@@ -321,6 +389,87 @@ export class IndividualBookingService {
         bookingId,
         guestId: this.actor.uid,
         status: "held",
+        expiresAt,
+        createdAt: stamp(),
+        updatedAt: stamp(),
+      });
+    });
+    return { bookingId, mode: "instant" as const };
+  }
+  private async createMultiple(input: z.infer<typeof multiCreateSchema>) {
+    const bookingId = `iu_${createHash("sha256").update(`${this.actor.uid}:${input.idempotencyKey}`).digest("hex").slice(0, 32)}`;
+    const ref = this.db.doc(`bookings/${bookingId}`);
+    const fingerprint = JSON.stringify(input);
+    await this.db.runTransaction(async (tx) => {
+      const existing = await tx.get(ref);
+      if (existing.exists) {
+        if (
+          existing.get("guestId") !== this.actor.uid ||
+          existing.get("requestFingerprint") !== fingerprint
+        )
+          throw new HttpsError("already-exists", "Booking request differs from its original submission.");
+        return;
+      }
+      const expiresAt = Timestamp.fromMillis(this.now() + 15 * 60000);
+      const quotes = [];
+      const allocationBookingIds = input.unitSelections.map((_, index) => `${bookingId}_${index}`);
+      for (const selection of input.unitSelections)
+        quotes.push(await this.quote(tx, { ...input, ...selection }));
+      await this.inventory.createInventoryHolds(
+        input.unitSelections.map((selection, index) => ({
+          propertyId: input.propertyId,
+          checkIn: input.checkIn,
+          checkOut: input.checkOut,
+          quantity: 1,
+          ...selection,
+          bookingId: allocationBookingIds[index],
+          idempotencyKey: `${input.idempotencyKey}-${index}`,
+          expiresAt,
+        })),
+        tx,
+      );
+      tx.update(this.db.doc(`properties/${input.propertyId}`), {
+        inventoryVersion: 2,
+        updatedAt: stamp(),
+      });
+      const first = input.unitSelections[0];
+      tx.create(ref, {
+        ...input,
+        unitId: first.unitId,
+        unitTypeId: first.unitTypeId,
+        unitSelections: input.unitSelections,
+        allocationBookingIds,
+        guestCount: input.guests,
+        guestId: this.actor.uid,
+        ownerId: quotes[0].ownerId,
+        unitName: quotes.map((quote) => quote.unitName).join(", "),
+        inventoryVersion: 2,
+        quantity: input.unitSelections.length,
+        bookingMode: "instant",
+        requestFingerprint: fingerprint,
+        totalAmount: quotes.reduce((total, quote) => total + quote.total, 0),
+        quote: quotes.map((quote) => quote.breakdown),
+        currency: "INR",
+        status: "payment_pending",
+        paymentStatus: "pending",
+        cancellationPolicySnapshot: quotes[0].cancellationPolicySnapshot,
+        checkOutTime: quotes[0].cancellationPolicySnapshot.checkOutTime,
+        holdExpiresAt: expiresAt,
+        createdAt: stamp(),
+        updatedAt: stamp(),
+      });
+      tx.create(this.db.doc(`bookingHolds/${bookingId}`), {
+        bookingId,
+        guestId: this.actor.uid,
+        propertyId: input.propertyId,
+        unitId: first.unitId,
+        unitTypeId: first.unitTypeId,
+        unitSelections: input.unitSelections,
+        allocationBookingIds,
+        checkIn: input.checkIn,
+        checkOut: input.checkOut,
+        status: "held",
+        inventoryVersion: 2,
         expiresAt,
         createdAt: stamp(),
         updatedAt: stamp(),
@@ -412,12 +561,27 @@ export class IndividualBookingService {
       }
       let confirmed = false;
       if (["payment_pending", "payment_processing"].includes(booking.status)) {
-        const result = await this.inventory.confirmBookingAllocation(
-          bookingId,
-          allocation(booking),
-          tx,
-        );
-        confirmed = result.status === "confirmed";
+        const selections = Array.isArray(booking.unitSelections)
+          ? booking.unitSelections
+          : [allocation(booking)];
+        const allocationBookingIds = Array.isArray(booking.allocationBookingIds)
+          ? booking.allocationBookingIds
+          : [bookingId];
+        const results = [];
+        for (let index = 0; index < selections.length; index += 1) {
+          results.push(
+            await this.inventory.confirmBookingAllocation(
+              String(allocationBookingIds[index]),
+              { ...allocation(booking), ...selections[index] },
+              // Each inventory transition must run in its own transaction. A
+              // shared transaction would write the first allocation and then
+              // read the next one, which Firestore rejects as a read-after-write.
+              // The transition is idempotent, so a retry safely observes the
+              // already-confirmed allocation.
+            ),
+          );
+        }
+        confirmed = results.length > 0 && results.every((result) => result.status === "confirmed");
       } else if (!["expired", "cancelled"].includes(booking.status))
         throw new HttpsError("failed-precondition", "Booking cannot accept a payment.");
       const status = confirmed ? "confirmed" : "refund_pending";
@@ -429,10 +593,18 @@ export class IndividualBookingService {
         updatedAt: stamp(),
       });
       if (confirmed) createCheckInCode(tx, bookingId, String(booking.guestId), this.db);
-      tx.update(this.db.doc(`bookingHolds/${bookingId}`), {
+      tx.set(this.db.doc(`bookingHolds/${bookingId}`), {
+        bookingId,
         status: confirmed ? "confirmed" : "expired",
         updatedAt: stamp(),
-      });
+      }, { merge: true });
+      if (Array.isArray(booking.allocationBookingIds))
+        booking.allocationBookingIds.forEach((allocationId: string) =>
+          tx.set(this.db.doc(`inventoryHolds/${allocationId}`), {
+            status: confirmed ? "confirmed" : "expired",
+            updatedAt: stamp(),
+          }, { merge: true }),
+        );
       tx.set(
         this.db.doc(`payments/${bookingId}`),
         { status: "paid", razorpayPaymentId: paymentId, updatedAt: stamp() },
@@ -494,8 +666,20 @@ export class IndividualBookingService {
       const booking = (await tx.get(ref)).data() ?? {};
       this.access(booking);
       if (!["payment_pending", "payment_processing"].includes(booking.status)) return;
-      const result = await this.inventory.expireInventoryHold(bookingId, allocation(booking), tx);
-      if (result.status !== "expired") return;
+      const selections = Array.isArray(booking.unitSelections)
+        ? booking.unitSelections
+        : [allocation(booking)];
+      const allocationBookingIds = Array.isArray(booking.allocationBookingIds)
+        ? booking.allocationBookingIds
+        : [bookingId];
+      const expirationResults = [];
+      for (let index = 0; index < selections.length; index += 1)
+        expirationResults.push(await this.inventory.expireInventoryHold(
+          String(allocationBookingIds[index]),
+          { ...allocation(booking), ...selections[index] },
+          tx,
+        ));
+      if (expirationResults.some((result) => result.status !== "expired")) return;
       tx.update(ref, { status: "expired", updatedAt: stamp() });
       tx.update(this.db.doc(`bookingHolds/${bookingId}`), {
         status: "expired",

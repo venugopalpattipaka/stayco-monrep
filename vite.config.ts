@@ -1,4 +1,4 @@
-import { defineConfig, type HtmlTagDescriptor, type Plugin } from "vite";
+import { defineConfig, loadEnv, type HtmlTagDescriptor, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import fs from "node:fs";
@@ -11,6 +11,15 @@ const siteConfiguration = fs.existsSync(siteConfigurationPath)
 
 // Vite config — https://vitejs.dev/config/
 export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), "");
+  if (
+    mode === "production" &&
+    !/^rzp_live_[A-Za-z0-9]+$/.test(env.VITE_RAZORPAY_KEY_ID ?? "")
+  ) {
+    throw new Error(
+      "Production builds require a live Razorpay public key (VITE_RAZORPAY_KEY_ID=rzp_live_...).",
+    );
+  }
   // .figma/make/deploy-preview passes `--mode development` for cached-preview builds.
   const emitSourcemaps = mode === "development";
 
@@ -27,7 +36,7 @@ export default defineConfig(({ mode }) => {
     plugins: [
       react(),
       tailwindcss(),
-      figmaSiteConfiguration(siteConfiguration),
+      figmaSiteConfiguration(siteConfiguration, mode),
       figmaErrorOverlayReplay(),
       figmaReactRefreshBoundaryFallback(),
       figmaMakeKitPlugin({ storiesGlob: "/src/**/*.stories.{ts,tsx,js,jsx}" }),
@@ -78,7 +87,7 @@ type FigmaSiteConfiguration = {
 };
 
 /** Applies /.figma/make/site.json to the generated document shell. */
-function figmaSiteConfiguration(config: FigmaSiteConfiguration): Plugin {
+function figmaSiteConfiguration(config: FigmaSiteConfiguration, mode: string): Plugin {
   function sanitizeHtmlValue(value: string | undefined): string {
     return value?.replace(/[^a-zA-Z0-9_-]/g, "") || "";
   }
@@ -99,7 +108,8 @@ function figmaSiteConfiguration(config: FigmaSiteConfiguration): Plugin {
   const headEnd = config.customScripts?.headEnd ?? "";
   const bodyStart = config.customScripts?.bodyStart ?? "";
   const bodyEnd = config.customScripts?.bodyEnd ?? "";
-  const robotsTxt = config.robots?.index === false ? "User-agent: *\nDisallow: /\n" : "";
+  const isProduction = mode === "production";
+  const robotsTxt = config.robots?.index === false && !isProduction ? "User-agent: *\nDisallow: /\n" : "";
 
   return {
     name: "figma-site-configuration",
@@ -130,6 +140,12 @@ function figmaSiteConfiguration(config: FigmaSiteConfiguration): Plugin {
         result = replaceHtmlCommentSlot(result, "figma:head-end", headEnd);
         result = replaceHtmlCommentSlot(result, "figma:body-start", bodyStart);
         result = replaceHtmlCommentSlot(result, "figma:body-end", bodyEnd);
+        if (isProduction) {
+          result = result.replace(
+            /<meta\s+name="robots"\s+content="noindex,?\s*nofollow"\s*\/>/gi,
+            '<meta name="robots" content="index,follow" />',
+          );
+        }
 
         const tags: HtmlTagDescriptor[] = [];
         if (description) {
@@ -139,10 +155,17 @@ function figmaSiteConfiguration(config: FigmaSiteConfiguration): Plugin {
             injectTo: "head",
           });
         }
-        if (config.robots?.index === false) {
+        if (config.robots?.index === false && !isProduction) {
           tags.push({
             tag: "meta",
             attrs: { name: "robots", content: "noindex, nofollow" },
+            injectTo: "head",
+          });
+        }
+        if (isProduction) {
+          tags.push({
+            tag: "link",
+            attrs: { rel: "canonical", href: "https://stayco.app/" },
             injectTo: "head",
           });
         }

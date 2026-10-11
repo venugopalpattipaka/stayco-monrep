@@ -23,8 +23,10 @@ import { unitBookingWorker, unitBookingService } from "./individualBookingApi.js
 import { notify } from "./notifications.js";
 import { createCheckInCode } from "./checkIn.js";
 export { individualBooking, processIndividualRefunds } from "./individualBookingApi.js";
+export { couponCommand } from "./coupons.js";
 export { checkInBooking } from "./checkIn.js";
 export { requestEmailOtp, verifyEmailOtp } from "./authOtp.js";
+export { hostPayouts } from "./payouts.js";
 
 initializeApp();
 const r2AccountId = defineSecret("R2_ACCOUNT_ID");
@@ -33,7 +35,7 @@ const r2SecretAccessKey = defineSecret("R2_SECRET_ACCESS_KEY");
 export { unitDetails } from "./unitDetailsApi.js";
 export { mediaUpload } from "./mediaGateway.js";
 export { manageUnitCatalogue } from "./unitCatalogue.js";
-export { inventoryCommand } from "./inventoryService.js";
+export { inventoryCommand, ownerAvailabilityBlock } from "./inventoryService.js";
 export { adminWorkspace } from "./adminWorkspace.js";
 export { sendAdminTestEmail } from "./email.js";
 export {
@@ -299,10 +301,11 @@ const contactCaseSchema = z.object({
 function dateRange(checkIn: string, checkOut: string) {
   const start = new Date(`${checkIn}T00:00:00Z`);
   const end = new Date(`${checkOut}T00:00:00Z`);
-  if (end <= start) throw new HttpsError("invalid-argument", "Check-out must follow check-in.");
+  if (end < start) throw new HttpsError("invalid-argument", "Check-out cannot be before check-in.");
   const dates: string[] = [];
   for (const current = start; current < end; current.setUTCDate(current.getUTCDate() + 1))
     dates.push(current.toISOString().slice(0, 10));
+  if (!dates.length && checkIn === checkOut) dates.push(checkIn);
   return dates;
 }
 
@@ -398,14 +401,13 @@ export const quoteStay = onCall({ region: "asia-south1" }, async (request) => {
     throw new HttpsError("invalid-argument", "This stay cannot accommodate that many guests.");
 
   const dates = dateRange(input.checkIn, input.checkOut);
-  if (dates.length < asNumber(property.minimumStay, 1))
+  if (input.checkIn !== input.checkOut && dates.length < asNumber(property.minimumStay, 1))
     throw new HttpsError(
       "invalid-argument",
       "This stay does not meet the minimum-night requirement.",
     );
   if (
-    input.checkIn < indiaToday() ||
-    (property.allowSameDayBooking === false && input.checkIn === indiaToday())
+    input.checkIn < indiaToday()
   )
     throw new HttpsError("failed-precondition", "These dates cannot be booked.");
   const advanceBookingDays = asNumber(property.advanceBookingDays);
@@ -587,7 +589,7 @@ async function calculateBookingQuote(
   if (input.guests > asNumber(property.guests))
     throw new HttpsError("invalid-argument", "This stay cannot accommodate that many guests.");
   const dates = dateRange(input.checkIn, input.checkOut);
-  if (dates.length < asNumber(property.minimumStay, 1))
+  if (input.checkIn !== input.checkOut && dates.length < asNumber(property.minimumStay, 1))
     throw new HttpsError(
       "invalid-argument",
       "This stay does not meet the minimum-night requirement.",
@@ -749,6 +751,7 @@ export const createBooking = onCall(
         bookingMode,
         checkIn: input.checkIn,
         checkOut: input.checkOut,
+        checkOutTime: input.checkIn === input.checkOut ? "23:59" : property.checkOut ?? null,
         guestCount: input.guests,
         guestDetails: input.guestDetails,
         totalAmount: quote.total,

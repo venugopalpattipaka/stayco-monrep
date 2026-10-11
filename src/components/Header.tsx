@@ -12,6 +12,7 @@ export function Header() {
   const hasHostWorkspace = useHostWorkspace();
   const isHost = roles.includes("owner") && !roles.some(isStaffRole);
   const hasAdminAccess = roles.some(isStaffRole) && permissions.length > 0;
+  const showHostWorkspace = hasHostWorkspace && !hasAdminAccess;
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const accountMenuRef = useRef<HTMLDivElement>(null);
@@ -51,7 +52,7 @@ export function Header() {
           />
         </NavLink>
 
-        <nav aria-label="Primary" className="hidden items-center gap-2 md:flex">
+        <nav aria-label="Primary" className="hidden items-center gap-2 lg:flex">
           {navItems
             .filter((item) => item.to !== "/host" || !hasHostWorkspace)
             .map((item) => (
@@ -118,6 +119,7 @@ export function Header() {
                         ["Bookings", "/host/bookings"],
                         ["Calendar", "/host/calendar"],
                         ["Earnings", "/host/earnings"],
+                        ["Coupons", "/host/coupons"],
                         ["Profile", "/account/profile"],
                         ["Wishlist", "/account/wishlist"],
                       ]
@@ -179,7 +181,7 @@ export function Header() {
           aria-expanded={mobileMenuOpen}
           aria-controls="mobile-menu"
           onClick={() => setMobileMenuOpen((open) => !open)}
-          className="focus-ring grid size-11 place-items-center rounded-full border border-[var(--color-border-strong)] text-[var(--color-navy)] md:hidden"
+          className="focus-ring grid size-11 place-items-center rounded-full border border-[var(--color-border-strong)] text-[var(--color-navy)] lg:hidden"
         >
           <span className="sr-only">Menu</span>
           <svg viewBox="0 0 24 24" aria-hidden="true" className="h-6 w-6 fill-none stroke-current stroke-2">
@@ -189,7 +191,7 @@ export function Header() {
       </div>
 
       {mobileMenuOpen ? (
-        <div id="mobile-menu" className="absolute inset-x-4 top-[calc(100%+0.5rem)] rounded-2xl border border-[var(--color-border)] bg-white p-3 shadow-xl md:hidden">
+        <div id="mobile-menu" className="absolute top-[calc(100%+0.5rem)] right-4 left-auto w-[min(18rem,calc(100vw-2rem))] rounded-2xl border border-[var(--color-border)] bg-white p-3 shadow-xl lg:hidden">
           <nav aria-label="Mobile primary" className="grid gap-1">
             {navItems
               .filter((item) => item.to !== "/host" || !hasHostWorkspace)
@@ -199,7 +201,7 @@ export function Header() {
                   to={item.to}
                   onClick={() => setMobileMenuOpen(false)}
                   className={({ isActive }) =>
-                    `focus-ring rounded-xl px-4 py-3 text-sm font-semibold ${isActive ? "bg-[var(--color-navy)] text-white" : "text-[var(--color-navy)] hover:bg-[var(--color-surface)]"}`
+                    `focus-ring rounded-xl px-4 py-3 text-sm font-semibold ${isActive ? "bg-[var(--color-navy)] !text-white" : "text-[var(--color-navy)] hover:bg-[var(--color-surface)]"}`
                   }
                 >
                   {item.label}
@@ -213,9 +215,34 @@ export function Header() {
             {!isLoading && user ? (
               <>
                 <div className="my-1 border-t border-[var(--color-border)]" />
-                <NavLink to={isHost ? "/host/dashboard" : "/account/profile"} onClick={() => setMobileMenuOpen(false)} className="focus-ring rounded-xl px-4 py-3 text-sm font-semibold text-[var(--color-navy)] hover:bg-[var(--color-surface)]">
-                  {user.displayName?.trim() || user.email?.split("@")[0] || "Account"}
-                </NavLink>
+                {showHostWorkspace ? (
+                  [
+                    ["Dashboard", "/host/dashboard"],
+                    ["My Properties", "/host/properties"],
+                    ["Bookings", "/host/bookings"],
+                    ["Calendar", "/host/calendar"],
+                    ["Earnings", "/host/earnings"],
+                    ["Reports", "/host/reports"],
+                    ["Coupons", "/host/coupons"],
+                    ["Profile", "/account/profile"],
+                    ["Wishlist", "/account/wishlist"],
+                  ].map(([label, to]) => (
+                    <NavLink
+                      key={to}
+                      to={to}
+                      onClick={() => setMobileMenuOpen(false)}
+                      className={({ isActive }) =>
+                        `focus-ring rounded-xl px-4 py-3 text-sm font-semibold ${isActive ? "bg-[var(--color-navy)] !text-white" : "text-[var(--color-navy)] hover:bg-[var(--color-surface)]"}`
+                      }
+                    >
+                      {label}
+                    </NavLink>
+                  ))
+                ) : (
+                  <NavLink to={isHost ? "/host/dashboard" : "/account/profile"} onClick={() => setMobileMenuOpen(false)} className="focus-ring rounded-xl px-4 py-3 text-sm font-semibold text-[var(--color-navy)] hover:bg-[var(--color-surface)]">
+                    {user.displayName?.trim() || user.email?.split("@")[0] || "Account"}
+                  </NavLink>
+                )}
                 <NavLink to="/" onClick={() => setMobileMenuOpen(false)} className="focus-ring rounded-xl px-4 py-3 text-sm font-semibold text-[var(--color-navy)] hover:bg-[var(--color-surface)]">
                   Home
                 </NavLink>

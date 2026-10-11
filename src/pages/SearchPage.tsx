@@ -19,12 +19,17 @@ export function SearchPage() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const { mapOpen, setMapOpen } = useSearchMapNavigation();
   const filters = useMemo(
-    () =>
-      filtersFromSearchParams(
+    () => {
+      const parsed = filtersFromSearchParams(
         searchParams.has("view")
           ? searchParams
           : new URLSearchParams([...searchParams, ["view", "list"]]),
-      ),
+      );
+      const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+      const checkIn = parsed.checkIn >= today ? parsed.checkIn : "";
+      const checkOut = parsed.checkOut >= (checkIn || today) ? parsed.checkOut : "";
+      return { ...parsed, checkIn, checkOut };
+    },
     [searchParams],
   );
   const { data, error, isLoading, notice, locationMessage } = usePropertySearch(filters);
@@ -112,8 +117,19 @@ export function SearchPage() {
           </aside>
           <div className="min-w-0">
             <h1 className="mb-3 text-xl font-semibold text-[var(--color-navy)]">
-              {notice ?? `${filters.destination || "Stays near you"}:`}{" "}
-              {isLoading ? "Finding properties..." : `${data.length} properties found`}
+              {notice ? (
+                <>
+                  <strong>{notice}</strong>{" "}
+                  {isLoading
+                    ? "Finding nearby stays..."
+                    : `We found ${data.length} ${data.length === 1 ? "property" : "properties"} nearby you`}
+                </>
+              ) : (
+                <>
+                  {`${filters.destination || "Stays near you"}:`} {" "}
+                  {isLoading ? "Finding properties..." : `${data.length} properties found`}
+                </>
+              )}
             </h1>
             {locationMessage && !filters.destination ? (
               <p className="mb-3 text-sm text-[var(--color-muted-text)]" role="status">

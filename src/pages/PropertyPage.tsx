@@ -4,6 +4,7 @@ import { Modal } from "@/components/Modal";
 import { LoadingSkeleton } from "@/components/LoadingSkeleton";
 import { PropertyCard } from "@/components/PropertyCard";
 import IndividualUnitPicker from "@/components/IndividualUnitPicker";
+import { CheckoutPage } from "@/pages/CheckoutPage";
 import GuestReviews from "@/components/GuestReviews";
 import GuestLocationMap from "@/components/GuestLocationMap";
 import PropertyHouseRules from "@/components/PropertyHouseRules";
@@ -24,6 +25,7 @@ export function PropertyPage() {
   const [searchParams] = useSearchParams();
   const selectedCheckIn = searchParams.get("checkIn") ?? "";
   const selectedCheckOut = searchParams.get("checkOut") ?? "";
+  const checkoutMode = searchParams.get("checkout") === "1";
   const selectedAdults = positiveNumber(
     searchParams.get("adults"),
     positiveNumber(searchParams.get("guests"), 2),
@@ -47,14 +49,26 @@ export function PropertyPage() {
   const [shareMessage, setShareMessage] = useState("");
   const [searchRevision, setSearchRevision] = useState(0);
   const [descriptionExpanded, setDescriptionExpanded] = useState(false);
-  const [dateToast, setDateToast] = useState<string | null>(null);
   const guestPickerRef = useRef<HTMLDivElement>(null);
   const recommendationsRef = useRef<HTMLDivElement>(null);
   const guests = adults + children;
   const draftGuests = draftAdults + draftChildren;
-  const today = new Date().toISOString().slice(0, 10);
-  const earliestCheckIn = addCalendarDays(today, 1);
-  const earliestCheckOut = checkIn ? addCalendarDays(checkIn, 1) : earliestCheckIn;
+  const propertySearch = (() => {
+    const params = new URLSearchParams({
+      checkIn,
+      checkOut,
+      guests: String(guests),
+      adults: String(adults),
+      children: String(children),
+      infants: String(infants),
+    });
+    const query = params.toString();
+    return query ? `?${query}` : "";
+  })();
+  const activePropertyQuery = propertySearch.slice(1);
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+  const earliestCheckIn = today;
+  const earliestCheckOut = checkIn || today;
   useEffect(() => {
     let active = true;
     const loadProperty = () => {
@@ -96,24 +110,6 @@ export function PropertyPage() {
     document.addEventListener("mousedown", closeGuestPicker);
     return () => document.removeEventListener("mousedown", closeGuestPicker);
   }, []);
-  useEffect(() => {
-    const nextDateError =
-      property && checkIn && checkOut
-        ? validateStayRules(
-            checkIn,
-            checkOut,
-            { minimumStay: property.minimumStay ?? 1, allowSameDayBooking: false },
-            today,
-          )
-        : null;
-    if (!nextDateError) {
-      setDateToast(null);
-      return;
-    }
-    setDateToast(nextDateError);
-    const timer = window.setTimeout(() => setDateToast(null), 4500);
-    return () => window.clearTimeout(timer);
-  }, [checkIn, checkOut, property, today]);
   if (property === undefined)
     return (
       <section className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
@@ -140,7 +136,12 @@ export function PropertyPage() {
         </div>
       </section>
     );
-  const hasUnits = Boolean(property.individualUnitBookingEnabled || property.units?.length);
+  if (checkoutMode) return <CheckoutPage propertyIdOverride={slug} />;
+  // Inventory v2 properties must always go through the individual-unit picker,
+  // even when the older individualUnitBookingEnabled flag is not populated.
+  const hasUnits = Boolean(
+    property.individualUnitBookingEnabled || property.inventoryVersion === 2 || property.units?.length,
+  );
   const maxPropertyGuests = property.units?.length
     ? property.units.reduce(
         (total, unit) => total + unit.maxGuests * Math.max(1, unit.quantity ?? 1),
@@ -158,7 +159,7 @@ export function PropertyPage() {
           checkOut,
           {
             minimumStay: property?.minimumStay ?? 1,
-            allowSameDayBooking: false,
+            allowSameDayBooking: true,
           },
         today,
       )
@@ -221,14 +222,6 @@ export function PropertyPage() {
   const exactCoordinates = propertyCoordinates(property);
   return (
     <>
-      {dateToast ? (
-        <div
-          role="alert"
-          className="fixed inset-x-4 top-20 z-[70] mx-auto max-w-md rounded-2xl border border-red-200 bg-white px-4 py-3 text-sm font-semibold text-red-800 shadow-[0_18px_45px_rgba(27,46,75,0.2)]"
-        >
-          {dateToast}
-        </div>
-      ) : null}
       {mapOpen && (
         <Modal title="Explore the area" fullScreen onClose={() => setMapOpen(false)}>
           <div className="grid min-h-0 flex-1 grid-rows-[auto_minmax(200px,1fr)] gap-3 overflow-y-auto md:grid-cols-[300px_minmax(0,1fr)] md:grid-rows-1">
@@ -677,7 +670,7 @@ export function PropertyPage() {
                       Approximate area
                     </span>
                     <a
-                      href={`/properties/${encodeURIComponent(slug)}?${new URLSearchParams({ ...Object.fromEntries(searchParams), map: "1" }).toString()}`}
+                      href={`/properties/${encodeURIComponent(slug)}?${activePropertyQuery}&map=1`}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="focus-ring absolute bottom-3 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-md bg-[var(--color-navy)] px-4 py-2 text-sm font-semibold !text-white"
@@ -819,7 +812,7 @@ export function PropertyPage() {
                     ? "Availability"
                     : formatINR(withCommission(property.pricePerNight, property.serviceFeePercent))}
                 </p>
-                {!property.individualUnitBookingEnabled && !property.units?.length && (
+                {!hasUnits && (
                   <p className="text-sm text-[var(--color-muted-text)]">per night</p>
                 )}
               </div>
@@ -962,7 +955,7 @@ export function PropertyPage() {
                   </button>
                 )}
               </div>
-              {estimate && !property.individualUnitBookingEnabled && !property.units?.length ? (
+              {estimate && !hasUnits ? (
                 <dl className="mt-3 space-y-2 text-sm text-[var(--color-muted-text)]">
                   <div className="flex justify-between">
                     <dt>{estimate.nights} nights</dt>
@@ -1036,7 +1029,7 @@ export function PropertyPage() {
                 propertyTitle={property.title}
                 fallbackImage={property.images[0]}
                 stayCheckIn={property.checkIn}
-                stayCheckOut={property.checkOut}
+                stayCheckOut={checkIn && checkOut && checkIn === checkOut ? "23:59" : property.checkOut}
                 cancellationPolicy={property.cancellationPolicy}
                 checkIn={checkIn}
                 checkOut={checkOut}
@@ -1044,7 +1037,9 @@ export function PropertyPage() {
                 previewUnits={property.units}
                 weekendPremium={property.weekendPremium}
                 serviceFeePercent={property.serviceFeePercent}
-                bookingEnabled={property.individualUnitBookingEnabled === true}
+                bookingEnabled={
+                  property.individualUnitBookingEnabled === true || property.inventoryVersion === 2
+                }
                 dateError={dateError}
                 occupancyLabel={guestSummary(adults, children, infants)}
               />
@@ -1128,7 +1123,7 @@ export function PropertyPage() {
                 key={item.id}
                 className="min-w-0 w-full shrink-0 snap-start sm:w-[calc((100%_-_1rem)/2)] xl:w-[calc((100%_-_3rem)/4)]"
               >
-                <PropertyCard property={item} />
+                <PropertyCard property={item} search={propertySearch} />
               </div>
             ))}
           </div>

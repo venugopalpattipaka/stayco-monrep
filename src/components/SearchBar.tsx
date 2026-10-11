@@ -1,5 +1,10 @@
 import { FormField } from "@/components/FormField";
 import { SearchIcon } from "@/components/icons";
+import { publicPropertyRepository } from "@/services/propertyService";
+import { searchLocationSuggestions } from "@/services/locationSearch";
+import { validateSearchDateRange } from "@/services/availabilityService";
+import { defaultSearchFilters } from "@/utils/searchParams";
+import type { Property } from "@/types/property";
 import type { SearchFilters } from "@/types/property";
 import { useEffect, useRef, useState } from "react";
 
@@ -19,16 +24,28 @@ export type SearchSubmission = Pick<
   infants: number | null;
 };
 
+type DestinationSuggestion = {
+  label: string;
+  detail?: string;
+  kind: "Property" | "Destination";
+};
+
 export function SearchBar({
   initialFilters = {},
   initialGuestBreakdown,
   onSearch,
   compact = false,
 }: SearchBarProps) {
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
   const [destination, setDestination] = useState(initialFilters.destination ?? "");
-  const [checkIn, setCheckIn] = useState(initialFilters.checkIn ?? "");
-  const [checkOut, setCheckOut] = useState(initialFilters.checkOut ?? "");
-  const initialGuestCount = initialFilters.guests ?? 0;
+  const [checkIn, setCheckIn] = useState(
+    initialFilters.checkIn && initialFilters.checkIn >= today ? initialFilters.checkIn : "",
+  );
+  const [checkOut, setCheckOut] = useState(
+    initialFilters.checkOut && initialFilters.checkOut >= today ? initialFilters.checkOut : "",
+  );
+  const [dateError, setDateError] = useState("");
+  const initialGuestCount = initialFilters.guests ?? 2;
   const [adults, setAdults] = useState(
     Math.max(2, initialGuestBreakdown?.adults ?? initialGuestCount),
   );
@@ -38,7 +55,13 @@ export function SearchBar({
     initialGuestCount > 0 || Boolean(initialGuestBreakdown),
   );
   const [guestPickerOpen, setGuestPickerOpen] = useState(false);
+  const [destinationFocused, setDestinationFocused] = useState(false);
+  const [destinationSuggestions, setDestinationSuggestions] = useState<
+    DestinationSuggestion[]
+  >([]);
+  const [activeSuggestion, setActiveSuggestion] = useState(-1);
   const guestPickerRef = useRef<HTMLDivElement>(null);
+  const suggestionSourceRef = useRef<Property[] | null>(null);
   const guests = adults + children;
   useEffect(() => {
     const closePicker = (event: MouseEvent) => {
@@ -47,6 +70,48 @@ export function SearchBar({
     document.addEventListener("mousedown", closePicker);
     return () => document.removeEventListener("mousedown", closePicker);
   }, []);
+  useEffect(() => {
+    const query = destination.trim().toLowerCase();
+    if (!query) {
+      setDestinationSuggestions([]);
+      setActiveSuggestion(-1);
+      return;
+    }
+    const timer = window.setTimeout(async () => {
+      try {
+        const source =
+          suggestionSourceRef.current ??
+          (
+            await publicPropertyRepository.search({
+              ...defaultSearchFilters,
+              destination: "",
+            })
+          ).items;
+        suggestionSourceRef.current = source;
+        const locationSuggestions = await searchLocationSuggestions(query);
+        const propertySuggestions = buildDestinationSuggestions(source, query);
+        const merged = [
+          ...locationSuggestions.map((item) => ({ ...item, kind: "Destination" as const })),
+          ...propertySuggestions,
+        ];
+        const seen = new Set<string>();
+        setDestinationSuggestions(
+          merged
+            .filter((item) => {
+              const key = item.kind + ":" + item.label.toLowerCase();
+              if (seen.has(key)) return false;
+              seen.add(key);
+              return true;
+            })
+            .slice(0, 7),
+        );
+        setActiveSuggestion(-1);
+      } catch {
+        setDestinationSuggestions([]);
+      }
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [destination]);
   return (
     <form
       className={`relative z-30 ${compact ? "p-0 shadow-none" : "rounded-[28px] p-4 shadow-[0_20px_70px_rgba(27,46,75,0.13)]"} ${compact ? "" : "border border-[var(--color-border)] bg-white/95 backdrop-blur"} ${
@@ -54,6 +119,12 @@ export function SearchBar({
       }`}
       onSubmit={(event) => {
         event.preventDefault();
+        const searchDateError = validateSearchDateRange(checkIn, checkOut, today);
+        if (searchDateError) {
+          setDateError(searchDateError);
+          return;
+        }
+        setDateError("");
         onSearch({
           destination,
           checkIn,
@@ -69,20 +140,96 @@ export function SearchBar({
         className={`${compact ? "gap-2" : "gap-3"} grid md:grid-cols-[1.35fr_0.85fr_0.85fr_0.65fr_auto] md:items-end`}
       >
         <FormField id="stay-destination" label="Destination">
-          <input
-            id="stay-destination"
-            value={destination}
-            onChange={(event) => setDestination(event.target.value)}
-            placeholder="Where would you like to go?"
-            className="focus-ring w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-3 text-sm text-[var(--color-charcoal)] outline-none placeholder:text-[var(--color-muted-text)]"
-          />
+          <div className="relative">
+            <input
+              id="stay-destination"
+              value={destination}
+              onFocus={() => setDestinationFocused(true)}
+              onBlur={() => window.setTimeout(() => setDestinationFocused(false), 120)}
+              onKeyDown={(event) => {
+                if (!destinationSuggestions.length) return;
+                if (event.key === "ArrowDown") {
+                  event.preventDefault();
+                  setActiveSuggestion((index) => (index + 1) % destinationSuggestions.length);
+                } else if (event.key === "ArrowUp") {
+                  event.preventDefault();
+                  setActiveSuggestion(
+                    (index) =>
+                      (index - 1 + destinationSuggestions.length) %
+                      destinationSuggestions.length,
+                  );
+                } else if (event.key === "Enter" && activeSuggestion >= 0) {
+                  event.preventDefault();
+                  setDestination(destinationSuggestions[activeSuggestion].label);
+                  setDestinationFocused(false);
+                  setActiveSuggestion(-1);
+                } else if (event.key === "Escape") {
+                  setDestinationFocused(false);
+                  setActiveSuggestion(-1);
+                }
+              }}
+              onChange={(event) => setDestination(event.target.value)}
+              placeholder="Where would you like to go?"
+              aria-autocomplete="list"
+              aria-controls="stay-destination-suggestions"
+              aria-expanded={destinationFocused && destinationSuggestions.length > 0}
+              className="focus-ring w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-3 text-sm text-[var(--color-charcoal)] outline-none placeholder:text-[var(--color-muted-text)]"
+            />
+            {destinationFocused && destinationSuggestions.length ? (
+              <div
+                id="stay-destination-suggestions"
+                role="listbox"
+                className="absolute left-0 right-0 top-[calc(100%+0.5rem)] z-50 overflow-hidden rounded-2xl border border-[var(--color-border)] bg-white py-2 text-left shadow-[0_18px_36px_rgba(27,46,75,0.18)]"
+              >
+                {destinationSuggestions.map((suggestion, index) => (
+                  <button
+                    key={suggestion.kind + suggestion.label}
+                    type="button"
+                    role="option"
+                    aria-selected={activeSuggestion === index}
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => {
+                      setDestination(suggestion.label);
+                      setDestinationFocused(false);
+                      setActiveSuggestion(-1);
+                    }}
+                    className={
+                      activeSuggestion === index
+                        ? "flex w-full items-start justify-between gap-3 bg-[var(--color-surface)] px-4 py-3 text-left transition"
+                        : "flex w-full items-start justify-between gap-3 px-4 py-3 text-left transition hover:bg-[var(--color-surface)]"
+                    }
+                  >
+                    <span className="min-w-0">
+                      <span className="block truncate text-sm font-semibold text-[var(--color-navy)]">
+                        {suggestion.label}
+                      </span>
+                      {suggestion.detail ? (
+                        <span className="mt-0.5 block truncate text-xs text-[var(--color-muted-text)]">
+                          {suggestion.detail}
+                        </span>
+                      ) : null}
+                    </span>
+                    <span className="shrink-0 text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--color-muted-text)]">
+                      {suggestion.kind}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </div>
         </FormField>
         <FormField id="stay-check-in" label="Check-in">
           <input
             id="stay-check-in"
             type="date"
+            min={today}
             value={checkIn}
-            onChange={(event) => setCheckIn(event.target.value)}
+            onChange={(event) => {
+              const value = event.target.value;
+              setDateError("");
+              setCheckIn(value && value >= today ? value : "");
+              if (checkOut && value && checkOut < value) setCheckOut("");
+            }}
             className="focus-ring w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-3 text-sm text-[var(--color-charcoal)] outline-none"
           />
         </FormField>
@@ -91,11 +238,16 @@ export function SearchBar({
             id="stay-check-out"
             type="date"
             value={checkOut}
-            min={checkIn || undefined}
-            onChange={(event) => setCheckOut(event.target.value)}
+            min={checkIn || today}
+            onChange={(event) => {
+              const value = event.target.value;
+              setDateError("");
+              setCheckOut(value && value >= (checkIn || today) ? value : "");
+            }}
             className="focus-ring w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-3 text-sm text-[var(--color-charcoal)] outline-none"
           />
         </FormField>
+        {dateError ? <p role="alert" className="text-xs font-medium text-red-700 md:col-span-3">{dateError}</p> : null}
         <div ref={guestPickerRef} className="relative space-y-2">
           <label
             htmlFor="stay-guests"
@@ -179,6 +331,38 @@ export function SearchBar({
       </div>
     </form>
   );
+}
+
+function buildDestinationSuggestions(properties: Property[], query: string) {
+  const candidates: DestinationSuggestion[] = [];
+  const seen = new Set<string>();
+  for (const property of properties) {
+    const location = property.location?.trim();
+    const region = property.region?.trim();
+    const options: DestinationSuggestion[] = [
+      { label: property.title, detail: location, kind: "Property" },
+      {
+        label: location?.split(",")[0]?.trim() ?? "",
+        detail: region,
+        kind: "Destination",
+      },
+      { label: region ?? "", detail: "Destination", kind: "Destination" },
+    ];
+    for (const suggestion of options) {
+      const key = suggestion.kind + ":" + suggestion.label.toLowerCase();
+      const searchable = (suggestion.label + " " + (suggestion.detail ?? "")).toLowerCase();
+      if (!suggestion.label || seen.has(key) || !searchable.includes(query)) continue;
+      seen.add(key);
+      candidates.push(suggestion);
+    }
+  }
+  return candidates
+    .sort((a, b) => {
+      const aStarts = a.label.toLowerCase().startsWith(query) ? 0 : 1;
+      const bStarts = b.label.toLowerCase().startsWith(query) ? 0 : 1;
+      return aStarts - bStarts || a.label.localeCompare(b.label);
+    })
+    .slice(0, 7);
 }
 
 function GuestStepper({

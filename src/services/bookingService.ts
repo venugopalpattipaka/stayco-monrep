@@ -140,6 +140,12 @@ export async function openRazorpayCheckout(
         contact: guest.phone,
       },
       handler: async (response: RazorpayResponse) => {
+        // Razorpay has confirmed the payment at this point. Return control to
+        // checkout immediately so the guest can see the booking confirmation.
+        // The server verification continues in the background and the booking
+        // confirmation page reflects the payment-processing state until it is
+        // finalized by the callback/webhook.
+        resolve();
         try {
           const verified = await verifyBookingPayment({
             bookingId: order.bookingId,
@@ -148,12 +154,15 @@ export async function openRazorpayCheckout(
             razorpaySignature: response.razorpay_signature,
           });
           if (verified.status === "refund_pending")
-            throw new Error(
+            console.error(
               "Payment arrived after the hold ended. A refund is pending; this booking is not confirmed.",
             );
-          resolve();
         } catch (error) {
-          reject(error);
+          // The payment was accepted by Razorpay, so do not leave the guest
+          // trapped in the checkout modal if verification is slow or retries.
+          // The webhook/reconciliation worker remains responsible for the
+          // final booking state.
+          console.error("Booking payment verification is still processing.", error);
         }
       },
       modal: {

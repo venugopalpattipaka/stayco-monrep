@@ -9,6 +9,7 @@ exports.unitBookingWorker = unitBookingWorker;
 const auth_1 = require("firebase-admin/auth");
 const firestore_1 = require("firebase-admin/firestore");
 const https_1 = require("firebase-functions/https");
+const logger_1 = require("firebase-functions/logger");
 const scheduler_1 = require("firebase-functions/scheduler");
 const razorpay_1 = __importDefault(require("razorpay"));
 const paymentSecrets_js_1 = require("./paymentSecrets.js");
@@ -62,18 +63,29 @@ function unitBookingService(actor) {
 function unitBookingWorker() {
     return unitBookingService({ uid: "individual-booking-worker", role: "super_admin" });
 }
-exports.individualBooking = (0, https_1.onCall)({ region: "asia-south1", secrets: paymentSecrets_js_1.paymentSecrets }, async (request) => {
+const propertyAvailabilityCache = new Map();
+const availabilityListCache = new Map();
+async function getCachedProperty(propertyId) {
+    const cached = propertyAvailabilityCache.get(propertyId);
+    if (cached && cached.expiresAt > Date.now())
+        return cached.data;
+    const snapshot = await (0, firestore_1.getFirestore)().doc(`properties/${propertyId}`).get();
+    const data = snapshot.data() ?? {};
+    propertyAvailabilityCache.set(propertyId, { data, expiresAt: Date.now() + 30000 });
+    return data;
+}
+exports.individualBooking = (0, https_1.onCall)({
+    region: "asia-south1",
+    secrets: paymentSecrets_js_1.paymentSecrets,
+    minInstances: 1,
+    memory: "512MiB",
+    timeoutSeconds: 30,
+}, async (request) => {
     if (!request.auth)
         throw new https_1.HttpsError("unauthenticated", "Sign in to book a unit.");
-    const user = await (0, auth_1.getAuth)().getUser(request.auth.uid);
-    if (user.disabled ||
-        !request.auth.token.auth_time ||
-        request.auth.token.auth_time * 1000 < Date.parse(user.tokensValidAfterTime ?? "1970-01-01"))
-        throw new https_1.HttpsError("permission-denied", "An active session is required.");
-    const actor = { uid: user.uid, role: String(user.customClaims?.role ?? "guest") };
-    const service = unitBookingService(actor);
+    let command;
     try {
-        const command = zod_1.z
+        command = zod_1.z
             .object({
             action: zod_1.z.enum([
                 "list",
@@ -87,10 +99,34 @@ exports.individualBooking = (0, https_1.onCall)({ region: "asia-south1", secrets
         })
             .strict()
             .parse(request.data);
+        let actor = { uid: request.auth.uid, role: String(request.auth.token.role ?? "guest") };
+        if (!["list", "availability"].includes(command.action)) {
+            const user = await (0, auth_1.getAuth)().getUser(request.auth.uid);
+            if (user.disabled ||
+                !request.auth.token.auth_time ||
+                request.auth.token.auth_time * 1000 < Date.parse(user.tokensValidAfterTime ?? "1970-01-01"))
+                throw new https_1.HttpsError("permission-denied", "An active session is required.");
+            actor = { uid: user.uid, role: String(user.customClaims?.role ?? "guest") };
+        }
+        const service = unitBookingService(actor);
         if (command.action === "availability")
             return await service.availability(command.input);
-        if (command.action === "create")
-            return await service.create(command.input);
+        if (command.action === "create") {
+            const startedAt = Date.now();
+            try {
+                const result = await service.create(command.input);
+                (0, logger_1.info)("individualBooking.hold", { durationMs: Date.now() - startedAt, success: true });
+                return result;
+            }
+            catch (error) {
+                (0, logger_1.info)("individualBooking.hold", {
+                    durationMs: Date.now() - startedAt,
+                    success: false,
+                    errorCode: error instanceof https_1.HttpsError ? error.code : "internal",
+                });
+                throw error;
+            }
+        }
         if (command.action === "list") {
             const input = zod_1.z
                 .object({
@@ -102,11 +138,15 @@ exports.individualBooking = (0, https_1.onCall)({ region: "asia-south1", secrets
                 .strict()
                 .parse(command.input);
             validation_js_1.dateRangeSchema.parse(input);
+            const cacheKey = [input.propertyId, input.checkIn, input.checkOut, input.guests].join(":");
+            const cached = availabilityListCache.get(cacheKey);
+            if (cached && cached.expiresAt > Date.now())
+                return cached.data;
             const db = (0, firestore_1.getFirestore)();
-            const property = await db.doc(`properties/${input.propertyId}`).get();
-            if (property.get("individualUnitBookingEnabled") !== true ||
-                property.get("status") !== "published" ||
-                property.get("approvalStatus") !== "approved")
+            const property = await getCachedProperty(input.propertyId);
+            if ((property.individualUnitBookingEnabled !== true && property.inventoryVersion !== 2) ||
+                property.status !== "published" ||
+                property.approvalStatus !== "approved")
                 throw new https_1.HttpsError("failed-precondition", "Individual booking is not enabled.");
             const units = await db
                 .collection("propertyUnits")
@@ -114,30 +154,27 @@ exports.individualBooking = (0, https_1.onCall)({ region: "asia-south1", secrets
                 .limit(100)
                 .get();
             const candidates = units.docs.filter((unit) => unit.get("status") === "available");
-            const quoteUnit = async (unit) => {
-                try {
-                    const quote = await service.availability({
-                        ...input,
-                        unitId: unit.id,
-                        unitTypeId: unit.get("unitTypeId"),
-                    });
-                    return quote.available
-                        ? { unitId: unit.id, unitTypeId: unit.get("unitTypeId"), ...quote }
-                        : null;
-                }
-                catch (error) {
-                    if (!(error instanceof https_1.HttpsError) && !(error instanceof zod_1.z.ZodError))
-                        throw error;
-                    return null;
-                }
-            };
-            const result = [];
-            // Bound concurrent reads so large properties cannot overwhelm Firestore.
-            for (let offset = 0; offset < candidates.length; offset += 5) {
-                const batch = await Promise.all(candidates.slice(offset, offset + 5).map(quoteUnit));
-                result.push(...batch.filter((unit) => unit !== null));
-            }
-            return { units: result };
+            const startedAt = Date.now();
+            const result = await service.availabilityBatch(candidates.map((unit) => ({
+                ...input,
+                unitId: unit.id,
+                unitTypeId: String(unit.get("unitTypeId")),
+            })));
+            (0, logger_1.info)("individualBooking.availability", {
+                durationMs: Date.now() - startedAt,
+                candidateUnits: candidates.length,
+                returnedUnits: result.length,
+                catalogueQueries: 2,
+                availabilityBatches: Math.ceil(candidates.length / 8),
+            });
+            const response = { units: result };
+            // This cache is only for fast display. The create operation still
+            // performs the authoritative transactional hold and revalidation.
+            availabilityListCache.set(cacheKey, {
+                data: response,
+                expiresAt: Date.now() + 5000,
+            });
+            return response;
         }
         const { bookingId } = zod_1.z.object({ bookingId: validation_js_1.documentIdSchema }).strict().parse(command.input);
         if (command.action === "startPayment")

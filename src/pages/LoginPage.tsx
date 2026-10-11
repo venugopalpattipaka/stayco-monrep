@@ -18,6 +18,10 @@ function normalizePhoneNumber(value: string) {
   return compact;
 }
 
+function isValidInternationalPhone(value: string) {
+  return /^\+[1-9]\d{7,14}$/.test(normalizePhoneNumber(value));
+}
+
 function addDefaultIndianPrefix(value: string) {
   const compact = value.replace(/\D/g, "");
   return /^\d{10}$/.test(compact) ? `+91 ${compact.slice(0, 5)} ${compact.slice(5)}` : value;
@@ -53,6 +57,10 @@ export function LoginPage() {
       return;
     }
     const usingPhone = phoneMode || looksLikePhone(value);
+    if (usingPhone && !isValidInternationalPhone(value)) {
+      setError("Enter a valid mobile number with its country code, for example +91 79937 56362.");
+      return;
+    }
     setSubmitting(true);
     try {
       if (step === "identifier") {

@@ -53,9 +53,14 @@ export function HomePage() {
   const [featured, setFeatured] = useState<Property[]>([]);
   const { items: categories } = useStayTypes();
   const [categoryStart, setCategoryStart] = useState(0);
+  const [destinationStart, setDestinationStart] = useState(0);
   const visibleCategories = [
     ...categories.slice(categoryStart),
     ...categories.slice(0, categoryStart),
+  ];
+  const visibleDestinations = [
+    ...destinations.slice(destinationStart),
+    ...destinations.slice(0, destinationStart),
   ];
   useEffect(() => {
     publicPropertyRepository.featured(4).then(setFeatured);
@@ -120,9 +125,9 @@ export function HomePage() {
         </div>
       </section>
 
-      <section className="px-4 py-10 sm:px-6 lg:py-16">
+      <section className="px-4 py-20 sm:px-6 lg:py-28">
         <div className="mx-auto max-w-7xl">
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+          <div className="mb-10 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
             <div>
               <p className="text-xs font-bold uppercase tracking-[0.24em] text-[var(--color-amber)]">
                 Start with a feeling
@@ -158,15 +163,15 @@ export function HomePage() {
               </button>
             </div>
           </div>
-          <div className="relative mt-8" role="region" aria-label="Stay types carousel">
-            <div className="flex snap-x snap-mandatory gap-4 overflow-x-auto pb-3 sm:gap-5">
+          <div className="relative" role="region" aria-label="Stay types carousel">
+            <div className="flex snap-x snap-mandatory gap-5 overflow-x-auto pb-3">
               {visibleCategories.map((category, index) => (
                 <Link
                   key={category.type}
                   to={`/search?type=${encodeURIComponent(category.type)}`}
-                  className="focus-ring group relative min-w-[78%] snap-start overflow-hidden rounded-[24px] sm:min-w-[calc((100%_-_2.5rem)/3)] lg:min-w-[calc((100%_-_4rem)/4)]"
+                  className="focus-ring group relative min-h-72 min-w-[78%] snap-start overflow-hidden rounded-[26px] sm:min-w-[calc((100%_-_2.5rem)/3)] lg:min-w-[calc((100%_-_4rem)/4)]"
                 >
-                  <div className="aspect-[0.86] bg-[var(--color-surface)]">
+                  <div className="absolute inset-0 bg-[var(--color-surface)]">
                     <img
                       src={
                         category.image.startsWith("http")
@@ -179,11 +184,11 @@ export function HomePage() {
                     />
                   </div>
                   <div className="absolute inset-0 bg-gradient-to-t from-[rgba(8,25,47,0.9)] via-transparent to-transparent" />
-                  <div className="absolute inset-x-0 bottom-0 p-5 text-white">
+                  <div className="absolute inset-x-0 bottom-0 p-6 text-white">
                     <span className="text-xs font-semibold uppercase tracking-[0.2em] text-[#ffd18a]">
                       Explore
                     </span>
-                    <h3 className="mt-1 font-display text-2xl">{category.name}</h3>
+                    <h3 className="mt-1 font-display text-3xl">{category.name}</h3>
                   </div>
                   {index === 0 ? (
                     <span className="absolute right-4 top-4 rounded-full bg-white/90 px-3 py-1 text-xs font-semibold text-[var(--color-navy)]">
@@ -199,20 +204,45 @@ export function HomePage() {
 
       <section className="bg-[#eef2f4] px-4 py-20 sm:px-6 lg:py-28">
         <div className="mx-auto max-w-7xl">
-          <div className="mb-10">
-            <p className="text-xs font-bold uppercase tracking-[0.24em] text-[var(--color-amber)]">
-              Go somewhere new
-            </p>
-            <h2 className="mt-3 max-w-none font-display text-3xl leading-tight text-[var(--color-navy)] sm:text-4xl lg:whitespace-nowrap lg:text-5xl">
-              A change of scene does wonders.
-            </h2>
+          <div className="mb-10 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-[0.24em] text-[var(--color-amber)]">
+                Go somewhere new
+              </p>
+              <h2 className="mt-3 max-w-none font-display text-3xl leading-tight text-[var(--color-navy)] sm:text-4xl lg:whitespace-nowrap lg:text-5xl">
+                A change of scene does wonders.
+              </h2>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <button
+                type="button"
+                aria-label="Previous destinations"
+                onClick={() =>
+                  setDestinationStart(
+                    (index) => (index - 1 + destinations.length) % destinations.length,
+                  )
+                }
+                className="focus-ring grid size-9 place-items-center rounded-full border border-[var(--color-border-strong)] bg-white text-[var(--color-navy)]"
+              >
+                ←
+              </button>
+              <button
+                type="button"
+                aria-label="Next destinations"
+                onClick={() => setDestinationStart((index) => (index + 1) % destinations.length)}
+                className="focus-ring grid size-9 place-items-center rounded-full bg-[var(--color-navy)] text-white"
+              >
+                →
+              </button>
+            </div>
           </div>
-          <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-4">
-            {destinations.map(([name, copy, image]) => (
+          <div className="relative" role="region" aria-label="Destinations carousel">
+            <div className="flex snap-x snap-mandatory gap-5 overflow-x-auto pb-3">
+            {visibleDestinations.map(([name, copy, image]) => (
               <Link
                 key={name}
                 to={`/search?destination=${encodeURIComponent(name)}`}
-                className="focus-ring group relative min-h-72 overflow-hidden rounded-[26px] text-white"
+                className="focus-ring group relative min-h-72 min-w-[78%] snap-start overflow-hidden rounded-[26px] text-white sm:min-w-[calc((100%_-_1.25rem)/2)] lg:min-w-[calc((100%_-_4rem)/4)]"
               >
                 <img
                   src={`https://images.unsplash.com/${image}?auto=format&fit=crop&w=900&q=85`}
@@ -227,6 +257,7 @@ export function HomePage() {
                 </div>
               </Link>
             ))}
+            </div>
           </div>
         </div>
       </section>

@@ -1,14 +1,23 @@
-import { Link, useLocation, useSearchParams } from "react-router-dom";
+import { useEffect } from "react";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 
 export function BookingResultPage({ outcome }: { outcome: "success" | "failed" }) {
   const [params] = useSearchParams();
   const location = useLocation();
+  const navigate = useNavigate();
   const bookingId = params.get("bookingId");
+  const checkoutPath = params.get("checkout");
   const error =
     typeof location.state === "object" && location.state && "error" in location.state
       ? String(location.state.error)
       : null;
   const isSuccess = outcome === "success";
+  useEffect(() => {
+    if (isSuccess && bookingId) navigate(`/booking/${bookingId}`, { replace: true });
+  }, [bookingId, isSuccess, navigate]);
+
+  if (isSuccess && bookingId) return null;
+
   return (
     <section className="mx-auto max-w-xl px-4 py-10">
       <div className="rounded-[30px] border border-[var(--color-border)] bg-white p-5 text-center">
@@ -34,10 +43,10 @@ export function BookingResultPage({ outcome }: { outcome: "success" | "failed" }
             </Link>
           ) : (
             <Link
-              to="/search"
+              to={checkoutPath?.startsWith("/checkout/") ? checkoutPath : "/search"}
               className="focus-ring inline-flex rounded-full bg-[var(--color-navy)] px-5 py-3 text-sm font-semibold text-white"
             >
-              Return to stays
+              {checkoutPath?.startsWith("/checkout/") ? "Back to checkout" : "Return to stays"}
             </Link>
           )}
         </div>

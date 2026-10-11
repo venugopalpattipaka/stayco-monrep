@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.adminOperation = exports.expireBookingHolds = exports.razorpayWebhook = exports.verifyBookingPayment = exports.decideBookingRequest = exports.createBooking = exports.quoteStay = exports.setUserRole = exports.createSupportCase = exports.assignOwnerRecordId = exports.assignPropertyRecordId = exports.queueAdminSupportEmails = exports.queueAdminHostEmails = exports.notifyPendingPropertyChanges = exports.queueAdminPropertyEmails = exports.deliverWorkflowEmails = exports.scheduleStayEmails = exports.queuePaymentEmails = exports.queueBookingEmails = exports.queueWelcomeEmails = exports.manageEmailTemplates = exports.sendAdminTestEmail = exports.adminWorkspace = exports.inventoryCommand = exports.manageUnitCatalogue = exports.mediaUpload = exports.unitDetails = exports.verifyEmailOtp = exports.requestEmailOtp = exports.checkInBooking = exports.processIndividualRefunds = exports.individualBooking = exports.ownerUnitBookingControl = exports.assignGuestRecordId = exports.assignBookingReference = void 0;
+exports.adminOperation = exports.expireBookingHolds = exports.razorpayWebhook = exports.verifyBookingPayment = exports.decideBookingRequest = exports.createBooking = exports.quoteStay = exports.setUserRole = exports.createSupportCase = exports.assignOwnerRecordId = exports.assignPropertyRecordId = exports.queueAdminSupportEmails = exports.queueAdminHostEmails = exports.notifyPendingPropertyChanges = exports.queueAdminPropertyEmails = exports.deliverWorkflowEmails = exports.scheduleStayEmails = exports.queuePaymentEmails = exports.queueBookingEmails = exports.queueWelcomeEmails = exports.manageEmailTemplates = exports.sendAdminTestEmail = exports.adminWorkspace = exports.ownerAvailabilityBlock = exports.inventoryCommand = exports.manageUnitCatalogue = exports.mediaUpload = exports.unitDetails = exports.hostPayouts = exports.verifyEmailOtp = exports.requestEmailOtp = exports.checkInBooking = exports.couponCommand = exports.processIndividualRefunds = exports.individualBooking = exports.ownerUnitBookingControl = exports.assignGuestRecordId = exports.assignBookingReference = void 0;
 exports.propertyPrefix = propertyPrefix;
 const app_1 = require("firebase-admin/app");
 const auth_1 = require("firebase-admin/auth");
@@ -35,11 +35,15 @@ const checkIn_js_1 = require("./checkIn.js");
 var individualBookingApi_js_2 = require("./individualBookingApi.js");
 Object.defineProperty(exports, "individualBooking", { enumerable: true, get: function () { return individualBookingApi_js_2.individualBooking; } });
 Object.defineProperty(exports, "processIndividualRefunds", { enumerable: true, get: function () { return individualBookingApi_js_2.processIndividualRefunds; } });
+var coupons_js_1 = require("./coupons.js");
+Object.defineProperty(exports, "couponCommand", { enumerable: true, get: function () { return coupons_js_1.couponCommand; } });
 var checkIn_js_2 = require("./checkIn.js");
 Object.defineProperty(exports, "checkInBooking", { enumerable: true, get: function () { return checkIn_js_2.checkInBooking; } });
 var authOtp_js_1 = require("./authOtp.js");
 Object.defineProperty(exports, "requestEmailOtp", { enumerable: true, get: function () { return authOtp_js_1.requestEmailOtp; } });
 Object.defineProperty(exports, "verifyEmailOtp", { enumerable: true, get: function () { return authOtp_js_1.verifyEmailOtp; } });
+var payouts_js_1 = require("./payouts.js");
+Object.defineProperty(exports, "hostPayouts", { enumerable: true, get: function () { return payouts_js_1.hostPayouts; } });
 (0, app_1.initializeApp)();
 const r2AccountId = (0, params_1.defineSecret)("R2_ACCOUNT_ID");
 const r2AccessKeyId = (0, params_1.defineSecret)("R2_ACCESS_KEY_ID");
@@ -52,6 +56,7 @@ var unitCatalogue_js_1 = require("./unitCatalogue.js");
 Object.defineProperty(exports, "manageUnitCatalogue", { enumerable: true, get: function () { return unitCatalogue_js_1.manageUnitCatalogue; } });
 var inventoryService_js_1 = require("./inventoryService.js");
 Object.defineProperty(exports, "inventoryCommand", { enumerable: true, get: function () { return inventoryService_js_1.inventoryCommand; } });
+Object.defineProperty(exports, "ownerAvailabilityBlock", { enumerable: true, get: function () { return inventoryService_js_1.ownerAvailabilityBlock; } });
 var adminWorkspace_js_1 = require("./adminWorkspace.js");
 Object.defineProperty(exports, "adminWorkspace", { enumerable: true, get: function () { return adminWorkspace_js_1.adminWorkspace; } });
 var email_js_1 = require("./email.js");
@@ -285,11 +290,13 @@ const contactCaseSchema = zod_1.z.object({
 function dateRange(checkIn, checkOut) {
     const start = new Date(`${checkIn}T00:00:00Z`);
     const end = new Date(`${checkOut}T00:00:00Z`);
-    if (end <= start)
-        throw new https_1.HttpsError("invalid-argument", "Check-out must follow check-in.");
+    if (end < start)
+        throw new https_1.HttpsError("invalid-argument", "Check-out cannot be before check-in.");
     const dates = [];
     for (const current = start; current < end; current.setUTCDate(current.getUTCDate() + 1))
         dates.push(current.toISOString().slice(0, 10));
+    if (!dates.length && checkIn === checkOut)
+        dates.push(checkIn);
     return dates;
 }
 function indiaToday() {
@@ -372,10 +379,9 @@ exports.quoteStay = (0, https_1.onCall)({ region: "asia-south1" }, async (reques
     if (input.guests > asNumber(property.guests))
         throw new https_1.HttpsError("invalid-argument", "This stay cannot accommodate that many guests.");
     const dates = dateRange(input.checkIn, input.checkOut);
-    if (dates.length < asNumber(property.minimumStay, 1))
+    if (input.checkIn !== input.checkOut && dates.length < asNumber(property.minimumStay, 1))
         throw new https_1.HttpsError("invalid-argument", "This stay does not meet the minimum-night requirement.");
-    if (input.checkIn < indiaToday() ||
-        (property.allowSameDayBooking === false && input.checkIn === indiaToday()))
+    if (input.checkIn < indiaToday())
         throw new https_1.HttpsError("failed-precondition", "These dates cannot be booked.");
     const advanceBookingDays = asNumber(property.advanceBookingDays);
     if (advanceBookingDays) {
@@ -501,7 +507,7 @@ async function calculateBookingQuote(property, input) {
     if (input.guests > asNumber(property.guests))
         throw new https_1.HttpsError("invalid-argument", "This stay cannot accommodate that many guests.");
     const dates = dateRange(input.checkIn, input.checkOut);
-    if (dates.length < asNumber(property.minimumStay, 1))
+    if (input.checkIn !== input.checkOut && dates.length < asNumber(property.minimumStay, 1))
         throw new https_1.HttpsError("invalid-argument", "This stay does not meet the minimum-night requirement.");
     if (input.checkIn < indiaToday() ||
         (property.allowSameDayBooking === false && input.checkIn === indiaToday()))
@@ -627,6 +633,7 @@ exports.createBooking = (0, https_1.onCall)({ region: "asia-south1", secrets: pa
             bookingMode,
             checkIn: input.checkIn,
             checkOut: input.checkOut,
+            checkOutTime: input.checkIn === input.checkOut ? "23:59" : property.checkOut ?? null,
             guestCount: input.guests,
             guestDetails: input.guestDetails,
             totalAmount: quote.total,

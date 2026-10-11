@@ -25,8 +25,8 @@ export function stayNights(checkIn: string, checkOut: string) {
   const nights = Math.round(
     (Date.parse(`${checkOut}T00:00:00Z`) - Date.parse(`${checkIn}T00:00:00Z`)) / 86400000,
   );
-  if (nights < 1) throw new Error("Check-out must be after check-in.");
-  return nights;
+  if (nights < 0) throw new Error("Check-out cannot be before check-in.");
+  return nights || 1;
 }
 export function indiaDateRange(checkIn: string, checkOut: string) {
   const nights = stayNights(checkIn, checkOut);

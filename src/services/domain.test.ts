@@ -71,7 +71,6 @@ describe("shared contracts", () => {
 });
 describe("validation", () => {
   it.each([
-    ["2026-10-03", "2026-10-03"],
     ["2026-10-04", "2026-10-03"],
     ["2026-02-30", "2026-03-03"],
   ])("rejects invalid range %s %s", (checkIn, checkOut) => {
@@ -79,6 +78,7 @@ describe("validation", () => {
   });
   it("accepts leap days and exclusive checkout", () => {
     expect(dateRangeSchema.parse({ checkIn: "2024-02-29", checkOut: "2024-03-01" })).toBeTruthy();
+    expect(dateRangeSchema.parse({ checkIn: "2024-02-29", checkOut: "2024-02-29" })).toBeTruthy();
   });
   it.each([
     { quantity: 0 },

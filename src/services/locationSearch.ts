@@ -7,6 +7,7 @@ export type Coordinates = {
 
 const knownLocations: Record<string, Coordinates> = {
   alibaug: { latitude: 18.6414, longitude: 72.8722 },
+  alair: { latitude: 17.6446, longitude: 79.0767 },
   assagao: { latitude: 15.5736, longitude: 73.7898 },
   coorg: { latitude: 12.3375, longitude: 75.8069 },
   goa: { latitude: 15.2993, longitude: 74.124 },
@@ -112,6 +113,74 @@ export async function geocodeDestination(destination: string): Promise<Coordinat
       : null;
   } catch {
     return null;
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
+
+export type LocationSuggestion = {
+  label: string;
+  detail: string;
+};
+
+export async function searchLocationSuggestions(query: string): Promise<LocationSuggestion[]> {
+  const trimmed = query.trim();
+  if (trimmed.length < 2 || typeof fetch !== "function") return [];
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 4000);
+  try {
+    const response = await fetch(
+      `https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=6&countrycodes=in&q=${encodeURIComponent(trimmed)}`,
+      { headers: { Accept: "application/json" }, signal: controller.signal },
+    );
+    if (!response.ok) return [];
+    const results = (await response.json()) as Array<{
+      display_name?: string;
+      address?: {
+        city?: string;
+        town?: string;
+        village?: string;
+        county?: string;
+          state_district?: string;
+          municipality?: string;
+          city_district?: string;
+        state?: string;
+        country?: string;
+      };
+    }>;
+    return results
+      .map((result) => {
+        const address = result.address ?? {};
+        // Nominatim often returns a state-only result for broad searches such
+        // as "Goa". Never use a generic placeholder as the submitted value;
+        // fall back to the state/county or the first display-name segment.
+        const candidates = [
+          address.city,
+          address.town,
+          address.village,
+          address.municipality,
+          address.city_district,
+          address.state_district,
+          address.county,
+          address.state,
+          result.display_name?.split(",")[0]?.trim(),
+          trimmed,
+        ];
+        const label =
+          candidates.find(
+            (value) => value && !["location", "unknown"].includes(value.trim().toLowerCase()),
+          ) ?? trimmed;
+        const detail = [address.state, address.country].filter(Boolean).join(", ");
+        return { label, detail: detail || result.display_name || "India" };
+      })
+      .filter(
+        (item, index, items) =>
+          items.findIndex(
+            (candidate) => candidate.label.toLowerCase() === item.label.toLowerCase(),
+          ) === index,
+      );
+  } catch {
+    return [];
   } finally {
     window.clearTimeout(timeout);
   }

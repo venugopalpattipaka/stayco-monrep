@@ -1,6 +1,7 @@
 import { ErrorState } from "@/components/ErrorState";
 import UnitBookingActions from "@/components/UnitBookingActions";
 import { LoadingSkeleton } from "@/components/LoadingSkeleton";
+import { business } from "@/data/business";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { firestore } from "@/lib/firebase";
 import { formatINR } from "@/utils/format";
@@ -17,6 +18,12 @@ type BookingQuote = {
   taxes?: number;
   discount?: number;
 };
+type CancellationPolicySnapshot = {
+  name?: string;
+  tiers?: Array<{ hoursBeforeCheckIn: number; refundPercent: number }>;
+  checkInTime?: string;
+  checkOutTime?: string;
+};
 
 type BookingView = {
   bookingReference?: string;
@@ -27,13 +34,27 @@ type BookingView = {
   paymentStatus?: string;
   checkIn: string;
   checkOut: string;
-  guestCount: number;
+  guestCount: number | { adults?: number; children?: number; infants?: number; childAges?: number[] };
+  adults?: number;
+  children?: number;
+  infants?: number;
+  childAges?: number[];
   totalAmount: number;
   currency: string;
   bookingMode: string;
   propertyId: string;
+  unitId?: string;
+  unitTypeId?: string;
+  quantity?: number;
+  unitSelections?: Array<{
+    unitId?: string;
+    unitTypeId?: string;
+    unitName?: string;
+    quantity?: number;
+  }>;
   guestDetails?: { fullName?: string; email?: string; phone?: string };
   quote?: BookingQuote;
+  cancellationPolicySnapshot?: CancellationPolicySnapshot;
   checkedIn?: boolean;
 };
 
@@ -44,6 +65,17 @@ type BookingProperty = {
   state?: string;
   location?: string;
   address?: string;
+  publicLocation?: string;
+  checkIn?: string;
+  checkOut?: string;
+  phone?: string;
+  email?: string;
+  host?: { phone?: string; email?: string };
+  images?: string[];
+  amenities?: string[];
+  guests?: number;
+  latitude?: number;
+  longitude?: number;
   slug?: string;
 };
 
@@ -112,41 +144,144 @@ export function BookingDetailsPage() {
   const status = bookingStatus(booking.status);
   const propertyName = property?.title || property?.name || "StayCo booking";
   const location =
+    property?.publicLocation ||
     property?.location ||
     [property?.city, property?.state].filter(Boolean).join(", ") ||
     property?.address;
   const nights = booking.quote?.nights ?? nightsBetween(booking.checkIn, booking.checkOut);
+  const discountAmount = Math.max(0, booking.quote?.discount ?? 0);
+  const totalBeforeDiscount = booking.totalAmount + discountAmount;
+  const unitNames = (booking.unitName ?? "Individual unit").split(",").map((name) => name.trim());
+  const unitRows = booking.unitSelections?.length
+    ? booking.unitSelections.map((selection, index) => ({
+        name: selection.unitName ?? unitNames[index] ?? `Unit ${index + 1}`,
+        unitId: selection.unitId ?? "—",
+        unitTypeId: selection.unitTypeId ?? "—",
+        quantity: selection.quantity ?? 1,
+      }))
+    : [{
+        name: unitNames[0],
+        unitId: booking.unitId ?? "—",
+        unitTypeId: booking.unitTypeId ?? "—",
+        quantity: booking.quantity ?? 1,
+      }];
+  const unitCount = unitRows.reduce((sum, unit) => sum + unit.quantity, 0);
+  const accommodationAmount = booking.quote?.accommodation ?? booking.totalAmount;
+  const gstAmount = booking.quote?.taxes ?? 0;
+  const cleaningAmount = booking.quote?.cleaningFee ?? 0;
   const quoteRows = [
-    [nights === 1 ? "1 night" : `${nights} nights`, booking.quote?.accommodation],
-    ["Cleaning fee", booking.quote?.cleaningFee],
-    ["Extra guest fee", booking.quote?.extraGuestFee],
-    ["Commission included in nightly price", booking.quote?.serviceFee],
-    ["Taxes", booking.quote?.taxes],
-    ["Discount", booking.quote?.discount ? -booking.quote.discount : 0],
-  ].filter(([, value]) => typeof value === "number" && value !== 0) as Array<[string, number]>;
+    [
+      `${booking.unitName ?? "Selected unit"} x ${unitCount} x ${nights} ${nights === 1 ? "night" : "nights"}`,
+      accommodationAmount,
+    ],
+    ["Extra guest charges", booking.quote?.extraGuestFee],
+    ["Goods & services tax", gstAmount],
+    ["Cleaning charges", cleaningAmount],
+  ].filter(([, value]) => typeof value === "number" && (value !== 0 || value === gstAmount || value === cleaningAmount)) as Array<[string, number]>;
+  const guestSummary = formatGuestSummary(booking);
+  const unitSummary = unitRows
+    .map((unit) => `${unit.quantity > 1 ? `${unit.quantity} ` : ""}${unit.name}`)
+    .join(", ");
+  const checkInTime = formatTime(
+    booking.cancellationPolicySnapshot?.checkInTime || extractTime(property?.checkIn) || "14:00",
+  );
+  const checkOutTime = formatTime(
+    booking.cancellationPolicySnapshot?.checkOutTime || extractTime(property?.checkOut) || "11:00",
+  );
+  const cancellation = getCancellationDetails(booking, booking.totalAmount);
+  const propertyPhone = property?.phone || property?.host?.phone || business.supportPhone;
+  const propertyEmail = property?.email || property?.host?.email || business.supportEmail;
+  const unitAmenities = property?.amenities ?? [];
 
   return (
-    <section className="mx-auto max-w-5xl px-4 py-6 sm:py-14">
+    <section className="booking-confirmation booking-document mx-auto max-w-6xl px-3 py-4 sm:px-6 sm:py-8">
+      <Link to="/account/bookings" className="booking-print-hide mb-4 inline-flex text-sm font-semibold text-[var(--color-navy)] hover:underline">&larr; All bookings</Link>
+      <article className="booking-document-card">
+        <header className="booking-document-header">
+          <div className="booking-document-brand">StayCo</div>
+          <div className="text-right">
+            <h1>Booking Confirmation</h1>
+            <p>CONFIRMATION NUMBER: <strong>{booking.bookingReference || booking.id}</strong></p>
+            {checkInCode ? <p>CHECK-IN CODE: <strong>{checkInCode}</strong></p> : null}
+          </div>
+        </header>
+        <section className="booking-document-property">
+          <div className="booking-document-property-info">
+            {property?.images?.[0] ? <img src={property.images[0]} alt="" /> : <div className="booking-document-image-placeholder" />}
+            <div>
+              <h2>{propertyName}</h2>
+              <p><strong>Address:</strong> {location || "Address available after reservation"}</p>
+              <p><strong>Phone:</strong> {propertyPhone || "Not available"}</p>
+              {property?.latitude !== undefined && property.longitude !== undefined ? <p><strong>GPS Coordinates:</strong> N {property.latitude}, E {property.longitude}</p> : null}
+            </div>
+          </div>
+          <div className="booking-document-date-grid">
+            <div><span>CHECK-IN</span><strong>{formatShortDay(booking.checkIn)}</strong><b>{formatLongDate(booking.checkIn).split(",")[0]}</b><em>from {checkInTime}</em></div>
+            <div><span>CHECK-OUT</span><strong>{formatShortDay(booking.checkOut)}</strong><b>{formatLongDate(booking.checkOut).split(",")[0]}</b><em>until {checkOutTime}</em></div>
+            <div><span>UNITS / NIGHTS</span><strong>{unitRows.reduce((sum, unit) => sum + unit.quantity, 0)} / {nights}</strong><em>{nights === 1 ? "night" : "nights"}</em></div>
+          </div>
+        </section>
+        <section className="booking-document-section">
+          <h2>PRICE</h2>
+          <h3 className="booking-document-price-heading">Price details</h3>
+          {quoteRows.map(([label, value]) => <div className="booking-document-price-row" key={label}><span>{label}</span><strong>{formatINR(value)}</strong></div>)}
+          <div className="booking-document-price-row booking-document-subtotal">
+            <span>Total amount</span>
+            <strong>{formatINR(totalBeforeDiscount)}</strong>
+          </div>
+          <div className="booking-document-price-row booking-document-discount">
+            <span>Discount</span>
+            <strong>−{formatINR(discountAmount)}</strong>
+          </div>
+          <div className="booking-document-total">
+            <span>Final Price</span>
+            <strong>{formatINR(booking.totalAmount)}</strong>
+          </div>
+          <p className="booking-document-emphasis">The final price shown is the amount you'll pay for the reservation.</p>
+        </section>
+        <section className="booking-document-section">
+          <h2>Payment Info</h2>
+          <p>Payment status: <strong>{paymentLabel(booking.paymentStatus)}</strong>.</p>
+          <p>The property receives the reservation details after payment verification.</p>
+        </section>
+        <section className="booking-document-unit">
+          {unitRows.map((unit, index) => <div key={`${unit.unitId}-${index}`}><h2>{unit.name}</h2><p><strong>Guest name:</strong> {booking.guestDetails?.fullName || "Not available"}</p><p><strong>Guest Count:</strong> {guestSummary}</p>{unitAmenities.length ? <p><strong>Unit amenities:</strong> {unitAmenities.join(" • ")}</p> : null}</div>)}
+        </section>
+        <section className="booking-document-section">
+          <h2>Additional Info</h2>
+          <p>Please review the property rules and cancellation policy before arrival.</p>
+          <p className="booking-document-cancellation">{cancellation.description}</p>
+          <ul className="booking-document-cancellation-list">{cancellation.costs.map((item) => <li key={item.label}>{item.label}: <strong>{formatINR(item.amount)}</strong></li>)}</ul>
+        </section>
+        <section className="booking-document-help">
+          <h2>Need Help?</h2>
+          <p><strong>You can view, change or cancel your booking online.</strong></p>
+          <p>For questions about the property, contact {propertyEmail ? <a href={`mailto:${propertyEmail}`}>{propertyEmail}</a> : "the property using the phone number above"}.</p>
+          {property?.slug ? <Link className="booking-print-hide" to={`/properties/${property.slug}`}>View property details</Link> : null}
+        </section>
+        <footer className="booking-document-footer">This confirmation contains the important information about your booking. Keep it available when you arrive at the property.</footer>
+      </article>
+      {booking.inventoryVersion === 2 ? <div className="booking-print-hide mt-5"><UnitBookingActions bookingId={bookingId} status={booking.status} /></div> : null}
+    </section>
+  );
+
+  /*
+  return (
+    <section className="booking-confirmation mx-auto max-w-5xl px-4 py-4 sm:py-8">
       <Link
         to="/account/bookings"
-        className="focus-ring inline-flex text-sm font-semibold text-[var(--color-navy)] hover:underline"
+        className="booking-print-hide focus-ring inline-flex text-sm font-semibold text-[var(--color-navy)] hover:underline"
       >
         &larr; All bookings
       </Link>
-      {booking.inventoryVersion === 2 && (
-        <>
-          <p className="mt-4 font-semibold">Unit: {booking.unitName ?? "Individual unit"}</p>
-          <UnitBookingActions bookingId={bookingId} status={booking.status} />
-        </>
-      )}
-      <div className="mt-5 overflow-hidden rounded-[32px] border border-[var(--color-border)] bg-white shadow-[0_20px_60px_rgba(27,48,81,0.08)]">
-        <div className="bg-[var(--color-navy)] px-6 py-7 text-white sm:px-9 sm:py-8">
-          <div className="flex flex-wrap items-start justify-between gap-5">
+      <div className="booking-confirmation-card mt-4 overflow-hidden rounded-3xl border border-[var(--color-border)] bg-white shadow-[0_12px_36px_rgba(27,48,81,0.07)]">
+        <div className="booking-confirmation-hero bg-[var(--color-navy)] px-5 py-5 text-white sm:px-7 sm:py-6">
+          <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
               <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[var(--color-amber)]">
                 {status.label}
               </p>
-              <h1 className="mt-3 font-display text-4xl sm:text-5xl">{propertyName}</h1>
+              <h1 className="mt-2 font-display text-3xl sm:text-4xl">{propertyName}</h1>
               {location ? <p className="mt-2 text-sm text-white/70">{location}</p> : null}
             </div>
             <div
@@ -155,7 +290,10 @@ export function BookingDetailsPage() {
               {status.label}
             </div>
           </div>
-          <p className="mt-6 text-sm text-white/70">
+          <p className="mt-3 text-right text-xs font-semibold uppercase tracking-[0.16em] text-white/80">
+            Booking confirmation
+          </p>
+          <p className="mt-4 text-sm text-white/70">
             Booking reference:{" "}
             <span className="font-semibold text-white">
               {booking.bookingReference || booking.id}
@@ -163,73 +301,53 @@ export function BookingDetailsPage() {
           </p>
         </div>
 
-        <div className="grid gap-5 p-4 sm:p-9 lg:grid-cols-[1.15fr_0.85fr]">
-          <div>
-            <h2 className="text-lg font-semibold text-[var(--color-navy)]">Your stay</h2>
-            <dl className="mt-4 grid gap-3 sm:grid-cols-2">
-              <Summary label="Check-in" value={formatDate(booking.checkIn)} />
-              <Summary label="Check-out" value={formatDate(booking.checkOut)} />
-              <Summary
-                label="Guests"
-                value={`${booking.guestCount} guest${booking.guestCount === 1 ? "" : "s"}`}
-              />
-              <Summary
-                label="Booking type"
-                value={booking.bookingMode === "instant" ? "Instant booking" : "Request to book"}
-              />
-            </dl>
-
-            <div className="mt-7 border-t border-[var(--color-border)] pt-6">
-              <h2 className="text-lg font-semibold text-[var(--color-navy)]">Guest contact</h2>
-              <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                <Summary
-                  label="Guest name"
-                  value={booking.guestDetails?.fullName || "Not available"}
-                />
-                <Summary
-                  label="Email"
-                  value={booking.guestDetails?.email || user.email || "Not available"}
-                />
-                <Summary label="Mobile" value={booking.guestDetails?.phone || "Not available"} />
-                <Summary label="Payment" value={paymentLabel(booking.paymentStatus)} />
-              </div>
+        <div className="grid border-b border-[var(--color-border)] lg:grid-cols-[1.15fr_0.85fr]">
+          <div className="border-b border-[var(--color-border)] px-4 py-5 sm:px-6 lg:border-b-0 lg:border-r">
+            <h2 className="text-xl font-semibold text-[var(--color-navy)]">Reservation details</h2>
+            <dl className="mt-4 grid gap-x-8 gap-y-4 text-sm sm:grid-cols-2">
+            <ReservationRow
+              label="Check-in"
+              value={`${formatLongDate(booking.checkIn)} (from ${checkInTime})`}
+            />
+            <ReservationRow
+              label="Check-out"
+              value={`${formatLongDate(booking.checkOut)} (until ${checkOutTime})`}
+            />
+            <ReservationRow label="Your reservation" value={`${nights} night${nights === 1 ? "" : "s"}, ${unitSummary}`} />
+            <ReservationRow label="You booked for" value={guestSummary} />
+            <ReservationRow label="Location" value={location || "Location available after reservation"} />
+            <ReservationRow label="Phone" value={propertyPhone || "Not available"} />
+            <div>
+              <dt className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--color-muted-text)]">Contact</dt>
+              <dd className="mt-1 text-[var(--color-navy)]">
+                {propertyEmail ? <a className="font-semibold underline" href={`mailto:${propertyEmail}`}>Email property</a> : "Contact details not available"}
+              </dd>
             </div>
-
-            {booking.status === "confirmed" ? (
-              <div className="mt-7 rounded-2xl border border-amber-200 bg-amber-50 p-4">
-                <p className="text-xs font-semibold uppercase tracking-[0.14em] text-amber-800">
-                  Check-in confirmation code
-                </p>
-                <p className="mt-2 text-sm text-amber-900">
-                  Give this code to your host on {formatDate(booking.checkIn)}. The host must enter
-                  it to complete check-in.
-                </p>
-                {booking.checkedIn ? (
-                  <p className="mt-3 font-semibold text-emerald-800">Check-in completed</p>
-                ) : checkInCode ? (
-                  <p className="mt-3 font-mono text-3xl font-bold tracking-[0.3em] text-[var(--color-navy)]">
-                    {checkInCode}
-                  </p>
-                ) : (
-                  <p className="mt-3 text-sm text-amber-800">
-                    Your code is being prepared. Refresh this page shortly.
-                  </p>
-                )}
-              </div>
-            ) : null}
-
-            {property?.slug ? (
-              <Link
-                to={`/properties/${property.slug}`}
-                className="focus-ring mt-7 inline-flex rounded-xl border border-[var(--color-border-strong)] px-4 py-2.5 text-sm font-semibold text-[var(--color-navy)] hover:bg-[var(--color-surface)]"
-              >
-                View property
-              </Link>
-            ) : null}
+            </dl>
           </div>
-
-          <aside className="rounded-3xl bg-[var(--color-surface)] p-5 sm:p-4">
-            <h2 className="text-lg font-semibold text-[var(--color-navy)]">Price summary</h2>
+          {booking.status === "confirmed" ? (
+            <div className="mx-4 mt-4 rounded-2xl border border-amber-200 bg-amber-50 p-4 sm:mx-6 sm:mt-6">
+              <p className="text-xs font-semibold uppercase tracking-[0.14em] text-amber-800">
+                Check-in PIN
+              </p>
+              <p className="mt-2 text-sm text-amber-900">
+                Give this PIN to your host on {formatDate(booking.checkIn)} to complete check-in.
+              </p>
+              {booking.checkedIn ? (
+                <p className="mt-3 font-semibold text-emerald-800">Check-in completed</p>
+              ) : checkInCode ? (
+                <p className="mt-3 font-mono text-2xl font-bold tracking-[0.2em] text-[var(--color-navy)]">
+                  Check-in PIN : {checkInCode}
+                </p>
+              ) : (
+                <p className="mt-3 text-sm text-amber-800">
+                  Your PIN is being prepared. Refresh this page shortly.
+                </p>
+              )}
+            </div>
+          ) : null}
+          <aside className="m-4 rounded-2xl bg-[var(--color-surface)] p-4 sm:m-6">
+            <h2 className="text-lg font-semibold text-[var(--color-navy)]">Price details</h2>
             {quoteRows.length ? (
               <dl className="mt-4 space-y-3 text-sm text-[var(--color-muted-text)]">
                 {quoteRows.map(([label, value]) => (
@@ -244,9 +362,9 @@ export function BookingDetailsPage() {
                 Your final total is shown below.
               </p>
             )}
-            <div className="mt-5 flex items-center justify-between border-t border-[var(--color-border)] pt-5">
+            <div className="mt-4 flex items-center justify-between border-t border-[var(--color-border)] pt-4">
               <span className="font-semibold text-[var(--color-navy)]">Total</span>
-              <span className="font-display text-3xl text-[var(--color-navy)]">
+              <span className="font-display text-2xl text-[var(--color-navy)]">
                 {formatINR(booking.totalAmount)}
               </span>
             </div>
@@ -254,7 +372,7 @@ export function BookingDetailsPage() {
               <button
                 type="button"
                 onClick={() => window.print()}
-                className="focus-ring mt-6 w-full rounded-xl bg-[var(--color-navy)] px-4 py-3 text-sm font-semibold text-white hover:bg-[#29466f]"
+                className="booking-print-hide focus-ring mt-4 w-full rounded-xl bg-[var(--color-navy)] px-4 py-3 text-sm font-semibold text-white hover:bg-[#29466f]"
               >
                 Download confirmation summary
               </button>
@@ -266,18 +384,100 @@ export function BookingDetailsPage() {
             )}
           </aside>
         </div>
+
+        <div className="grid gap-4 p-4 sm:p-6 lg:grid-cols-[1.15fr_0.85fr]">
+          <div>
+            <div className="pt-0">
+              <h2 className="text-lg font-semibold text-[var(--color-navy)]">Guest contact</h2>
+              <dl className="mt-4 grid gap-x-8 gap-y-4 text-sm sm:grid-cols-2">
+                <ReservationRow label="Guest name" value={booking.guestDetails?.fullName || "Not available"} />
+                <ReservationRow label="Email" value={booking.guestDetails?.email || user.email || "Not available"} />
+                <ReservationRow label="Mobile" value={booking.guestDetails?.phone || "Not available"} />
+                <ReservationRow label="Payment" value={paymentLabel(booking.paymentStatus)} />
+              </dl>
+            </div>
+
+            <div className="mt-5 border-t border-[var(--color-border)] pt-4">
+              <h2 className="text-lg font-semibold text-[var(--color-navy)]">Unit details</h2>
+              <div className="mt-3 overflow-x-auto rounded-xl border border-[var(--color-border)]">
+                <table className="w-full min-w-[560px] text-left text-xs">
+                  <thead className="bg-[var(--color-surface)] text-[var(--color-muted-text)]">
+                    <tr>
+                      <th className="px-3 py-2 font-semibold">Unit</th>
+                      <th className="px-3 py-2 font-semibold">Unit ID</th>
+                      <th className="px-3 py-2 font-semibold">Unit type</th>
+                      <th className="px-3 py-2 text-right font-semibold">Qty</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[var(--color-border)]">
+                    {unitRows.map((unit, index) => (
+                      <tr key={`${unit.unitId}-${index}`}>
+                        <td className="px-3 py-2 font-medium text-[var(--color-navy)]">{unit.name}</td>
+                        <td className="px-3 py-2 text-[var(--color-muted-text)]">{unit.unitId}</td>
+                        <td className="px-3 py-2 text-[var(--color-muted-text)]">{unit.unitTypeId}</td>
+                        <td className="px-3 py-2 text-right text-[var(--color-navy)]">{unit.quantity}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            <div className="mt-5 border-t border-[var(--color-border)] pt-4">
+              <h2 className="text-lg font-semibold text-[var(--color-navy)]">Cancellation policy</h2>
+              <p className="mt-2 text-sm leading-6 text-[var(--color-muted-text)]">{cancellation.description}</p>
+              <h3 className="mt-4 text-sm font-semibold text-[var(--color-navy)]">Cancellation cost</h3>
+              <ul className="mt-2 space-y-1 text-sm text-[var(--color-muted-text)]">
+                {cancellation.costs.map((item) => <li key={item.label} className="flex justify-between gap-4"><span>• {item.label}</span><strong className="text-[var(--color-navy)]">{formatINR(item.amount)}</strong></li>)}
+              </ul>
+              <p className="mt-3 text-xs text-[var(--color-muted-text)]">Cancellation deadlines are in the property's local time.</p>
+            </div>
+
+            {property?.slug ? (
+              <Link
+                to={`/properties/${property.slug}`}
+                className="booking-print-hide focus-ring mt-5 inline-flex rounded-xl border border-[var(--color-border-strong)] px-4 py-2.5 text-sm font-semibold text-[var(--color-navy)] hover:bg-[var(--color-surface)]"
+              >
+                View property
+              </Link>
+            ) : null}
+          </div>
+
+        </div>
+        <div className="grid gap-4 border-t border-[var(--color-border)] px-4 py-5 sm:grid-cols-2 sm:px-6">
+          <section>
+            <h2 className="text-base font-semibold text-[var(--color-navy)]">Payment info</h2>
+            <p className="mt-1 text-sm text-[var(--color-muted-text)]">
+              Payment status: <strong className="text-[var(--color-navy)]">{paymentLabel(booking.paymentStatus)}</strong>
+            </p>
+            <p className="mt-1 text-sm text-[var(--color-muted-text)]">The total shown is the amount for this reservation.</p>
+          </section>
+          <section>
+            <h2 className="text-base font-semibold text-[var(--color-navy)]">Additional info</h2>
+            <p className="mt-1 text-sm text-[var(--color-muted-text)]">Booking type: {booking.bookingMode === "instant" ? "Instant booking" : "Request to book"}.</p>
+            <p className="mt-1 text-sm text-[var(--color-muted-text)]">Please review the property rules and cancellation policy before arrival.</p>
+          </section>
+        </div>
+        <div className="border-t border-[var(--color-border)] px-4 py-5 text-sm text-[var(--color-muted-text)] sm:px-6">
+          <h2 className="font-semibold text-[var(--color-navy)]">Need help?</h2>
+          <p className="mt-1">For questions about this reservation, contact the property using the email or phone shown above.</p>
+        </div>
       </div>
+      {booking.inventoryVersion === 2 && (
+        <div className="booking-print-hide mt-5">
+          <UnitBookingActions bookingId={bookingId} status={booking.status} />
+        </div>
+      )}
     </section>
   );
+  */
 }
 
-function Summary({ label, value }: { label: string; value: string }) {
+function ReservationRow({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-2xl border border-[var(--color-border)] bg-white p-4">
-      <dt className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--color-amber)]">
-        {label}
-      </dt>
-      <dd className="mt-1.5 break-words text-sm font-medium text-[var(--color-navy)]">{value}</dd>
+    <div>
+      <dt className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--color-amber)]">{label}</dt>
+      <dd className="mt-1 break-words text-[var(--color-navy)]">{value}</dd>
     </div>
   );
 }
@@ -295,6 +495,89 @@ function formatDate(value: string) {
     : new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric" }).format(
         date,
       );
+}
+
+function formatLongDate(value: string) {
+  const date = new Date(`${value}T00:00:00`);
+  return Number.isNaN(date.getTime())
+    ? value
+    : new Intl.DateTimeFormat("en-IN", { weekday: "long", month: "long", day: "numeric", year: "numeric" }).format(date);
+}
+
+function formatShortDay(value: string) {
+  const date = new Date(`${value}T00:00:00`);
+  return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short" }).format(date);
+}
+
+function extractTime(value?: string) {
+  if (!value) return undefined;
+  const match = value.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/i);
+  if (!match) return undefined;
+  let hour = Number(match[1]);
+  const minute = Number(match[2] ?? "00");
+  const meridiem = match[3]?.toLowerCase();
+  if (meridiem === "pm" && hour < 12) hour += 12;
+  if (meridiem === "am" && hour === 12) hour = 0;
+  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+}
+
+function formatTime(value: string) {
+  const [hourValue, minute] = value.split(":").map(Number);
+  if (!Number.isFinite(hourValue) || !Number.isFinite(minute)) return value;
+  const suffix = hourValue >= 12 ? "PM" : "AM";
+  const hour = hourValue % 12 || 12;
+  return `${hour}:${String(minute).padStart(2, "0")} ${suffix}`;
+}
+
+function formatGuestSummary(booking: BookingView) {
+  const raw = typeof booking.guestCount === "object" ? booking.guestCount : undefined;
+  const adults = raw?.adults ?? booking.adults ?? (typeof booking.guestCount === "number" ? booking.guestCount : 0);
+  const children = raw?.children ?? booking.children ?? 0;
+  const infants = raw?.infants ?? booking.infants ?? 0;
+  const childAges = raw?.childAges ?? booking.childAges ?? [];
+  const parts = [`${adults} adult${adults === 1 ? "" : "s"}`];
+  if (children) {
+    const ages = childAges.length ? ` (${childAges.join(" and ")} years old)` : "";
+    parts.push(`${children} child${children === 1 ? "" : "ren"}${ages}`);
+  }
+  if (infants) parts.push(`${infants} infant${infants === 1 ? "" : "s"}`);
+  return parts.join(", ");
+}
+
+function getCancellationDetails(booking: BookingView, total: number) {
+  const tiers = [...(booking.cancellationPolicySnapshot?.tiers ?? [])].sort(
+    (left, right) => right.hoursBeforeCheckIn - left.hoursBeforeCheckIn,
+  );
+  const freeTier = tiers.find((tier) => tier.refundPercent === 100);
+  const arrival = new Date(`${booking.checkIn}T${booking.cancellationPolicySnapshot?.checkInTime || "14:00"}:00+05:30`);
+  const freeUntil = freeTier
+    ? new Date(arrival.getTime() - freeTier.hoursBeforeCheckIn * 60 * 60 * 1000)
+    : null;
+  const description = freeUntil
+    ? `You can cancel for free until ${formatDeadline(freeUntil)}. After that, the applicable cancellation charge will be deducted from the refund. If you don't show up, the no-show fee will be the same as the cancellation fee.`
+    : "Cancellation terms are determined by the property's policy. If you don't show up, the no-show fee will be the same as the cancellation fee.";
+  const costs = freeUntil
+    ? [
+        { label: `until ${formatDeadline(freeUntil)}`, amount: 0 },
+        ...tiers
+          .filter((tier) => tier.refundPercent < 100)
+          .map((tier) => ({
+            label: `from ${formatDeadline(new Date(arrival.getTime() - tier.hoursBeforeCheckIn * 60 * 60 * 1000))}`,
+            amount: Math.round((total * (100 - tier.refundPercent)) / 100),
+          })),
+      ]
+    : [{ label: "according to the property's cancellation policy", amount: total }];
+  return { description, costs };
+}
+
+function formatDeadline(value: Date) {
+  return new Intl.DateTimeFormat("en-IN", {
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(value);
 }
 
 function paymentLabel(status?: string) {

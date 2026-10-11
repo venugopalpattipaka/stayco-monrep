@@ -36,6 +36,18 @@ function availableQuantity(value: unknown) {
   const quantity = Number(value);
   return Number.isInteger(quantity) && quantity > 0 ? Math.min(quantity, 1000) : 1;
 }
+
+function formatStayDate(value: string) {
+  if (!value) return "Not selected";
+  const [year, month, day] = value.split("-").map(Number);
+  if (!year || !month || !day) return value;
+  return new Intl.DateTimeFormat("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  }).format(new Date(year, month - 1, day));
+}
+
 export default function IndividualUnitPicker({
   propertyId,
   propertyTitle,
@@ -60,9 +72,6 @@ export default function IndividualUnitPicker({
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const resumeUnit = searchParams.get("reserveUnit");
-  function checkoutUrl(unit: AvailableUnit) {
-    return `/checkout/${propertyId}?${new URLSearchParams({ checkIn, checkOut, guests: String(guests), adults: String(adults), children: String(children), infants: String(infants), propertyTitle, unitId: unit.unitId, unitTypeId: unit.unitTypeId, unitName: unit.unitName, bookingMode: "instant" })}`;
-  }
   const [catalogue, setCatalogue] = useState<
     (UnitDetails & { id: string; maxGuests: number; pricePerNight: number; quantity?: number })[]
   >([]);
@@ -128,8 +137,10 @@ export default function IndividualUnitPicker({
   const [selectedId, setSelectedId] = useState("");
   const [selectedQuantity, setSelectedQuantity] = useState(0);
   const [selectedQuantities, setSelectedQuantities] = useState<Record<string, number>>({});
+  const [reserveChecking, setReserveChecking] = useState(false);
+  const requestVersion = useRef(0);
   const lastPropertyId = useRef(propertyId);
-  const validDates = Boolean(checkIn && checkOut && checkOut > checkIn && !dateError);
+  const validDates = Boolean(checkIn && checkOut && checkOut >= checkIn && !dateError);
   useEffect(() => {
     let active = true;
     if (lastPropertyId.current !== propertyId) {
@@ -137,21 +148,43 @@ export default function IndividualUnitPicker({
       lastPropertyId.current = propertyId;
     }
     setError("");
+    setReserveMessage("");
     setBusy(false);
+    // Do not keep showing a previous date/guest result while the new search
+    // is being validated. Results are rendered only after the fresh response.
+    setUnits(null);
     setSelectedId("");
     setSelectedQuantity(0);
     setSelectedQuantities({});
     if (!bookingEnabled || !user || !validDates) return;
+    const currentRequest = ++requestVersion.current;
     setBusy(true);
-    void individualCommand<{ units: AvailableUnit[] }>("list", {
-      propertyId,
-      checkIn,
-      checkOut,
-      guests,
-    })
+    // Debounce date/guest changes so a calendar interaction does not create a
+    // request for every intermediate value.
+    const debounce = window.setTimeout(() => {
+      const startedAt = performance.now();
+      const request = individualCommand<{ units: AvailableUnit[] }>("list", {
+        propertyId,
+        checkIn,
+        checkOut,
+        guests,
+      });
+      let timeoutId = 0;
+      const timeout = new Promise<never>((_, reject) => {
+        timeoutId = window.setTimeout(
+          () => reject(new Error("Availability is taking longer than expected.")),
+          25000,
+        );
+      });
+      void Promise.race([request, timeout])
       .then((result) => {
-        if (!active) return;
+        if (!active || currentRequest !== requestVersion.current) return;
         const available = result.units.filter((unit) => unit.available);
+        console.info("[availability.performance]", {
+          durationMs: Math.round(performance.now() - startedAt),
+          candidateUnits: result.units.length,
+          availableUnits: available.length,
+        });
         setUnits(available);
         if (resumeUnit) {
           const unit = available.find((item) => item.unitId === resumeUnit);
@@ -167,14 +200,23 @@ export default function IndividualUnitPicker({
           setSearchParams(next, { replace: true });
         }
       })
-      .catch(() => {
-        if (active) setError("We could not check availability. Please try again.");
+      .catch((reason) => {
+        if (active && currentRequest === requestVersion.current)
+          setError(
+            reason instanceof Error && reason.message.includes("longer")
+              ? "Availability is taking longer than expected."
+              : "We could not check availability.",
+          );
       })
       .finally(() => {
-        if (active) setBusy(false);
+        window.clearTimeout(timeoutId);
+        if (active && currentRequest === requestVersion.current) setBusy(false);
       });
+    }, 350);
     return () => {
       active = false;
+      window.clearTimeout(debounce);
+      requestVersion.current += 1;
     };
   }, [propertyId, checkIn, checkOut, guests, bookingEnabled, user?.uid, validDates, revision]);
   // Submitted previews may include paused units; never use them as guest inventory.
@@ -216,16 +258,28 @@ export default function IndividualUnitPicker({
   const weekendMultiplier = weekendSelected ? 1 + Math.max(0, weekendPremium) / 100 : 1;
   const displayPrice = (price: number) =>
     Math.round(price * weekendMultiplier * (1 + Math.max(0, serviceFeePercent) / 100));
-  const selected = units?.find((unit) => unit.unitId === selectedId);
+  const selected = units?.find(
+    (unit) =>
+      unit.unitId === selectedId &&
+      (guestVisibleUnits.find((candidate) => candidate.name === unit.unitName)?.maxGuests ?? guests) >=
+        guests,
+  );
   const liveRows = bookingEnabled && user && validDates;
   const liveUnitNames = new Set((units ?? []).map((unit) => unit.unitName));
   const combinedSelection = Boolean(
     liveRows && matching.some((unit) => !liveUnitNames.has(unit.name)),
   );
   const hasPreviewSelection = Object.values(selectedQuantities).some((quantity) => quantity > 0);
-  const showLiveRows = Boolean(liveRows && !combinedSelection && !hasPreviewSelection);
-  const rows = showLiveRows
+  // Once inventory-v2 availability has loaded, keep the page on the live unit flow.
+  // Falling back to the preview rows here sends checkout through legacy createBooking.
+  const showLiveRows = Boolean(liveRows && units !== null);
+  const rows = liveRows
     ? (units ?? [])
+        .filter(
+          (unit) =>
+            (guestVisibleUnits.find((candidate) => candidate.name === unit.unitName)?.maxGuests ??
+              guests) >= guests,
+        )
         .map((unit) => ({
           id: unit.unitId,
           name: unit.unitName,
@@ -237,9 +291,7 @@ export default function IndividualUnitPicker({
           capacity: guestVisibleUnits.find((candidate) => candidate.name === unit.unitName)?.maxGuests ?? guests,
           terms: `${unit.cancellationPolicy.name} cancellation`,
           available: true,
-          quantity: availableQuantity(
-            guestVisibleUnits.find((candidate) => candidate.name === unit.unitName)?.quantity,
-          ),
+          quantity: 1,
           bedrooms: guestVisibleUnits.find((candidate) => candidate.name === unit.unitName)?.bedrooms,
           bathrooms: guestVisibleUnits.find((candidate) => candidate.name === unit.unitName)?.bathrooms,
         }))
@@ -269,7 +321,7 @@ export default function IndividualUnitPicker({
         };
       });
   const selectedPreviewRows = rows.filter(
-    (unit) => !showLiveRows && (selectedQuantities[unit.id] ?? 0) > 0,
+    (unit) => (selectedQuantities[unit.id] ?? 0) > 0,
   );
   const selectedPreviewCount = selectedPreviewRows.reduce(
     (total, unit) => total + (selectedQuantities[unit.id] ?? 0),
@@ -285,17 +337,66 @@ export default function IndividualUnitPicker({
     0,
   );
   const selectedPreviewCanAccommodate = selectedPreviewCapacity >= guests;
+  const canReserve = Boolean(
+    validDates &&
+      guests > 0 &&
+      (showLiveRows
+        ? selectedId && selectedQuantity > 0
+        : selectedPreviewRows.length > 0 && selectedPreviewCanAccommodate),
+  );
+  function checkoutUrl(unit: AvailableUnit, pricePerNight = priceForAvailableUnit(unit)) {
+    return `/properties/${propertyId}?${new URLSearchParams({
+      checkout: "1",
+      checkIn,
+      checkOut,
+      guests: String(guests),
+      adults: String(adults),
+      children: String(children),
+      infants: String(infants),
+      propertyTitle,
+      unitId: unit.unitId,
+      unitTypeId: unit.unitTypeId,
+      unitName: unit.unitName,
+      unitPrice: String(pricePerNight),
+      bookingMode: "instant",
+    })}`;
+  }
+  function priceForAvailableUnit(unit: AvailableUnit) {
+    const preview = guestVisibleUnits.find((candidate) => candidate.name === unit.unitName);
+    return displayPrice(preview?.pricePerNight ?? unit.totalAmount);
+  }
   const returnTo = `/properties/${propertyId}?${new URLSearchParams({ checkIn, checkOut, guests: String(guests), adults: String(adults), children: String(children), infants: String(infants), ...(selectedId ? { reserveUnit: selectedId } : {}) })}#availability`;
   const combinedCheckoutUrl = () => {
-    const selection = selectedPreviewRows.map((unit) => ({
-      name: unit.name,
-      quantity: selectedQuantities[unit.id] ?? 0,
-      pricePerNight: unit.price,
-      maxGuests: unit.capacity,
-    }));
-    return `/checkout/${propertyId}?${new URLSearchParams({ checkIn, checkOut, guests: String(guests), adults: String(adults), children: String(children), infants: String(infants), propertyTitle, bookingMode: "instant", unitSelections: JSON.stringify(selection) })}`;
+    const selection = selectedPreviewRows.flatMap((unit) => {
+      const quantity = selectedQuantities[unit.id] ?? 0;
+      const liveUnit = units?.find((candidate) => candidate.unitId === unit.id);
+      if (liveUnit)
+        return Array.from({ length: quantity }, () => ({
+          name: unit.name,
+          quantity: 1,
+          unitId: liveUnit.unitId,
+          unitTypeId: liveUnit.unitTypeId,
+          pricePerNight: unit.price,
+          maxGuests: unit.capacity,
+        }));
+      return [{
+        name: unit.name,
+        quantity,
+        pricePerNight: unit.price,
+        maxGuests: unit.capacity,
+      }];
+    });
+    return `/properties/${propertyId}?${new URLSearchParams({ checkout: "1", checkIn, checkOut, guests: String(guests), adults: String(adults), children: String(children), infants: String(infants), propertyTitle, bookingMode: "instant", unitSelections: JSON.stringify(selection) })}`;
   };
-  function requestReservation() {
+  useEffect(() => {
+    if (!reserveMessage) return;
+
+    const dismissReserveMessage = () => setReserveMessage("");
+    document.addEventListener("pointerdown", dismissReserveMessage, true);
+    return () => document.removeEventListener("pointerdown", dismissReserveMessage, true);
+  }, [reserveMessage]);
+
+  async function requestReservation() {
     if (!validDates) {
       setReserveMessage("please select check-in and check-out dates to see the availability");
       document.getElementById("stay-search")?.scrollIntoView({ behavior: "smooth" });
@@ -305,11 +406,7 @@ export default function IndividualUnitPicker({
       navigate(`/login?redirect=${encodeURIComponent(returnTo)}`);
       return;
     }
-    if (selectedPreviewRows.length && selectedPreviewCanAccommodate) {
-      navigate(combinedCheckoutUrl());
-      return;
-    }
-    if (busy) {
+    if (busy || reserveChecking) {
       setReserveMessage("Checking availability. Please wait.");
       return;
     }
@@ -317,15 +414,24 @@ export default function IndividualUnitPicker({
       setReserveMessage("Reservations are not open for this property yet.");
       return;
     }
-    if (selected) {
-      navigate(checkoutUrl(selected));
-      return;
+    setReserveChecking(true);
+    setReserveMessage("");
+    try {
+      // The create/hold operation performs the authoritative availability
+      // transaction. Avoid a second full list query here; this removes a
+      // noticeable delay while preserving protection against double booking.
+      if (selected && selectedPreviewRows.length <= 1) {
+        navigate(checkoutUrl(selected));
+        return;
+      }
+      if (selectedPreviewRows.length && selectedPreviewCanAccommodate) {
+        navigate(combinedCheckoutUrl());
+        return;
+      }
+      setReserveMessage(error || "Select an available unit from the search results to continue.");
+    } finally {
+      setReserveChecking(false);
     }
-    setReserveMessage(
-      busy
-        ? "Checking availability. Please wait."
-        : error || "Select an available unit from the search results to continue.",
-    );
   }
   return (
     <section id="availability" aria-label="Available units" className="-mt-3 scroll-mt-24 bg-white">
@@ -399,6 +505,11 @@ export default function IndividualUnitPicker({
             Try again
           </button>
         </div>
+      )}
+      {showLiveRows && !busy && !error && units?.length === 0 && (
+        <p role="status" className="py-3 text-sm text-[var(--color-muted-text)]">
+          No units are available for these dates and guests.
+        </p>
       )}
       <h2 className="sr-only">
         {showLiveRows ? "Available units for your stay" : "Explore units"}
@@ -535,9 +646,11 @@ export default function IndividualUnitPicker({
                         <strong className="text-[var(--color-navy)]">Reservation terms:</strong>{" "}
                         {unit.available
                           ? "Review the full terms before payment."
-                          : bookingEnabled
+                          : bookingEnabled && !user
                             ? "Sign in to check live availability."
-                            : "Reservations are not open yet."}
+                            : bookingEnabled
+                              ? "Review the full terms before payment."
+                              : "Reservations are not open yet."}
                       </p>
                     </div>
                   </td>
@@ -556,13 +669,17 @@ export default function IndividualUnitPicker({
                         onChange={(event) => {
                           const quantity = Number(event.target.value);
                           if (showLiveRows) {
+                            // Individual-unit booking is a single-unit flow. Clear
+                            // the previous row before selecting the new one so
+                            // switching units cannot carry both into checkout.
+                            setSelectedQuantities(quantity ? { [unit.id]: quantity } : {});
                             setSelectedId(quantity ? unit.id : "");
                             setSelectedQuantity(quantity);
-                          } else
-                            setSelectedQuantities((current) => ({
-                              ...current,
-                              [unit.id]: quantity,
-                            }));
+                          } else {
+                            // Keep the preview/legacy path consistent with the
+                            // live path: one selected unit type at a time.
+                            setSelectedQuantities(quantity ? { [unit.id]: quantity } : {});
+                          }
                         }}
                         className="focus-ring min-h-10 rounded-lg border border-[var(--color-navy)] bg-white px-3 text-sm"
                       >
@@ -587,17 +704,30 @@ export default function IndividualUnitPicker({
         >
           <div className="sticky top-24">
             <h3 className="font-display text-xl text-[var(--color-navy)]">Your selection</h3>
-            {selected ? (
+            {selected && selectedPreviewRows.length <= 1 ? (
               <>
                 <p className="mt-4 text-sm font-semibold">{selected.unitName}</p>
-                <p className="mt-2 text-2xl font-semibold">{formatINR(selected.totalAmount)}</p>
-                <p className="mt-1 text-xs">Total for your stay</p>
+                <p className="mt-1 text-2xl font-semibold">{formatINR(selected.totalAmount)}</p>
+                <p className="mt-1 text-xs font-semibold text-[var(--color-muted-text)]">Total price</p>
+                <div className="mt-3 border-t border-[var(--color-border)] pt-3 text-xs text-[var(--color-muted-text)]">
+                  <p>Check-in: {formatStayDate(checkIn)}</p>
+                  <p className="mt-1">Check-out: {formatStayDate(checkOut)}</p>
+                </div>
+                <div className="mt-4 border-t border-[var(--color-border)] pt-3 text-xs leading-5">
+                  <p className="font-semibold text-[var(--color-navy)]">Let&apos;s go to the next step</p>
+                  <p className="mt-1">You won&apos;t be charged yet.</p>
+                  <p className="mt-3 font-semibold text-[var(--color-navy)]">Your package:</p>
+                  <p className="mt-1">Guests: {guests}</p>
+                  <p>Review availability and reservation terms before payment.</p>
+                </div>
                 <button
                   type="button"
-                  className="focus-ring mt-5 block rounded-lg bg-[var(--color-navy)] px-4 py-3 text-center text-sm font-semibold !text-white"
-                  onClick={requestReservation}
+                  className="focus-ring mt-5 block h-11 w-full rounded-xl bg-[var(--color-navy)] px-6 py-2.5 text-center text-sm font-semibold !text-white transition hover:bg-[var(--color-navy)] disabled:cursor-not-allowed disabled:bg-[#98a2b3] disabled:opacity-100"
+                  onClick={() => void requestReservation()}
+                  disabled={!canReserve || reserveChecking}
+                  aria-label="Reserve this unit"
                 >
-                  Reserve this unit
+                  I&apos;ll Reserve
                 </button>
               </>
             ) : selectedPreviewRows.length ? (
@@ -617,15 +747,14 @@ export default function IndividualUnitPicker({
                   ))}
                 </div>
                   <p className="mt-3 text-sm text-[var(--color-muted-text)]">
-                    {selectedPreviewCount} {selectedPreviewCount === 1 ? "room" : "rooms"} for
+                    {selectedPreviewCount} {selectedPreviewCount === 1 ? "Cottage" : "Cottages"} for
                   </p>
+                  <p className="mt-1 text-xs font-semibold text-[var(--color-muted-text)]">Total price</p>
                   <p className="mt-1 text-2xl font-semibold">{formatINR(selectedPreviewTotal)}</p>
-                  <p className="mt-1 text-xs text-[var(--color-muted-text)]">
-                    Estimated total including commission
-                  </p>
-                  <p className="mt-1 text-xs text-[var(--color-muted-text)]">
-                    Applicable taxes and fees are confirmed at checkout.
-                  </p>
+                  <div className="mt-3 border-t border-[var(--color-border)] pt-3 text-xs text-[var(--color-muted-text)]">
+                    <p>Check-in: {formatStayDate(checkIn)}</p>
+                    <p className="mt-1">Check-out: {formatStayDate(checkOut)}</p>
+                  </div>
                 <p className="mt-2 text-xs">
                   Capacity {selectedPreviewCapacity} of {guests} guests · {selectedPreviewCount}{" "}
                   cottage{selectedPreviewCount === 1 ? "" : "s"}
@@ -640,11 +769,12 @@ export default function IndividualUnitPicker({
                   </div>
                 <button
                   type="button"
-                  disabled={!selectedPreviewCanAccommodate}
-                  onClick={requestReservation}
-                  className="mt-5 w-full rounded-lg bg-[var(--color-navy)] px-4 py-3 text-sm font-semibold text-white disabled:opacity-50"
+                  onClick={() => void requestReservation()}
+                  disabled={!canReserve || reserveChecking}
+                  aria-label="Reserve this unit"
+                  className="focus-ring mt-5 h-11 w-full rounded-xl bg-[var(--color-navy)] px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-[var(--color-navy)] disabled:cursor-not-allowed disabled:bg-[#98a2b3] disabled:opacity-100"
                 >
-                    I&apos;ll reserve
+                    I&apos;ll Reserve
                 </button>
               </>
             ) : (
@@ -656,17 +786,14 @@ export default function IndividualUnitPicker({
                 </p>
                 <button
                   type="button"
-                  disabled={busy}
-                  onClick={requestReservation}
-                  className="mt-5 w-full rounded-lg bg-[var(--color-navy)] px-4 py-3 text-sm font-semibold text-white disabled:opacity-50"
+                  disabled={!canReserve || busy || reserveChecking}
+                  onClick={() => void requestReservation()}
+                  className="focus-ring mt-5 h-11 w-full rounded-xl bg-[var(--color-navy)] px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-[var(--color-navy)] disabled:cursor-not-allowed disabled:bg-[#98a2b3] disabled:opacity-100"
                 >
-                  {busy ? "Checking availability..." : "Reserve this unit"}
+                  {busy || reserveChecking ? "Checking availability..." : "Reserve this unit"}
                 </button>
               </>
             )}
-            <p className="mt-4 text-xs leading-5 text-[var(--color-muted-text)]">
-              You will review your booking before paying. Each booking reserves one named unit.
-            </p>
           </div>
         </aside>
       </div>

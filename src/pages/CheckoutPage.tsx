@@ -6,24 +6,105 @@ import {
   startBooking,
   type GuestDetails,
 } from "@/services/bookingService";
-import { startIndividualBooking } from "@/services/individualBookingService";
+import { getProfileDetails } from "@/services/authService";
+import {
+  startIndividualBooking,
+  startMultiIndividualBooking,
+  individualCommand,
+} from "@/services/individualBookingService";
 import { useEffect, useState } from "react";
 import { Modal } from "@/components/Modal";
 import { publicPropertyRepository } from "@/services/propertyService";
+import { validateCoupon } from "@/services/couponService";
 import type { Property } from "@/types/property";
+import { formatINR } from "@/utils/format";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 
-export function CheckoutPage() {
-  const { propertyId = "" } = useParams();
+export function CheckoutPage({ propertyIdOverride }: { propertyIdOverride?: string } = {}) {
+  const { propertyId: routePropertyId = "" } = useParams();
+  const propertyId = propertyIdOverride ?? routePropertyId;
   const [params] = useSearchParams();
   const { user, isConfigured } = useAuth();
   const navigate = useNavigate();
-  const [guest, setGuest] = useState<GuestDetails>({
-    fullName: user?.displayName ?? "",
-    email: user?.email ?? "",
-    phone: "",
+  const checkoutDraftKey = `stayco-checkout-draft:${propertyId}:${params.toString()}`;
+  const [guest, setGuest] = useState<GuestDetails>(() => {
+    const fallback = {
+      fullName: user?.displayName ?? "",
+      email: user?.email ?? "",
+      phone: "",
+    };
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(checkoutDraftKey) ?? "null");
+      return saved?.guest && typeof saved.guest === "object"
+        ? {
+            fullName: typeof saved.guest.fullName === "string" ? saved.guest.fullName : fallback.fullName,
+            email: typeof saved.guest.email === "string" ? saved.guest.email : fallback.email,
+            phone: typeof saved.guest.phone === "string" ? saved.guest.phone : fallback.phone,
+          }
+        : fallback;
+    } catch {
+      return fallback;
+    }
   });
-  const [accepted, setAccepted] = useState(false);
+  useEffect(() => {
+    if (!user) return;
+    let active = true;
+    void getProfileDetails()
+      .then((profile) => {
+        if (!active) return;
+        setGuest((current) => ({
+          fullName: current.fullName || profile.displayName || user.displayName || "",
+          email: current.email || user.email || "",
+          phone:
+            current.phone || profile.mobileNumber || profile.alternateMobileNumber || user.phoneNumber || "",
+        }));
+      })
+      .catch(() => {
+        if (!active) return;
+        setGuest((current) => ({
+          ...current,
+          email: current.email || user.email || "",
+          phone: current.phone || user.phoneNumber || "",
+        }));
+      });
+    return () => {
+      active = false;
+    };
+  }, [user]);
+  const [accepted, setAccepted] = useState(() => {
+    try {
+      return JSON.parse(sessionStorage.getItem(checkoutDraftKey) ?? "null")?.accepted === true;
+    } catch {
+      return false;
+    }
+  });
+  const [couponCode, setCouponCode] = useState(() => {
+    try {
+      return JSON.parse(sessionStorage.getItem(checkoutDraftKey) ?? "null")?.couponCode ?? "";
+    } catch {
+      return "";
+    }
+  });
+  const [couponMessage, setCouponMessage] = useState("");
+  const [couponPercent, setCouponPercent] = useState<number | null>(null);
+  const [couponBusy, setCouponBusy] = useState(false);
+  function applyCoupon() {
+    setCouponBusy(true);
+    setCouponMessage("");
+    void validateCoupon(couponCode, propertyId)
+      .then((result) => {
+        setCouponPercent(result.discountPercent);
+        setCouponMessage(`${result.discountPercent}% discount will be applied.`);
+      })
+      .catch((reason) => {
+        setCouponPercent(null);
+        setCouponMessage(reason instanceof Error ? reason.message : "Coupon is not valid.");
+      })
+      .finally(() => setCouponBusy(false));
+  }
+  useEffect(() => {
+    sessionStorage.setItem(checkoutDraftKey, JSON.stringify({ guest, accepted, couponCode }));
+  }, [checkoutDraftKey, guest, accepted, couponCode]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState("");
@@ -74,16 +155,39 @@ export function CheckoutPage() {
   const infants = Math.max(0, Number(params.get("infants") ?? 0));
   const propertyTitle = params.get("propertyTitle") ?? "Your selected stay";
   const bookingMode = params.get("bookingMode") === "request" ? "request" : "instant";
-  let selectedUnits: { name: string; quantity: number }[] = [];
+  let selectedUnits: {
+    name: string;
+    quantity: number;
+    unitId?: string;
+    unitTypeId?: string;
+    pricePerNight?: number;
+    maxGuests?: number;
+  }[] = [];
   try {
     const parsed = JSON.parse(params.get("unitSelections") ?? "[]");
     if (Array.isArray(parsed))
       selectedUnits = parsed
         .filter(
-          (unit): unit is { name: string; quantity: number } =>
+          (unit): unit is {
+            name: string;
+            quantity: number;
+            unitId?: string;
+            unitTypeId?: string;
+            pricePerNight?: number;
+            maxGuests?: number;
+          } =>
             typeof unit?.name === "string" && Number(unit?.quantity) > 0,
         )
-        .map((unit) => ({ name: unit.name, quantity: Number(unit.quantity) }));
+        .map((unit) => ({
+          name: unit.name,
+          quantity: Number(unit.quantity),
+          ...(typeof unit.unitId === "string" ? { unitId: unit.unitId } : {}),
+          ...(typeof unit.unitTypeId === "string" ? { unitTypeId: unit.unitTypeId } : {}),
+          ...(Number.isFinite(Number(unit.pricePerNight))
+            ? { pricePerNight: Number(unit.pricePerNight) }
+            : {}),
+          ...(Number.isFinite(Number(unit.maxGuests)) ? { maxGuests: Number(unit.maxGuests) } : {}),
+        }));
   } catch {
     selectedUnits = [];
   }
@@ -120,6 +224,23 @@ export function CheckoutPage() {
         />
       </section>
     );
+  const nights = checkoutNights(checkIn, checkOut);
+  const selectedUnitCount =
+    selectedUnits.reduce((total, unit) => total + unit.quantity, 0) || (params.get("unitId") ? 1 : 1);
+  const unitRateAmount = selectedUnits.length && selectedUnits.every((unit) => unit.pricePerNight != null)
+    ? selectedUnits.reduce((total, unit) => total + (unit.pricePerNight ?? 0) * unit.quantity, 0)
+    : (Number.isFinite(Number(params.get("unitPrice"))) && Number(params.get("unitPrice")) > 0
+      ? Number(params.get("unitPrice"))
+      : Number(property?.pricePerNight ?? 0)) * selectedUnitCount;
+  const unitsAmount = unitRateAmount * nights;
+  const cleaningCharges = Math.max(0, Number(property?.cleaningFee ?? 0));
+  const gstPercent = Math.max(0, Number(property?.taxPercent ?? 0));
+  const gstAmount = Math.round(((unitsAmount + cleaningCharges) * gstPercent) / 100);
+  const totalAmount = unitsAmount + cleaningCharges + gstAmount;
+  const discountAmount = couponPercent
+    ? Math.floor((totalAmount * couponPercent) / 100)
+    : 0;
+  const finalPrice = totalAmount - discountAmount;
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (!accepted) {
@@ -148,10 +269,56 @@ export function CheckoutPage() {
         checkOut,
         guests,
         guestDetails: guest,
+        ...(couponPercent && couponCode.trim()
+          ? { couponCode: couponCode.trim().toUpperCase() }
+          : {}),
       };
       const unitId = params.get("unitId");
+      let multiUnitSelections = selectedUnits.flatMap((unit) =>
+        Array.from({ length: unit.quantity }, () =>
+          unit.unitId && unit.unitTypeId
+            ? { unitId: unit.unitId, unitTypeId: unit.unitTypeId }
+            : null,
+        ),
+      ).filter((unit): unit is { unitId: string; unitTypeId: string } => unit !== null);
+      if (selectedUnits.length && multiUnitSelections.length !== selectedUnits.reduce((total, unit) => total + unit.quantity, 0)) {
+        const available = await individualCommand<{
+          units: { unitId: string; unitTypeId: string; unitName: string; available: boolean }[];
+        }>("list", { propertyId, checkIn, checkOut, guests });
+        const used = new Set<string>();
+        multiUnitSelections = [];
+        for (const selectedUnit of selectedUnits) {
+          const matches = available.units.filter(
+            (unit) => unit.available && unit.unitName === selectedUnit.name && !used.has(unit.unitId),
+          );
+          if (matches.length < selectedUnit.quantity)
+            throw new Error(`The selected ${selectedUnit.name} is no longer available.`);
+          matches.slice(0, selectedUnit.quantity).forEach((unit) => {
+            used.add(unit.unitId);
+            multiUnitSelections.push({ unitId: unit.unitId, unitTypeId: unit.unitTypeId });
+          });
+        }
+      }
       setProgress("Preparing your booking...");
-      const started = unitId
+      const started = multiUnitSelections.length > 1
+        ? await startMultiIndividualBooking(
+            {
+              ...details,
+              unitSelections: multiUnitSelections,
+              idempotencyKey: requestKey,
+            },
+            setProgress,
+          )
+        : selectedUnits.length
+        ? await startMultiIndividualBooking(
+            {
+              ...details,
+              unitSelections: multiUnitSelections,
+              idempotencyKey: requestKey,
+            },
+            setProgress,
+          )
+        : unitId
         ? await startIndividualBooking(
             {
               ...details,
@@ -179,16 +346,23 @@ export function CheckoutPage() {
         },
         guest,
       );
-      navigate(`/booking/success?bookingId=${started.bookingId}`);
+      // Payment verification has completed successfully. Go straight to the
+      // booking confirmation instead of leaving the guest on an intermediate
+      // "payment submitted" screen.
+      navigate(`/booking/${started.bookingId}`, { replace: true });
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "We could not start this booking.");
       if (params.get("unitId")) return;
-      navigate(`/booking/failed?propertyId=${propertyId}`, {
+      const checkoutPath = `/checkout/${propertyId}?${params.toString()}`;
+      navigate(
+        `/booking/failed?propertyId=${encodeURIComponent(propertyId)}&checkout=${encodeURIComponent(checkoutPath)}`,
+        {
         replace: true,
         state: {
           error: reason instanceof Error ? reason.message : "Payment failed.",
         },
-      });
+        },
+      );
     } finally {
       setBusy(false);
     }
@@ -375,6 +549,76 @@ export function CheckoutPage() {
             <dd>{bookingMode === "request" ? "Host approval" : "Instant booking"}</dd>
           </div>
         </dl>
+        <div className="mt-4 rounded-2xl border border-[var(--color-border)] bg-white p-3">
+          <label className="text-xs font-semibold text-[var(--color-navy)]">
+            Coupon code
+            <div className="mt-2 flex gap-2">
+              <input
+                value={couponCode}
+                onChange={(event) => {
+                  setCouponCode(event.target.value.toUpperCase());
+                  setCouponPercent(null);
+                  setCouponMessage("");
+                }}
+                placeholder="Enter code"
+                aria-label="Coupon code"
+                className="focus-ring min-w-0 flex-1 rounded-lg border border-[var(--color-border-strong)] px-2.5 py-2 text-sm font-normal"
+              />
+              <button
+                type="button"
+                disabled={couponBusy || !couponCode.trim()}
+                onClick={applyCoupon}
+                className="rounded-lg bg-[var(--color-navy)] px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"
+              >
+                {couponBusy ? "Checking..." : "Apply"}
+              </button>
+            </div>
+          </label>
+          {couponMessage ? (
+            <p className={`mt-2 text-xs ${couponPercent ? "text-emerald-700" : "text-red-700"}`}>
+              {couponMessage}
+            </p>
+          ) : null}
+        </div>
+        <div
+          id="checkout-price-details"
+          data-price-breakdown="checkout"
+          className="mt-6 rounded-2xl border border-[var(--color-border)] bg-white p-4"
+        >
+          <h3 className="text-base font-semibold text-[var(--color-navy)]">Price details</h3>
+          <dl className="mt-3 space-y-2 text-sm text-[var(--color-muted-text)]">
+            <div className="flex justify-between gap-4">
+              <dt>
+                Units × {nights} night{nights === 1 ? "" : "s"}
+              </dt>
+              <dd className="text-right text-[var(--color-navy)]">{formatINR(unitsAmount)}</dd>
+            </div>
+            <div className="flex justify-between gap-4">
+              <dt>GST ({gstPercent}%)</dt>
+              <dd className="text-right text-[var(--color-navy)]">{formatINR(gstAmount)}</dd>
+            </div>
+            {cleaningCharges > 0 ? (
+              <div className="flex justify-between gap-4">
+                <dt>Cleaning charges</dt>
+                <dd className="text-right text-[var(--color-navy)]">{formatINR(cleaningCharges)}</dd>
+              </div>
+            ) : null}
+            <div className="flex justify-between gap-4 border-t border-[var(--color-border)] pt-2 font-semibold text-[var(--color-navy)]">
+              <dt>Total amount</dt>
+              <dd className="text-right">{formatINR(totalAmount)}</dd>
+            </div>
+            {couponPercent ? (
+              <div className="flex justify-between gap-4 text-emerald-700">
+                <dt>Discount ({couponPercent}%)</dt>
+                <dd className="text-right">−{formatINR(discountAmount)}</dd>
+              </div>
+            ) : null}
+            <div className="flex justify-between gap-4 text-base font-semibold text-[var(--color-navy)]">
+              <dt>Final price</dt>
+              <dd className="text-right">{formatINR(finalPrice)}</dd>
+            </div>
+          </dl>
+        </div>
         <p className="mt-6 text-xs leading-5 text-[var(--color-muted-text)]">
           Razorpay test checkout appears only after a server-created order. StayCo never receives
           card or UPI details.
@@ -382,6 +626,13 @@ export function CheckoutPage() {
       </aside>
     </section>
   );
+}
+
+function checkoutNights(checkIn: string, checkOut: string) {
+  const start = Date.parse(`${checkIn}T00:00:00Z`);
+  const end = Date.parse(`${checkOut}T00:00:00Z`);
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return 1;
+  return Math.max(1, Math.round((end - start) / 86_400_000));
 }
 
 function Field({

@@ -665,15 +665,56 @@ export function AdminRefundsPage() {
 export function AdminPayoutsPage() {
   const { data, error, refresh } = useRecord("payouts");
   const rows = (data?.rows ?? []) as Data[];
+  function downloadReport() {
+    if (!rows.length) return;
+    const fields = [
+      "Booking",
+      "Property",
+      "Owner",
+      "Check-in",
+      "Check-out",
+      "Gross",
+      "Commission",
+      "Owner net",
+      "Payout status",
+      "Payment status",
+    ];
+    const values = rows.map((row) => [
+      row.reference,
+      row.propertyName,
+      row.ownerId,
+      row.checkIn,
+      row.checkOut,
+      row.gross,
+      row.commission,
+      row.net,
+      row.payoutStatus,
+      row.paymentStatus,
+    ]);
+    const csv = [fields, ...values]
+      .map((line) => line.map((value) => `"${String(value ?? "").replace(/"/g, '""')}"`).join(","))
+      .join("\r\n");
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `stayco-payout-report-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
   return (
     <Shell title="Payouts" error={error}>
       <div className="ops-toolbar">
         <p>
           Preview owner earnings after payment collection, checkout, commission, and refund holds.
         </p>
-        <button type="button" onClick={refresh}>
-          Refresh
-        </button>
+        <div className="flex gap-2">
+          <button type="button" onClick={refresh}>
+            Refresh
+          </button>
+          <button type="button" onClick={downloadReport} disabled={!rows.length}>
+            Download report
+          </button>
+        </div>
       </div>
       {!data ? (
         !error && <p role="status">Calculating payout preview...</p>

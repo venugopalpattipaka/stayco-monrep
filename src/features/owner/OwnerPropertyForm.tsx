@@ -3,7 +3,6 @@ import { useAuth } from "@/features/auth/AuthProvider";
 import {
   deletePropertyImage,
   uploadPendingPropertyImage,
-  uploadPropertyImage,
   validatePropertyImage,
 } from "@/services/imageUploadService";
 import {
@@ -267,7 +266,8 @@ export function OwnerPropertyForm({
       }
       try {
         setMessage(`Uploading ${file.name}...`);
-        const image = await (activeProperty ? uploadPropertyImage : uploadPendingPropertyImage)(
+        // Owner-submitted media stays private until an approved publication flow promotes it.
+        const image = await uploadPendingPropertyImage(
           user.uid,
           draftId,
           file,

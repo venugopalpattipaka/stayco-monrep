@@ -1,6 +1,7 @@
 import { DeleteObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { getAuth } from "firebase-admin/auth";
+import { getFirestore } from "firebase-admin/firestore";
 import { defineSecret } from "firebase-functions/params";
 import { onRequest } from "firebase-functions/https";
 
@@ -80,7 +81,11 @@ function roles(claims: Record<string, unknown>) {
 
 function isStaff(claims: Record<string, unknown>) {
   return roles(claims).some(
-    (role) => role === "super_admin" || role.endsWith("_admin") || role === "property_reviewer",
+    (role) =>
+      role === "super_admin" ||
+      role === "operations_admin" ||
+      role === "property_reviewer" ||
+      role === "content_manager",
   );
 }
 
@@ -92,8 +97,18 @@ function pathSegments(path: unknown) {
   return segments;
 }
 
-function canManagePublicPropertyPath(path: string[], uid: string, claims: Record<string, unknown>) {
-  return path.length === 4 && path[0] === "property-images" && (path[1] === uid || isStaff(claims));
+async function canManagePublicPropertyPath(
+  path: string[],
+  uid: string,
+  claims: Record<string, unknown>,
+) {
+  if (path.length !== 4 || path[0] !== "property-images") return false;
+  const property = await getFirestore().collection("properties").doc(path[2]).get();
+  if (!property.exists) return false;
+  const data = property.data() ?? {};
+  if (data.status !== "published" || data.approvalStatus !== "approved") return false;
+  if (typeof data.ownerId !== "string" || data.ownerId !== path[1]) return false;
+  return path[1] === uid ? data.ownerId === uid : isStaff(claims);
 }
 
 function publicObjectUrl(path: string) {
@@ -131,7 +146,10 @@ export const mediaUpload = onRequest(
     }
 
     const path = pathSegments(request.body?.path ?? request.body?.suggestedPath);
-    if (!path || !canManagePublicPropertyPath(path, decoded.uid, decoded as Record<string, unknown>)) {
+    if (
+      !path ||
+      !(await canManagePublicPropertyPath(path, decoded.uid, decoded as Record<string, unknown>))
+    ) {
       response.status(403).json({ error: "This account cannot manage that media path." });
       return;
     }
@@ -147,8 +165,8 @@ export const mediaUpload = onRequest(
 
       const contentType = request.body?.contentType;
       const size = Number(request.body?.size);
-      if (typeof contentType !== "string" || !contentType.startsWith("image/")) {
-        response.status(400).json({ error: "Only image uploads are supported." });
+      if (!/^(image\/(jpeg|png|webp))$/i.test(String(contentType))) {
+        response.status(400).json({ error: "Only JPEG, PNG, and WebP uploads are supported." });
         return;
       }
       if (!Number.isSafeInteger(size) || size < 1 || size > 10 * 1024 * 1024) {

@@ -342,8 +342,8 @@ export function AccountShell({ title, children }: { title: string; children: Rea
     }`;
   return (
     <section className="px-4 py-6 sm:px-6">
-      <div className="mx-auto grid max-w-5xl gap-5 md:grid-cols-[190px_1fr]">
-        <aside>
+      <div className="mx-auto grid w-full max-w-7xl gap-6 lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-8">
+        <aside className="hidden lg:block">
           <p className="text-xs font-semibold uppercase tracking-[0.22em] text-[var(--color-amber)]">
             Your account
           </p>
@@ -356,6 +356,8 @@ export function AccountShell({ title, children }: { title: string; children: Rea
                   ["Bookings", "/host/bookings"],
                   ["Calendar", "/host/calendar"],
                   ["Earnings", "/host/earnings"],
+                  ["Reports", "/host/reports"],
+                  ["Coupons", "/host/coupons"],
                   ["Profile", "/account/profile"],
                   ["Wishlist", "/account/wishlist"],
                 ].map(([label, to]) => (
@@ -405,7 +407,7 @@ export function AccountShell({ title, children }: { title: string; children: Rea
             ) : null}
           </nav>
         </aside>
-        <div className="min-w-0 rounded-[24px] border border-[var(--color-border)] bg-white p-4 shadow-[0_18px_55px_rgba(27,46,75,0.08)] sm:p-5">
+        <div className="min-w-0 rounded-[24px] border border-[var(--color-border)] bg-white p-4 shadow-[0_18px_55px_rgba(27,46,75,0.08)] sm:p-6">
           <h1 className="font-display text-4xl text-[var(--color-navy)]">{title}</h1>
           <div className="mt-6">{children}</div>
         </div>

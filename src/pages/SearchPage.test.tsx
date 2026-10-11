@@ -23,7 +23,7 @@ function Location() {
 it("switches from default list to grid and back while retaining search details", () => {
   render(
     <MemoryRouter
-      initialEntries={["/search?destination=Goa&guests=3&adults=2&children=1&checkIn=2026-10-01"]}
+      initialEntries={["/search?destination=Goa&guests=3&adults=2&children=1&checkIn=2026-10-15"]}
     >
       <SearchPage />
       <Location />
@@ -38,7 +38,7 @@ it("switches from default list to grid and back while retaining search details",
   expect(params.get("destination")).toBe("Goa");
   expect(params.get("adults")).toBe("2");
   expect(params.get("children")).toBe("1");
-  expect(params.get("checkIn")).toBe("2026-10-01");
+  expect(params.get("checkIn")).toBe("2026-10-15");
   fireEvent.click(screen.getByRole("button", { name: "List" }));
   expect(screen.getByTestId("results-layout").textContent).toBe("list");
   expect(screen.getByRole("button", { name: "List" }).getAttribute("aria-pressed")).toBe("true");

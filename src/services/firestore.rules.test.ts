@@ -335,4 +335,77 @@ describe("Firestore access rules", () => {
     await assertFails(updateDoc(userDocument, { status: "suspended" }));
     await assertFails(updateDoc(userDocument, { emailVerified: true }));
   });
+  emulatorTest("limits availability reads and reviews to legitimate bookings", async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), "properties", "availability-public"), {
+        ownerId: "availability-owner",
+        status: "published",
+        approvalStatus: "approved",
+      });
+      await setDoc(doc(context.firestore(), "properties", "availability-draft"), {
+        ownerId: "availability-owner",
+        status: "draft",
+        approvalStatus: "pending",
+      });
+      await setDoc(doc(context.firestore(), "availabilityDays", "public-day"), {
+        propertyId: "availability-public",
+        status: "available",
+      });
+      await setDoc(doc(context.firestore(), "availabilityDays", "draft-day"), {
+        propertyId: "availability-draft",
+        status: "available",
+      });
+      await setDoc(doc(context.firestore(), "bookings", "confirmed-booking"), {
+        guestId: "review-guest",
+        propertyId: "availability-public",
+        status: "confirmed",
+      });
+    });
+    await assertSucceeds(
+      getDoc(
+        doc(
+          testEnv.unauthenticatedContext().firestore(),
+          "availabilityDays",
+          "public-day",
+        ),
+      ),
+    );
+    await assertFails(
+      getDoc(
+        doc(
+          testEnv.authenticatedContext("review-guest", { role: "guest" }).firestore(),
+          "availabilityDays",
+          "draft-day",
+        ),
+      ),
+    );
+    await assertSucceeds(
+      setDoc(
+        doc(
+          testEnv.authenticatedContext("review-guest", { role: "guest" }).firestore(),
+          "reviews",
+          "review-1",
+        ),
+        {
+          authorId: "review-guest",
+          propertyId: "availability-public",
+          bookingId: "confirmed-booking",
+          status: "pending",
+          body: "A comfortable and well-managed stay.",
+        },
+      ),
+    );
+    await assertFails(
+      setDoc(
+        doc(testEnv.authenticatedContext("review-outsider", { role: "guest" }).firestore(), "reviews", "review-2"),
+        {
+          authorId: "review-outsider",
+          propertyId: "availability-public",
+          bookingId: "confirmed-booking",
+          status: "pending",
+          body: "Forged review",
+        },
+      ),
+    );
+  });
 });

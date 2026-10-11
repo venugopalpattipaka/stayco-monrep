@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import type { ReactNode } from "react";
+import { MemoryRouter, Route, Routes, useLocation, useSearchParams } from "react-router-dom";
 const api = vi.hoisted(() => ({ call: vi.fn() }));
 const auth = vi.hoisted(() => ({ user: { uid: "guest" } as { uid: string } | null }));
 vi.mock("@/features/auth/AuthProvider", () => ({ useAuth: () => auth }));
@@ -22,6 +23,10 @@ const props = {
 function CheckoutLocation() {
   return <p>{useLocation().search}</p>;
 }
+function PropertyRoute({ children }: { children: ReactNode }) {
+  const [params] = useSearchParams();
+  return params.get("checkout") === "1" ? <CheckoutLocation /> : children;
+}
 it("resumes the selected unit after login only after checking live availability", async () => {
   api.call.mockResolvedValue({
     units: [
@@ -40,9 +45,12 @@ it("resumes the selected unit after login only after checking live availability"
       <Routes>
         <Route
           path="/properties/p"
-          element={<IndividualUnitPicker {...props} adults={2} children={2} bookingEnabled />}
+          element={
+            <PropertyRoute>
+              <IndividualUnitPicker {...props} adults={2} children={2} bookingEnabled />
+            </PropertyRoute>
+          }
         />
-        <Route path="/checkout/p" element={<CheckoutLocation />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -80,11 +88,13 @@ it("shows unit types that can participate in a valid capacity combination", () =
   expect(screen.getByText("Small")).toBeTruthy();
   expect(screen.getByText("Family")).toBeTruthy();
   expect(screen.queryByRole("checkbox")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Reserve this unit" }));
-  expect(screen.getByRole("alert").textContent).toContain("Reservations are not open");
+  expect(screen.getByRole("button", { name: "Reserve this unit" })).toHaveProperty(
+    "disabled",
+    true,
+  );
   expect(api.call).not.toHaveBeenCalled();
 });
-it("shows a date prompt instead of opening checkout when dates are missing", () => {
+it("keeps reservation disabled when dates are missing", () => {
   render(
     <MemoryRouter>
       <IndividualUnitPicker
@@ -97,10 +107,9 @@ it("shows a date prompt instead of opening checkout when dates are missing", () 
     </MemoryRouter>,
   );
 
-  fireEvent.click(screen.getByRole("button", { name: "Reserve this unit" }));
-
-  expect(screen.getByRole("alert").textContent).toBe(
-    "please select check-in and check-out dates to see the availability",
+  expect(screen.getByRole("button", { name: "Reserve this unit" })).toHaveProperty(
+    "disabled",
+    true,
   );
   expect(screen.queryByText("Choose your stay dates")).toBeNull();
 });
@@ -118,10 +127,9 @@ it("does not redirect an unauthenticated guest before dates are selected", () =>
     </MemoryRouter>,
   );
 
-  fireEvent.click(screen.getByRole("button", { name: "Reserve this unit" }));
-
-  expect(screen.getByRole("alert").textContent).toBe(
-    "please select check-in and check-out dates to see the availability",
+  expect(screen.getByRole("button", { name: "Reserve this unit" })).toHaveProperty(
+    "disabled",
+    true,
   );
   expect(screen.queryByText("Sign in or create an account")).toBeNull();
 });
@@ -143,6 +151,28 @@ it("updates the selected preview quantity and reservation summary", () => {
   expect(screen.getByText("Capacity 12 of 4 guests · 2 cottages")).toBeTruthy();
   expect(screen.getAllByText("₹8,640").length).toBeGreaterThan(0);
 });
+it("clears the previous preview unit when another unit is selected", () => {
+  render(
+    <MemoryRouter>
+      <IndividualUnitPicker
+        {...props}
+        bookingEnabled={false}
+        previewUnits={[
+          { name: "A frame", quantity: 1, maxGuests: 5, pricePerNight: 5000 },
+          { name: "Kerala", quantity: 1, maxGuests: 8, pricePerNight: 12000 },
+        ]}
+      />
+    </MemoryRouter>,
+  );
+  const first = screen.getByRole("combobox", { name: "Quantity of A frame" });
+  const second = screen.getByRole("combobox", { name: "Quantity of Kerala" });
+  fireEvent.change(first, { target: { value: "1" } });
+  fireEvent.change(second, { target: { value: "1" } });
+  expect(first).toHaveProperty("value", "0");
+  expect(second).toHaveProperty("value", "1");
+  expect(screen.getByText("Kerala × 1")).toBeTruthy();
+  expect(screen.queryByText("A frame × 1")).toBeNull();
+});
 it("only offers units returned as available by the server", async () => {
   api.call.mockResolvedValue({
     units: [
@@ -160,8 +190,15 @@ it("only offers units returned as available by the server", async () => {
   render(
     <MemoryRouter>
       <Routes>
-        <Route path="/" element={<IndividualUnitPicker {...props} bookingEnabled />} />
-        <Route path="/checkout/p" element={<CheckoutLocation />} />
+        <Route
+          path="/"
+          element={
+            <PropertyRoute>
+              <IndividualUnitPicker {...props} bookingEnabled />
+            </PropertyRoute>
+          }
+        />
+        <Route path="/properties/p" element={<CheckoutLocation />} />
       </Routes>
     </MemoryRouter>,
   );
@@ -176,7 +213,7 @@ it("only offers units returned as available by the server", async () => {
   });
   expect(screen.getByRole("button", { name: "Reserve this unit" })).toHaveProperty(
     "disabled",
-    false,
+    true,
   );
 });
 
@@ -194,8 +231,15 @@ it("selects only one live unit and updates the reservation to the latest unit", 
   render(
     <MemoryRouter>
       <Routes>
-        <Route path="/" element={<IndividualUnitPicker {...props} bookingEnabled />} />
-        <Route path="/checkout/p" element={<CheckoutLocation />} />
+        <Route
+          path="/"
+          element={
+            <PropertyRoute>
+              <IndividualUnitPicker {...props} bookingEnabled />
+            </PropertyRoute>
+          }
+        />
+        <Route path="/properties/p" element={<CheckoutLocation />} />
       </Routes>
     </MemoryRouter>,
   );

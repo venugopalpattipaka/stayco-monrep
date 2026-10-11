@@ -46,6 +46,7 @@ import { BookingDetailsPage } from "@/pages/BookingDetailsPage";
 import { BookingResultPage } from "@/pages/BookingResultPage";
 import { OwnerBookingsPage } from "@/pages/OwnerBookingsPage";
 import OwnerEarningsPage from "@/pages/OwnerEarningsPage";
+import HostReports from "@/HostReports";
 import { AdminRoute } from "@/features/auth/AdminRoute";
 import { AdminPage } from "@/pages/AdminPage";
 import { RoleManagementPage } from "@/pages/RoleManagementPage";
@@ -53,6 +54,7 @@ import { AdminUnavailablePage } from "@/pages/AdminUnavailablePage";
 import { AdminDashboardPage } from "@/pages/AdminDashboardPage";
 import { AdminStaffProfilePage } from "@/pages/AdminStaffProfilePage";
 import { AdminPropertyDetailPage } from "@/pages/AdminPropertyDetailPage";
+import CouponManagementPage from "@/pages/CouponManagementPage";
 import { createBrowserRouter, Navigate } from "react-router-dom";
 
 export const router = createBrowserRouter([
@@ -286,6 +288,14 @@ export const router = createBrowserRouter([
         ),
       },
       {
+        path: "admin/coupons",
+        element: (
+          <AdminRoute>
+            <CouponManagementPage />
+          </AdminRoute>
+        ),
+      },
+      {
         path: "admin/stay-types",
         element: (
           <AdminRoute permission="settings.manage">
@@ -378,6 +388,22 @@ export const router = createBrowserRouter([
         element: (
           <OwnerRoute>
             <OwnerEarningsPage />
+          </OwnerRoute>
+        ),
+      },
+      {
+        path: "host/reports",
+        element: (
+          <OwnerRoute>
+            <HostReports />
+          </OwnerRoute>
+        ),
+      },
+      {
+        path: "host/coupons",
+        element: (
+          <OwnerRoute>
+            <CouponManagementPage hostMode />
           </OwnerRoute>
         ),
       },

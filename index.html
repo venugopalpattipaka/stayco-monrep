@@ -1,17 +1,42 @@
 <!doctype html>
-<html lang="<!-- figma:lang -->">
+<html lang="en">
   <head>
     <!-- figma:head-start -->
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>StayCo | Curated private stays</title>
-    <meta name="description" content="Curated private stays for memorable getaways." />
-    <meta name="robots" content="noindex,nofollow" />
+    <title>StayCo | Curated private stays in India</title>
+    <meta
+      name="description"
+      content="Discover private villas, farmstays and cottages for considered getaways with StayCo."
+    />
+    <meta name="robots" content="index,follow" />
+    <link rel="canonical" href="https://stayco.app/" />
+    <meta property="og:title" content="StayCo | Curated private stays in India" />
+    <meta
+      property="og:description"
+      content="Discover private villas, farmstays and cottages for considered getaways with StayCo."
+    />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://stayco.app/" />
+    <meta name="twitter:card" content="summary_large_image" />
     <!-- figma:head-end -->
   </head>
   <body>
     <!-- figma:body-start -->
     <div id="root"></div>
+    <script>
+      const firebaseHosts = [
+        "stayco-37344.web.app",
+        "stayco-37344.firebaseapp.com",
+      ];
+      const cloudflarePreviewHost = window.location.hostname.endsWith(".stayco-web.pages.dev");
+
+      if (firebaseHosts.includes(window.location.hostname) || cloudflarePreviewHost) {
+        window.location.replace(
+          `https://stayco.app${window.location.pathname}${window.location.search}${window.location.hash}`,
+        );
+      }
+    </script>
     <script type="module" src="/src/main.tsx"></script>
     <!-- figma:body-end -->
   </body>

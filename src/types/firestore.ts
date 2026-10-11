@@ -153,6 +153,9 @@ export type AvailabilityDayDocument = FirestoreRecord & {
   bookingId: string | null;
   price: number | null;
   minimumStay: number | null;
+  bookingDetailsName?: string | null;
+  bookingPurpose?: string | null;
+  blockReason?: string | null;
 };
 export type WishlistDocument = FirestoreRecord & {
   userId: string;

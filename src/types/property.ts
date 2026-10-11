@@ -62,6 +62,7 @@ export type Property = {
   cancellationPolicy: string;
   instantBook: boolean;
   individualUnitBookingEnabled?: boolean;
+  inventoryVersion?: number;
   units?: PropertyUnitPreview[];
   verified?: boolean;
   starRating?: number;

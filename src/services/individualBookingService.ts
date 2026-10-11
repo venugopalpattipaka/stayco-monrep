@@ -41,3 +41,25 @@ export async function startIndividualBooking(
   onProgress?.("Preparing your secure payment order...");
   return individualCommand<BookingStart>("startPayment", { bookingId: created.bookingId });
 }
+
+export async function startMultiIndividualBooking(
+  input: {
+    propertyId: string;
+    checkIn: string;
+    checkOut: string;
+    guests: number;
+    guestDetails: GuestDetails;
+    unitSelections: { unitId: string; unitTypeId: string }[];
+    idempotencyKey: string;
+  },
+  onProgress?: (message: string) => void,
+) {
+  onProgress?.("Checking availability and reserving your selected units...");
+  const created = await individualCommand<{ bookingId: string }>("create", {
+    ...input,
+    acceptedTerms: true,
+    acceptedCancellation: true,
+  });
+  onProgress?.("Preparing your secure payment order...");
+  return individualCommand<BookingStart>("startPayment", { bookingId: created.bookingId });
+}

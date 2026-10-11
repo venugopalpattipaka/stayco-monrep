@@ -64,6 +64,24 @@ export function readableAuthError(error: unknown) {
       "We could not reach the sign-in service. Check your connection and try again.",
     "auth/operation-not-allowed":
       "Firebase rejected phone sign-in. Confirm Phone Authentication is enabled and India (+91) is allowed in the SMS region policy.",
+    "auth/invalid-phone-number":
+      "Enter a valid mobile number with its country code, for example +91 79937 56362.",
+    "auth/quota-exceeded":
+      "SMS sign-in has reached its limit. Please wait and try again later.",
+    "auth/captcha-check-failed":
+      "The security check could not be completed. Refresh the page and try again.",
+    "auth/invalid-app-credential":
+      "Firebase could not verify this browser for SMS sign-in. Refresh the page and try again.",
+    "auth/missing-app-credential":
+      "The SMS security check did not load. Refresh the page and try again.",
+    "auth/app-not-authorized":
+      "This staging website is not authorised for phone sign-in. Add its domain in Firebase Authentication settings.",
+    "auth/recaptcha-not-enabled":
+      "Phone sign-in needs reCAPTCHA enabled in the staging Firebase project.",
+    "auth/internal-error":
+      "Firebase could not start SMS verification. In staging, enable the Phone provider under Authentication → Sign-in method, then confirm stayo-staging.web.app is an authorised domain.",
+    "auth/missing-phone-number":
+      "Enter a valid mobile number with its country code.",
     "auth/unauthorized-domain":
       "This website is not authorised for Firebase sign-in. Please contact StayCo support.",
     "auth/invalid-api-key":

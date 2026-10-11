@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.inventoryCommand = exports.InventoryService = void 0;
+exports.ownerAvailabilityBlock = exports.inventoryCommand = exports.InventoryService = void 0;
 const firestore_1 = require("firebase-admin/firestore");
 const https_1 = require("firebase-functions/https");
 const zod_1 = require("zod");
@@ -11,6 +11,8 @@ const dates = (checkIn, checkOut) => {
     const result = [];
     for (let cursor = new Date(`${checkIn}T00:00:00Z`), end = new Date(`${checkOut}T00:00:00Z`); cursor < end; cursor.setUTCDate(cursor.getUTCDate() + 1))
         result.push(cursor.toISOString().slice(0, 10));
+    if (!result.length && checkIn === checkOut)
+        result.push(checkIn);
     return result;
 };
 const requestSchema = zod_1.z
@@ -68,27 +70,28 @@ class InventoryService {
     }
     async checkAvailability(raw) {
         const input = requestSchema.parse(raw);
-        const result = await this.db.runTransaction(async (tx) => {
-            await this.assertPropertyAccess(tx, input.propertyId);
-            const type = await this.assertCatalogue(tx, input);
-            const refs = dates(input.checkIn, input.checkOut).map((date) => this.db.doc(`unitInventoryDays/${inventoryKey(input.propertyId, input.unitTypeId, input.unitId ?? null, date)}`));
-            const snapshots = await Promise.all(refs.map((ref) => tx.get(ref)));
-            const capacity = input.unitId ? 1 : Number(type.get("quantity") ?? 0);
-            const availableQuantity = Math.min(capacity, ...snapshots.map((snap) => {
-                const value = snap.data() ?? {};
-                return (capacity -
-                    Number(value.bookedQuantity ?? 0) -
-                    Number(value.heldQuantity ?? 0) -
-                    Number(value.blockedQuantity ?? 0));
-            }));
-            return {
-                available: availableQuantity >= input.quantity,
-                availableQuantity,
-                capacity,
-                inventoryVersion: 2,
-            };
-        });
-        return result;
+        return this.db.runTransaction((tx) => this.checkAvailabilityInTransaction(input, tx));
+    }
+    async checkAvailabilityInTransaction(raw, tx) {
+        const input = requestSchema.parse(raw);
+        await this.assertPropertyAccess(tx, input.propertyId);
+        const type = await this.assertCatalogue(tx, input);
+        const refs = dates(input.checkIn, input.checkOut).map((date) => this.db.doc(`unitInventoryDays/${inventoryKey(input.propertyId, input.unitTypeId, input.unitId ?? null, date)}`));
+        const snapshots = await Promise.all(refs.map((ref) => tx.get(ref)));
+        const capacity = input.unitId ? 1 : Number(type.get("quantity") ?? 0);
+        const availableQuantity = Math.min(capacity, ...snapshots.map((snap) => {
+            const value = snap.data() ?? {};
+            return (capacity -
+                Number(value.bookedQuantity ?? 0) -
+                Number(value.heldQuantity ?? 0) -
+                Number(value.blockedQuantity ?? 0));
+        }));
+        return {
+            available: availableQuantity >= input.quantity,
+            availableQuantity,
+            capacity,
+            inventoryVersion: 2,
+        };
     }
     transact(work, tx) {
         return tx ? work(tx) : this.db.runTransaction(work);
@@ -201,6 +204,106 @@ class InventoryService {
                 expiresAt: input.expiresAt.toDate().toISOString(),
                 inventoryVersion: 2,
             };
+        }, transaction);
+    }
+    async createInventoryHolds(raw, transaction) {
+        const inputs = raw.map((value) => requestSchema
+            .safeExtend({
+            bookingId: validation_js_1.documentIdSchema,
+            idempotencyKey: zod_1.z.string().min(16).max(128),
+            expiresAt: zod_1.z.instanceof(firestore_1.Timestamp),
+        })
+            .parse(value));
+        return this.transact(async (tx) => {
+            if (!inputs.length)
+                throw new https_1.HttpsError("invalid-argument", "Select at least one unit.");
+            await this.assertPropertyAccess(tx, inputs[0].propertyId);
+            if (inputs.some((input) => input.propertyId !== inputs[0].propertyId))
+                throw new https_1.HttpsError("invalid-argument", "All selected units must belong to one property.");
+            if (inputs.some((input) => input.expiresAt.toMillis() <= this.now()))
+                throw new https_1.HttpsError("invalid-argument", "Hold deadline must be in the future.");
+            const datesByInput = inputs.map((input) => dates(input.checkIn, input.checkOut));
+            const types = await Promise.all(inputs.map((input) => this.assertCatalogue(tx, input)));
+            const holdRefs = inputs.map((input) => this.db.doc(`inventoryHolds/${input.bookingId}`));
+            const holds = await Promise.all(holdRefs.map((ref) => tx.get(ref)));
+            const dayRefs = inputs.map((input, index) => datesByInput[index].map((date) => this.db.doc(`unitInventoryDays/${inventoryKey(input.propertyId, input.unitTypeId, input.unitId ?? null, date)}`)));
+            const allocationRefs = inputs.map((input, index) => datesByInput[index].map((date) => this.db.doc(`inventoryAllocations/${allocationKey(input.bookingId, input.unitTypeId, input.unitId ?? null, date)}`)));
+            const daySnapshots = await Promise.all(dayRefs.flat().map((ref) => tx.get(ref)));
+            const allocationSnapshots = await Promise.all(allocationRefs.flat().map((ref) => tx.get(ref)));
+            let dayOffset = 0;
+            let allocationOffset = 0;
+            inputs.forEach((input, index) => {
+                if (holds[index].exists || datesByInput[index].some((_, dateIndex) => allocationSnapshots[allocationOffset + dateIndex].exists))
+                    throw new https_1.HttpsError("already-exists", "Existing allocations require reconciliation.");
+                const capacity = input.unitId ? 1 : Number(types[index].get("quantity") ?? 0);
+                datesByInput[index].forEach((_, dateIndex) => {
+                    const value = daySnapshots[dayOffset + dateIndex].data() ?? {};
+                    if (Number(value.bookedQuantity ?? 0) +
+                        Number(value.heldQuantity ?? 0) +
+                        Number(value.blockedQuantity ?? 0) +
+                        input.quantity > capacity)
+                        throw new https_1.HttpsError("aborted", "One or more selected units are no longer available.");
+                });
+                dayOffset += datesByInput[index].length;
+                allocationOffset += datesByInput[index].length;
+            });
+            dayOffset = 0;
+            for (let inputIndex = 0; inputIndex < inputs.length; inputIndex += 1) {
+                const input = inputs[inputIndex];
+                const holdRef = holdRefs[inputIndex];
+                const identity = JSON.stringify([
+                    input.propertyId,
+                    input.unitTypeId,
+                    input.unitId ?? null,
+                    input.quantity,
+                    input.checkIn,
+                    input.checkOut,
+                ]);
+                tx.create(holdRef, {
+                    ...input,
+                    unitId: input.unitId ?? null,
+                    identity,
+                    status: "held",
+                    createdBy: this.actor.uid,
+                    createdAt: firestore_1.FieldValue.serverTimestamp(),
+                    updatedAt: firestore_1.FieldValue.serverTimestamp(),
+                });
+                const capacity = input.unitId ? 1 : Number(types[inputIndex].get("quantity") ?? 0);
+                datesByInput[inputIndex].forEach((date, dateIndex) => {
+                    const value = daySnapshots[dayOffset + dateIndex].data() ?? {};
+                    tx.set(dayRefs[inputIndex][dateIndex], {
+                        propertyId: input.propertyId,
+                        unitTypeId: input.unitTypeId,
+                        unitId: input.unitId ?? null,
+                        date,
+                        capacity,
+                        heldQuantity: Number(value.heldQuantity ?? 0) + input.quantity,
+                        bookedQuantity: Number(value.bookedQuantity ?? 0),
+                        blockedQuantity: Number(value.blockedQuantity ?? 0),
+                        updatedAt: firestore_1.FieldValue.serverTimestamp(),
+                    }, { merge: true });
+                    tx.create(allocationRefs[inputIndex][dateIndex], {
+                        bookingId: input.bookingId,
+                        propertyId: input.propertyId,
+                        unitTypeId: input.unitTypeId,
+                        unitId: input.unitId ?? null,
+                        quantity: input.quantity,
+                        date,
+                        status: "held",
+                        expiresAt: input.expiresAt,
+                        idempotencyKey: input.idempotencyKey,
+                        createdAt: firestore_1.FieldValue.serverTimestamp(),
+                        updatedAt: firestore_1.FieldValue.serverTimestamp(),
+                    });
+                });
+                dayOffset += datesByInput[inputIndex].length;
+            }
+            return inputs.map((input) => ({
+                bookingId: input.bookingId,
+                status: "held",
+                expiresAt: input.expiresAt.toDate().toISOString(),
+                inventoryVersion: 2,
+            }));
         }, transaction);
     }
     async confirmBookingAllocation(bookingId, input, tx) {
@@ -445,4 +548,64 @@ exports.inventoryCommand = (0, https_1.onCall)({ region: "asia-south1" }, async 
         .safeExtend({ action: zod_1.z.literal("availability") })
         .parse(request.data);
     return new InventoryService((0, firestore_1.getFirestore)(), actor).checkAvailability(data);
+});
+/** Owner-only calendar blocks for individual units. */
+exports.ownerAvailabilityBlock = (0, https_1.onCall)({ region: "asia-south1" }, async (request) => {
+    if (!request.auth)
+        throw new https_1.HttpsError("unauthenticated", "Sign in to continue.");
+    const input = zod_1.z
+        .object({
+        action: zod_1.z.enum(["block", "unblock"]),
+        propertyId: validation_js_1.documentIdSchema,
+        unitId: validation_js_1.documentIdSchema.optional(),
+        unitIds: zod_1.z.array(validation_js_1.documentIdSchema).min(1).max(100).optional(),
+        checkIn: zod_1.z.string(),
+        checkOut: zod_1.z.string(),
+        blockId: validation_js_1.documentIdSchema,
+        reason: zod_1.z.string().trim().min(1).max(500).optional(),
+        bookingDetailsName: zod_1.z.string().trim().max(120).optional(),
+        bookingPurpose: zod_1.z.string().trim().max(300).optional(),
+    })
+        .strict()
+        .parse(request.data);
+    const db = (0, firestore_1.getFirestore)();
+    const property = await db.doc(`properties/${input.propertyId}`).get();
+    if (!property.exists || property.get("ownerId") !== request.auth.uid)
+        throw new https_1.HttpsError("permission-denied", "Property access denied.");
+    const unitIds = input.unitIds ?? (input.unitId ? [input.unitId] : []);
+    if (!unitIds.length)
+        throw new https_1.HttpsError("invalid-argument", "Select a unit or the entire property.");
+    const service = new InventoryService(db, { uid: request.auth.uid, role: "owner" });
+    const results = [];
+    for (const unitId of unitIds) {
+        const unit = await db.doc(`propertyUnits/${unitId}`).get();
+        if (!unit.exists || unit.get("propertyId") !== input.propertyId)
+            throw new https_1.HttpsError("permission-denied", "Unit access denied.");
+        const base = {
+            propertyId: input.propertyId,
+            unitTypeId: String(unit.get("unitTypeId")),
+            unitId,
+            checkIn: input.checkIn,
+            checkOut: input.checkOut,
+            blockId: `${input.blockId}-${unitId}`,
+        };
+        const result = input.action === "block"
+            ? await service.blockInventoryDates({ ...base, reason: input.reason ?? "Owner reservation" })
+            : await service.unblockInventoryDates(base);
+        await db.doc(`availabilityDays/${input.propertyId}_${unitId}_${input.checkIn}`).set({
+            propertyId: input.propertyId,
+            unitId,
+            date: input.checkIn,
+            status: input.action === "block" ? "held" : "available",
+            bookingId: null,
+            blockReason: input.action === "block" ? "owner" : null,
+            bookingDetailsName: input.action === "block" ? input.bookingDetailsName ?? null : null,
+            bookingPurpose: input.action === "block" ? input.bookingPurpose ?? null : null,
+            price: null,
+            minimumStay: null,
+            updatedAt: firestore_1.FieldValue.serverTimestamp(),
+        }, { merge: true });
+        results.push(result);
+    }
+    return results[results.length - 1];
 });

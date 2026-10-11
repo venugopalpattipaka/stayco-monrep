@@ -39,6 +39,7 @@ export const adminNavigation: AdminNavigationItem[] = [
   { label: "Settings", to: "/admin/settings", permission: "settings.manage" },
   { label: "Stay Types", to: "/admin/stay-types", permission: "settings.manage" },
   { label: "Mail templates", to: "/admin/mail-templates", permission: "properties.review" },
+  { label: "Coupons", to: "/admin/coupons" },
   {
     label: "System health",
     to: "/admin/system-health",

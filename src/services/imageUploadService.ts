@@ -90,7 +90,8 @@ async function uploadToMediaGateway(
   };
 }
 export function validatePropertyImage(file: File) {
-  if (!file.type.startsWith("image/")) return "Choose an image file.";
+  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type.toLowerCase()))
+    return "Choose a JPG, PNG or WebP image.";
   if (file.size > maximumBytes) return "Images must be smaller than 10 MB.";
   return null;
 }

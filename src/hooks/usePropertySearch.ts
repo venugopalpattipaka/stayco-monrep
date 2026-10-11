@@ -9,6 +9,7 @@ import {
 } from "@/services/locationSearch";
 import type { Property, SearchFilters } from "@/types/property";
 import { withCommission } from "@/utils/format";
+import { validateSearchDateRange } from "@/services/availabilityService";
 import { useEffect, useRef, useState } from "react";
 
 type SearchState = {
@@ -56,19 +57,30 @@ export function usePropertySearch(filters: SearchFilters) {
 
   useEffect(() => {
     let active = true;
+    const dateError = validateSearchDateRange(filters.checkIn, filters.checkOut);
+    if (dateError || (filters.guests !== null && (!Number.isInteger(filters.guests) || filters.guests < 1))) {
+      setState({
+        data: [],
+        error: dateError ?? "Guest count must be at least one.",
+        isLoading: false,
+        notice: null,
+      });
+      return () => {
+        active = false;
+      };
+    }
     setState((current) => ({ ...current, isLoading: true, error: null }));
     const load = async () => {
       const items = new Map<string, Property>();
-      let cursor: Awaited<ReturnType<typeof publicPropertyRepository.search>>["cursor"] = null;
-      const visitedCursors = new Set<string>();
-      do {
-        const result = await publicPropertyRepository.search(filters, cursor ?? undefined);
-        if (!active) return;
-        result.items.forEach((item) => items.set(item.id, item));
-        if (result.cursor && visitedCursors.has(result.cursor.id)) break;
-        if (result.cursor) visitedCursors.add(result.cursor.id);
-        cursor = result.cursor;
-      } while (cursor);
+      const startedAt = performance.now();
+      const result = await publicPropertyRepository.search(filters);
+      console.info("[search.performance]", {
+        durationMs: Math.round(performance.now() - startedAt),
+        candidateProperties: result.items.length,
+        hasDates: Boolean(filters.checkIn && filters.checkOut),
+      });
+      if (!active) return;
+      result.items.forEach((item) => items.set(item.id, item));
       const candidates = [...items.values()];
       const destination = filters.destination.trim();
       let data = candidates;
@@ -103,7 +115,7 @@ export function usePropertySearch(filters: SearchFilters) {
             }),
             anchor,
           );
-          notice = `No properties found in ${destination}, however consider nearby destinations within ${nearbyFallbackRadiusKm} km.`;
+          notice = `No stays in ${destination},`;
         } else {
           data = [];
           notice = `No properties found in ${destination}, and nearby destinations could not be located.`;

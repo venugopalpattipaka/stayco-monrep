@@ -26,6 +26,11 @@ service cloud.firestore {
     function canViewAudit() { return canOperate() || isFinanceAdmin(); }
     function isSelf(userId) { return signedIn() && request.auth.uid == userId; }
     function ownsProperty(propertyId) { return isOwner() && get(/databases/$(database)/documents/properties/$(propertyId)).data.ownerId == request.auth.uid; }
+    function ownsAvailabilityUnit(propertyId, unitId) {
+      return signedIn()
+        && get(/databases/$(database)/documents/propertyUnits/$(unitId)).data.propertyId == propertyId
+        && get(/databases/$(database)/documents/propertyUnits/$(unitId)).data.ownerId == request.auth.uid;
+    }
     function publicProperty() { return resource.data.status == 'published' && resource.data.approvalStatus == 'approved'; }
     function isPublicProperty(propertyId) { return get(/databases/$(database)/documents/properties/$(propertyId)).data.status == 'published' && get(/databases/$(database)/documents/properties/$(propertyId)).data.approvalStatus == 'approved'; }
 
@@ -82,11 +87,32 @@ service cloud.firestore {
     match /unitInventoryDays/{id} { allow read: if canReviewProperties() || (signedIn() && isPublicProperty(resource.data.propertyId)); allow write: if false; }
     match /inventoryAllocations/{id} { allow read: if canOperate(); allow write: if false; }
     match /availabilityDays/{id} {
-      allow read: if isPublicProperty(resource.data.propertyId) || signedIn();
-      allow create: if ownsProperty(request.resource.data.propertyId) && legacyInventory(request.resource.data.propertyId) && request.resource.data.status != 'booked';
-      allow update, delete: if ownsProperty(resource.data.propertyId) && legacyInventory(resource.data.propertyId) && resource.data.status != 'booked';
+      allow read: if isPublicProperty(resource.data.propertyId)
+        || ownsProperty(resource.data.propertyId)
+        || canReviewProperties();
+      allow create: if ownsProperty(request.resource.data.propertyId)
+        && request.resource.data.status != 'booked'
+        && (legacyInventory(request.resource.data.propertyId)
+          || (request.resource.data.unitId is string && ownsAvailabilityUnit(request.resource.data.propertyId, request.resource.data.unitId)));
+      allow update: if ownsProperty(resource.data.propertyId)
+        && resource.data.status != 'booked'
+        && request.resource.data.status != 'booked'
+        && request.resource.data.propertyId == resource.data.propertyId
+        && request.resource.data.unitId == resource.data.unitId
+        && (legacyInventory(resource.data.propertyId)
+          || ownsAvailabilityUnit(resource.data.propertyId, resource.data.unitId));
+      allow delete: if ownsProperty(resource.data.propertyId)
+        && resource.data.status != 'booked'
+        && (legacyInventory(resource.data.propertyId)
+          || ownsAvailabilityUnit(resource.data.propertyId, resource.data.unitId));
     }
-    match /wishlists/{id} { allow read, delete: if isSelf(resource.data.userId); allow create: if signedIn() && request.resource.data.userId == request.auth.uid; allow update: if false; }
+    match /wishlists/{id} {
+      allow read, delete: if isSelf(resource.data.userId);
+      allow create: if signedIn() && request.resource.data.userId == request.auth.uid;
+      allow update: if signedIn()
+        && resource.data.userId == request.auth.uid
+        && request.resource.data.userId == request.auth.uid;
+    }
     match /bookingRequests/{id} { allow read: if isSelf(resource.data.guestId) || canOperate() || ownsProperty(resource.data.propertyId); allow write: if false; }
     match /bookingHolds/{id} { allow read: if isSelf(resource.data.guestId) || canOperate(); allow write: if false; }
     // Owner booking queries filter by ownerId. Keep the direct check here so
@@ -95,7 +121,23 @@ service cloud.firestore {
     match /bookingCheckInCodes/{id} { allow read: if isSelf(resource.data.guestId); allow write: if false; }
     match /bookingEvents/{id} { allow read: if canOperate() || isSelf(resource.data.guestId) || ownsProperty(resource.data.propertyId); allow write: if false; }
     match /payments/{id} { allow read: if isSelf(resource.data.guestId) || canViewFinance(); allow write: if false; }
-    match /reviews/{id} { allow read: if true; allow create: if signedIn() && request.resource.data.authorId == request.auth.uid; allow update, delete: if false; }
+    match /reviews/{id} {
+        allow read: if true;
+        allow create: if signedIn()
+          && request.resource.data.keys().hasOnly(['authorId', 'propertyId', 'bookingId', 'status', 'body', 'createdAt'])
+          && request.resource.data.authorId == request.auth.uid
+          && request.resource.data.propertyId is string
+          && request.resource.data.bookingId is string
+          && request.resource.data.status == 'pending'
+          && request.resource.data.body is string
+          && request.resource.data.body.size() >= 1
+          && request.resource.data.body.size() <= 2000
+          && exists(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId))
+          && get(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.guestId == request.auth.uid
+          && get(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.propertyId == request.resource.data.propertyId
+          && get(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.status == 'confirmed';
+        allow update, delete: if false;
+      }
     match /notifications/{id} {
       allow read: if isSelf(resource.data.userId) || canManagePlatform();
       allow update: if isSelf(resource.data.userId)

@@ -11,6 +11,8 @@ const verifySchema = emailSchema.extend({ code: z.string().trim().regex(/^\d{6}$
 const challengeLifetimeMs = 10 * 60_000;
 const resendCooldownMs = 60_000;
 const maxAttempts = 5;
+const rateWindowMs = 10 * 60_000;
+const maxRequestsPerWindow = 5;
 
 function normalizedEmail(value: string) {
   return value.trim().toLowerCase();
@@ -18,6 +20,14 @@ function normalizedEmail(value: string) {
 
 function challengeId(email: string) {
   return createHash("sha256").update(email).digest("hex");
+}
+
+function clientId(request: { rawRequest?: { ip?: string } }) {
+  return request.rawRequest?.ip?.trim() || "unknown";
+}
+
+function rateLimitId(value: string) {
+  return createHash("sha256").update(value).digest("hex");
 }
 
 function codeHash(email: string, salt: string, code: string) {
@@ -58,10 +68,19 @@ export const requestEmailOtp = onCall(
     const email = normalizedEmail(parsed.data.email);
     const db = getFirestore();
     const ref = db.doc(`emailOtpChallenges/${challengeId(email)}`);
+    const rateRef = db.doc(`emailOtpRateLimits/${rateLimitId(clientId(request))}`);
     const now = Date.now();
     const code = String(randomInt(100000, 1_000_000));
     const salt = randomBytes(16).toString("hex");
     await db.runTransaction(async (transaction) => {
+      const rateSnapshot = await transaction.get(rateRef);
+      const rateData = rateSnapshot.data() ?? {};
+      const storedWindowStart = Number(rateData.windowStartMs ?? now);
+      const windowStart = now - storedWindowStart >= rateWindowMs ? now : storedWindowStart;
+      const requestCount = now === windowStart ? 0 : Number(rateData.count ?? 0);
+      if (requestCount >= maxRequestsPerWindow) {
+        throw new HttpsError("resource-exhausted", "Too many OTP requests. Try again later.");
+      }
       const existing = await transaction.get(ref);
       const lastSentAtMs = Number(existing.data()?.lastSentAtMs ?? 0);
       if (now - lastSentAtMs < resendCooldownMs)
@@ -75,6 +94,7 @@ export const requestEmailOtp = onCall(
         attempts: 0,
         createdAt: FieldValue.serverTimestamp(),
       });
+      transaction.set(rateRef, { windowStartMs: windowStart, count: requestCount + 1, updatedAt: now }, { merge: true });
     });
     try {
       await sendOtpEmail(email, code);
@@ -93,7 +113,8 @@ export const verifyEmailOtp = onCall(
     const parsed = verifySchema.safeParse(request.data);
     if (!parsed.success) throw new HttpsError("invalid-argument", "Enter the six-digit code.");
     const email = normalizedEmail(parsed.data.email);
-    const ref = getFirestore().doc(`emailOtpChallenges/${challengeId(email)}`);
+    const db = getFirestore();
+    const ref = db.doc(`emailOtpChallenges/${challengeId(email)}`);
     const snapshot = await ref.get();
     const data = snapshot.data();
     if (!snapshot.exists || !data || Number(data.expiresAtMs) < Date.now()) {
@@ -104,7 +125,13 @@ export const verifyEmailOtp = onCall(
     const expected = Buffer.from(String(data.codeHash ?? ""), "hex");
     const actual = Buffer.from(codeHash(email, String(data.salt ?? ""), parsed.data.code), "hex");
     if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
-      await ref.update({ attempts: attempts + 1 });
+      await db.runTransaction(async (transaction) => {
+        const current = await transaction.get(ref);
+        const currentData = current.data();
+        const currentAttempts = Number(currentData?.attempts ?? 0);
+        if (!current.exists || !currentData || currentAttempts >= maxAttempts) return;
+        transaction.update(ref, { attempts: currentAttempts + 1 });
+      });
       throw new HttpsError("permission-denied", "That code is not correct.");
     }
     await ref.delete();
@@ -119,7 +146,7 @@ export const verifyEmailOtp = onCall(
         isNewUser = true;
       } else throw error;
     }
-    const userRef = getFirestore().doc(`users/${account.uid}`);
+    const userRef = db.doc(`users/${account.uid}`);
     const profile = await userRef.get();
     await userRef.set(
       {

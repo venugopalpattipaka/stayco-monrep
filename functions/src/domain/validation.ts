@@ -18,7 +18,7 @@ export const dateSchema = z
   }, "Invalid calendar date.");
 export const dateRangeSchema = z
   .object({ checkIn: dateSchema, checkOut: dateSchema })
-  .refine(({ checkIn, checkOut }) => checkOut > checkIn, "Check-out must follow check-in.");
+  .refine(({ checkIn, checkOut }) => checkOut >= checkIn, "Check-out cannot be before check-in.");
 const capacityFields = {
   maxGuests: positiveInt,
   baseGuests: positiveInt,
@@ -100,7 +100,7 @@ export const bookingRequestSchema = z
       .strict(),
   })
   .strict()
-  .refine((v) => v.checkOut > v.checkIn, "Check-out must follow check-in.");
+  .refine((v) => v.checkOut >= v.checkIn, "Check-out cannot be before check-in.");
 export const bookingHoldSchema = z
   .object({ booking: bookingRequestSchema, expiresAtMillis: z.number().int().positive() })
   .strict();

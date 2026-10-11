@@ -13,11 +13,19 @@ const verifySchema = emailSchema.extend({ code: zod_1.z.string().trim().regex(/^
 const challengeLifetimeMs = 10 * 60000;
 const resendCooldownMs = 60000;
 const maxAttempts = 5;
+const rateWindowMs = 10 * 60000;
+const maxRequestsPerWindow = 5;
 function normalizedEmail(value) {
     return value.trim().toLowerCase();
 }
 function challengeId(email) {
     return (0, node_crypto_1.createHash)("sha256").update(email).digest("hex");
+}
+function clientId(request) {
+    return request.rawRequest?.ip?.trim() || "unknown";
+}
+function rateLimitId(value) {
+    return (0, node_crypto_1.createHash)("sha256").update(value).digest("hex");
 }
 function codeHash(email, salt, code) {
     return (0, node_crypto_1.createHash)("sha256").update(`${email}:${salt}:${code}`).digest("hex");
@@ -55,10 +63,19 @@ exports.requestEmailOtp = (0, https_1.onCall)({ region: "asia-south1", secrets: 
     const email = normalizedEmail(parsed.data.email);
     const db = (0, firestore_1.getFirestore)();
     const ref = db.doc(`emailOtpChallenges/${challengeId(email)}`);
+    const rateRef = db.doc(`emailOtpRateLimits/${rateLimitId(clientId(request))}`);
     const now = Date.now();
     const code = String((0, node_crypto_1.randomInt)(100000, 1000000));
     const salt = (0, node_crypto_1.randomBytes)(16).toString("hex");
     await db.runTransaction(async (transaction) => {
+        const rateSnapshot = await transaction.get(rateRef);
+        const rateData = rateSnapshot.data() ?? {};
+        const storedWindowStart = Number(rateData.windowStartMs ?? now);
+        const windowStart = now - storedWindowStart >= rateWindowMs ? now : storedWindowStart;
+        const requestCount = now === windowStart ? 0 : Number(rateData.count ?? 0);
+        if (requestCount >= maxRequestsPerWindow) {
+            throw new https_1.HttpsError("resource-exhausted", "Too many OTP requests. Try again later.");
+        }
         const existing = await transaction.get(ref);
         const lastSentAtMs = Number(existing.data()?.lastSentAtMs ?? 0);
         if (now - lastSentAtMs < resendCooldownMs)
@@ -72,6 +89,7 @@ exports.requestEmailOtp = (0, https_1.onCall)({ region: "asia-south1", secrets: 
             attempts: 0,
             createdAt: firestore_1.FieldValue.serverTimestamp(),
         });
+        transaction.set(rateRef, { windowStartMs: windowStart, count: requestCount + 1, updatedAt: now }, { merge: true });
     });
     try {
         await sendOtpEmail(email, code);
@@ -89,7 +107,8 @@ exports.verifyEmailOtp = (0, https_1.onCall)({ region: "asia-south1", timeoutSec
     if (!parsed.success)
         throw new https_1.HttpsError("invalid-argument", "Enter the six-digit code.");
     const email = normalizedEmail(parsed.data.email);
-    const ref = (0, firestore_1.getFirestore)().doc(`emailOtpChallenges/${challengeId(email)}`);
+    const db = (0, firestore_1.getFirestore)();
+    const ref = db.doc(`emailOtpChallenges/${challengeId(email)}`);
     const snapshot = await ref.get();
     const data = snapshot.data();
     if (!snapshot.exists || !data || Number(data.expiresAtMs) < Date.now()) {
@@ -101,7 +120,14 @@ exports.verifyEmailOtp = (0, https_1.onCall)({ region: "asia-south1", timeoutSec
     const expected = Buffer.from(String(data.codeHash ?? ""), "hex");
     const actual = Buffer.from(codeHash(email, String(data.salt ?? ""), parsed.data.code), "hex");
     if (expected.length !== actual.length || !(0, node_crypto_1.timingSafeEqual)(expected, actual)) {
-        await ref.update({ attempts: attempts + 1 });
+        await db.runTransaction(async (transaction) => {
+            const current = await transaction.get(ref);
+            const currentData = current.data();
+            const currentAttempts = Number(currentData?.attempts ?? 0);
+            if (!current.exists || !currentData || currentAttempts >= maxAttempts)
+                return;
+            transaction.update(ref, { attempts: currentAttempts + 1 });
+        });
         throw new https_1.HttpsError("permission-denied", "That code is not correct.");
     }
     await ref.delete();
@@ -119,7 +145,7 @@ exports.verifyEmailOtp = (0, https_1.onCall)({ region: "asia-south1", timeoutSec
         else
             throw error;
     }
-    const userRef = (0, firestore_1.getFirestore)().doc(`users/${account.uid}`);
+    const userRef = db.doc(`users/${account.uid}`);
     const profile = await userRef.get();
     await userRef.set({
         email,
