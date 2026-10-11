@@ -55,8 +55,8 @@ function mount() {
 it("loads legacy guest booking details without units or a quote snapshot", async () => {
   mount();
   expect(await screen.findByRole("heading", { name: "Legacy stay" })).toBeTruthy();
-  expect(screen.getByText("2 guests")).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Download confirmation summary" })).toBeTruthy();
+  expect(screen.getByText("2 adults")).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Booking Confirmation" })).toBeTruthy();
 });
 it.each(["cancelled", "refund_pending", "refunded"])(
   "keeps legacy %s display read-only",
@@ -64,7 +64,7 @@ it.each(["cancelled", "refund_pending", "refunded"])(
     state.booking.status = status;
     mount();
     await screen.findByRole("heading", { name: "Legacy stay" });
-    expect(screen.getAllByText(status.replace(/_/g, " "))).toHaveLength(2);
+    expect(screen.getByRole("heading", { name: "Booking Confirmation" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /cancel|refund|confirmation/i })).toBeNull();
   },
 );

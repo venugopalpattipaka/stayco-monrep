@@ -24,6 +24,11 @@ describe("staging secret scopes", () => {
       count++;
       const endpoint = fn.__endpoint as { secretEnvironmentVariables?: { key: string }[] };
       const keys = (endpoint.secretEnvironmentVariables ?? []).map((s) => s.key).sort();
+      const expectedSecrets: Record<string, string[]> = {
+        requestEmailOtp: ["BREVO_API_KEY"],
+        mediaUpload: ["R2_ACCESS_KEY_ID", "R2_ACCOUNT_ID", "R2_SECRET_ACCESS_KEY"],
+        adminOperation: ["R2_ACCESS_KEY_ID", "R2_ACCOUNT_ID", "R2_SECRET_ACCESS_KEY"],
+      };
       expect(keys, name).toEqual(
         payment.has(name)
           ? [
@@ -31,7 +36,7 @@ describe("staging secret scopes", () => {
               "RAZORPAY_KEY_SECRET",
               ...(name === "razorpayWebhook" ? ["RAZORPAY_WEBHOOK_SECRET"] : []),
             ].sort()
-          : [],
+          : (expectedSecrets[name] ?? []).sort(),
       );
     }
     for (const name of [
@@ -44,7 +49,7 @@ describe("staging secret scopes", () => {
     ]) {
       expect(functions).toHaveProperty(name);
     }
-    expect(count).toBe(32);
+    expect(count).toBe(38);
   }, 15000);
 });
 
