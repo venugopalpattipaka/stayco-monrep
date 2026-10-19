@@ -175,24 +175,31 @@ function toProperty(id: string, value: OwnerPropertyDraft & Record<string, unkno
 }
 async function filterAvailable(items: Property[], filters: SearchFilters) {
   if (!filters.checkIn || !filters.checkOut || !items.length) return items;
-  const availability = await getPropertiesAvailability(
-    items.map((property) => property.id),
-    filters.checkIn,
-    filters.checkOut,
-  );
   const liveItems = items.filter(
     (property) => property.individualUnitBookingEnabled === true || property.inventoryVersion === 2,
   );
-  const liveAvailability = new Map<string, boolean>();
-  const liveResult = await listAvailableProperties({
-    propertyIds: liveItems.map((property) => property.id),
-    checkIn: filters.checkIn!,
-    checkOut: filters.checkOut!,
-    guests: Math.max(1, filters.guests ?? 1),
-  }).catch(() => null);
-  liveItems.forEach((property) => {
-    if (liveResult) liveAvailability.set(property.id, liveResult.propertyIds.includes(property.id));
-  });
+  const legacyItems = items.filter((property) => !liveItems.includes(property));
+  const [availability, liveResult] = await Promise.all([
+    getPropertiesAvailability(
+      legacyItems.map((property) => property.id),
+      filters.checkIn,
+      filters.checkOut,
+    ),
+    liveItems.length
+      ? Promise.race([
+          listAvailableProperties({
+            propertyIds: liveItems.map((property) => property.id),
+            checkIn: filters.checkIn,
+            checkOut: filters.checkOut,
+            guests: Math.max(1, filters.guests ?? 1),
+          }),
+          new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 8000)),
+        ]).catch(() => null)
+      : Promise.resolve(null),
+  ]);
+  const liveAvailability = new Map<string, boolean>(
+    liveItems.map((property) => [property.id, liveResult?.propertyIds.includes(property.id) ?? false]),
+  );
   return items.filter((property) => {
     const liveResult = liveAvailability.get(property.id);
     if (liveResult !== undefined) return liveResult;
