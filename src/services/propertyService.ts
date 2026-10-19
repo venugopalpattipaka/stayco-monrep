@@ -4,6 +4,7 @@ import { getPropertiesAvailability, hasUnavailableNight } from "@/services/avail
 import type { OwnerPropertyDraft } from "@/types/firestore";
 import type { Property, SearchFilters } from "@/types/property";
 import { withCommission } from "@/utils/format";
+import { listAvailableProperties } from "@/services/individualBookingService";
 import {
   collection,
   doc,
@@ -179,7 +180,22 @@ async function filterAvailable(items: Property[], filters: SearchFilters) {
     filters.checkIn,
     filters.checkOut,
   );
+  const liveItems = items.filter(
+    (property) => property.individualUnitBookingEnabled === true || property.inventoryVersion === 2,
+  );
+  const liveAvailability = new Map<string, boolean>();
+  const liveResult = await listAvailableProperties({
+    propertyIds: liveItems.map((property) => property.id),
+    checkIn: filters.checkIn!,
+    checkOut: filters.checkOut!,
+    guests: Math.max(1, filters.guests ?? 1),
+  }).catch(() => null);
+  liveItems.forEach((property) => {
+    if (liveResult) liveAvailability.set(property.id, liveResult.propertyIds.includes(property.id));
+  });
   return items.filter((property) => {
+    const liveResult = liveAvailability.get(property.id);
+    if (liveResult !== undefined) return liveResult;
     const unitCount =
       property.units?.reduce((total, unit) => total + Math.max(1, unit.quantity ?? 1), 0) ?? 1;
     return !hasUnavailableNight(

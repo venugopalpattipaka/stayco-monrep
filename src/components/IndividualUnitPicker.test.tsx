@@ -151,7 +151,7 @@ it("updates the selected preview quantity and reservation summary", () => {
   expect(screen.getByText("Capacity 12 of 4 guests · 2 cottages")).toBeTruthy();
   expect(screen.getAllByText("₹8,640").length).toBeGreaterThan(0);
 });
-it("clears the previous preview unit when another unit is selected", () => {
+it("keeps multiple preview unit selections independent", () => {
   render(
     <MemoryRouter>
       <IndividualUnitPicker
@@ -168,10 +168,10 @@ it("clears the previous preview unit when another unit is selected", () => {
   const second = screen.getByRole("combobox", { name: "Quantity of Kerala" });
   fireEvent.change(first, { target: { value: "1" } });
   fireEvent.change(second, { target: { value: "1" } });
-  expect(first).toHaveProperty("value", "0");
+  expect(first).toHaveProperty("value", "1");
   expect(second).toHaveProperty("value", "1");
   expect(screen.getByText("Kerala × 1")).toBeTruthy();
-  expect(screen.queryByText("A frame × 1")).toBeNull();
+  expect(screen.getByText("A frame × 1")).toBeTruthy();
 });
 it("only offers units returned as available by the server", async () => {
   api.call.mockResolvedValue({

@@ -81,9 +81,15 @@ export const individualBooking = onCall(
     timeoutSeconds: 30,
   },
   async (request) => {
-    if (!request.auth) throw new HttpsError("unauthenticated", "Sign in to book a unit.");
-    let command: {
-      action: "list" | "availability" | "create" | "startPayment" | "cancelPreview" | "cancel";
+      let command: {
+        action:
+          | "list"
+          | "search"
+          | "availability"
+          | "create"
+          | "startPayment"
+          | "cancelPreview"
+          | "cancel";
       input: unknown;
     };
     try {
@@ -91,6 +97,7 @@ export const individualBooking = onCall(
         .object({
           action: z.enum([
             "list",
+            "search",
             "availability",
             "create",
             "startPayment",
@@ -101,8 +108,12 @@ export const individualBooking = onCall(
         })
         .strict()
         .parse(request.data);
-      let actor = { uid: request.auth.uid, role: String(request.auth.token.role ?? "guest") };
-      if (!["list", "availability"].includes(command.action)) {
+      if (!request.auth && !["list", "search"].includes(command.action))
+        throw new HttpsError("unauthenticated", "Sign in to book a unit.");
+      let actor = request.auth
+        ? { uid: request.auth.uid, role: String(request.auth.token.role ?? "guest") }
+        : { uid: "public-availability", role: "guest" };
+      if (request.auth && !["list", "search", "availability"].includes(command.action)) {
         const user = await getAuth().getUser(request.auth.uid);
         if (
           user.disabled ||
@@ -113,6 +124,47 @@ export const individualBooking = onCall(
         actor = { uid: user.uid, role: String(user.customClaims?.role ?? "guest") };
       }
       const service = unitBookingService(actor);
+      if (command.action === "search") {
+        const input = z
+          .object({
+            propertyIds: z.array(documentIdSchema).min(1).max(30),
+            checkIn: z.string(),
+            checkOut: z.string(),
+            guests: z.number().int().positive(),
+          })
+          .strict()
+          .parse(command.input);
+        dateRangeSchema.parse(input);
+        const availablePropertyIds = await Promise.all(
+          [...new Set(input.propertyIds)].map(async (propertyId) => {
+            const property = await getCachedProperty(propertyId);
+            if (
+              (property.individualUnitBookingEnabled !== true && property.inventoryVersion !== 2) ||
+              property.status !== "published" ||
+              property.approvalStatus !== "approved"
+            )
+              return null;
+            const units = await getFirestore()
+              .collection("propertyUnits")
+              .where("propertyId", "==", propertyId)
+              .limit(100)
+              .get();
+            const candidates = units.docs.filter((unit) => unit.get("status") === "available");
+            const result = await service.availabilityBatch(
+              candidates.map((unit) => ({
+                propertyId,
+                checkIn: input.checkIn,
+                checkOut: input.checkOut,
+                guests: input.guests,
+                unitId: unit.id,
+                unitTypeId: String(unit.get("unitTypeId")),
+              })),
+            );
+            return result.some((unit) => unit.available) ? propertyId : null;
+          }),
+        );
+        return { propertyIds: availablePropertyIds.filter((id): id is string => Boolean(id)) };
+      }
       if (command.action === "availability") return await service.availability(command.input);
       if (command.action === "create") {
         const startedAt = Date.now();
@@ -172,7 +224,7 @@ export const individualBooking = onCall(
           catalogueQueries: 2,
           availabilityBatches: Math.ceil(candidates.length / 8),
         });
-        const response = { units: result };
+        const response = { units: result.filter((unit) => unit.available) };
         // This cache is only for fast display. The create operation still
         // performs the authoritative transactional hold and revalidation.
         availabilityListCache.set(cacheKey, {

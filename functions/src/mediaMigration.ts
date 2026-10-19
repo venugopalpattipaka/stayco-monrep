@@ -38,6 +38,8 @@ export async function migrateExistingPublicMedia(db: Firestore, initiatedBy: str
     errors: [],
   });
   const accountId = r2AccountId.value().trim();
+  const accessKeyId = r2AccessKeyId.value().trim();
+  const secretAccessKey = r2SecretAccessKey.value().trim();
   const bucket = process.env.R2_BUCKET?.trim();
   const configuredBaseUrl = process.env.R2_PUBLIC_BASE_URL?.trim().replace(/\/$/, "");
   if (!accountId || !bucket || !configuredBaseUrl) {
@@ -48,7 +50,7 @@ export async function migrateExistingPublicMedia(db: Firestore, initiatedBy: str
   const client = new S3Client({
     region: "auto",
     endpoint: `https://${accountId}.r2.cloudflarestorage.com`,
-    credentials: { accessKeyId: r2AccessKeyId.value().trim(), secretAccessKey: r2SecretAccessKey.value().trim() },
+    credentials: { accessKeyId, secretAccessKey },
   });
   const sourceBucket = getStorage().bucket();
   const migrated = new Map<string, string>();
@@ -135,6 +137,16 @@ export async function migrateExistingPublicMedia(db: Firestore, initiatedBy: str
       }
     }
   }
+  const stayTypes = await db.collection("stayTypes").get();
+  for (const stayType of stayTypes.docs) {
+    const data = stayType.data();
+    if (typeof data.image !== "string") continue;
+    const image = await migrateUrl(data.image);
+    if (image !== data.image) {
+      await stayType.ref.update({ image });
+      recordsUpdated += 1;
+    }
+  }
   const result = {
     publishedProperties: properties.size,
     scannedPropertyObjects: propertyFiles.length,
@@ -174,13 +186,22 @@ export async function migratePublicMediaBatch(
     });
   }
   const accountId = r2AccountId.value().trim();
+  const accessKeyId = r2AccessKeyId.value().trim();
+  const secretAccessKey = r2SecretAccessKey.value().trim();
   const bucket = process.env.R2_BUCKET?.trim();
   const baseUrl = process.env.R2_PUBLIC_BASE_URL?.trim().replace(/\/$/, "");
-  if (!accountId || !bucket || !baseUrl) throw new Error("R2 migration configuration is incomplete.");
+  if (!accountId || !accessKeyId || !secretAccessKey || !bucket || !baseUrl) {
+    const message = "R2 migration configuration is incomplete.";
+    await reportRef.set(
+      { status: "failed", errors: [message], completedAt: FieldValue.serverTimestamp() },
+      { merge: true },
+    );
+    throw new Error(message);
+  }
   const client = new S3Client({
     region: "auto",
     endpoint: `https://${accountId}.r2.cloudflarestorage.com`,
-    credentials: { accessKeyId: r2AccessKeyId.value().trim(), secretAccessKey: r2SecretAccessKey.value().trim() },
+    credentials: { accessKeyId, secretAccessKey },
   });
   const sourceBucket = getStorage().bucket();
   const properties = await db.collection("properties").where("status", "==", "published").get();
@@ -258,6 +279,16 @@ export async function migratePublicMediaBatch(
         await record.ref.update({ images });
         recordsUpdated += 1;
       }
+    }
+  }
+  const stayTypes = await db.collection("stayTypes").get();
+  for (const stayType of stayTypes.docs) {
+    const data = stayType.data();
+    if (typeof data.image !== "string") continue;
+    const image = replaceUrl(data.image);
+    if (image !== data.image) {
+      await stayType.ref.update({ image });
+      recordsUpdated += 1;
     }
   }
   const nextCursor = cursor + current.length;

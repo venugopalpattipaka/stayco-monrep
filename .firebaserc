@@ -3,6 +3,21 @@
     "production": "stayco-37344",
     "staging": "stayo-staging"
   },
-  "targets": {},
+  "targets": {
+    "stayo-staging": {
+      "hosting": {
+        "staging": [
+          "stayo-staging"
+        ]
+      }
+    },
+    "stayco-37344": {
+      "hosting": {
+        "production": [
+          "stayco-37344"
+        ]
+      }
+    }
+  },
   "etags": {}
 }

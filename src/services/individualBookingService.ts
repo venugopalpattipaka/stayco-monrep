@@ -11,6 +11,22 @@ export async function individualCommand<T>(action: string, input: unknown): Prom
     )({ action, input })
   ).data;
 }
+export async function listAvailableUnits(input: {
+  propertyId: string;
+  checkIn: string;
+  checkOut: string;
+  guests: number;
+}) {
+  return individualCommand<{ units: AvailableUnit[] }>("list", input);
+}
+export async function listAvailableProperties(input: {
+  propertyIds: string[];
+  checkIn: string;
+  checkOut: string;
+  guests: number;
+}) {
+  return individualCommand<{ propertyIds: string[] }>("search", input);
+}
 export type AvailableUnit = {
   unitId: string;
   unitTypeId: string;
