@@ -252,7 +252,9 @@ export function HomePage() {
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-[rgba(8,25,47,0.9)] to-transparent" />
                 <div className="absolute inset-x-0 bottom-0 p-6">
-                  <h3 className="font-display text-3xl">{name}</h3>
+                  <h3 className="font-display text-3xl text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.7)]">
+                    {name}
+                  </h3>
                   <p className="mt-1 max-w-xs text-sm text-white/80">{copy}</p>
                 </div>
               </Link>
