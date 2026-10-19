@@ -135,35 +135,44 @@ export const individualBooking = onCall(
           .strict()
           .parse(command.input);
         dateRangeSchema.parse(input);
-        const availablePropertyIds = await Promise.all(
-          [...new Set(input.propertyIds)].map(async (propertyId) => {
-            const property = await getCachedProperty(propertyId);
-            if (
-              (property.individualUnitBookingEnabled !== true && property.inventoryVersion !== 2) ||
-              property.status !== "published" ||
-              property.approvalStatus !== "approved"
+        const propertyIds = [...new Set(input.propertyIds)];
+        const eligibleProperties = new Set(
+          (
+            await Promise.all(
+              propertyIds.map(async (propertyId) => {
+                const property = await getCachedProperty(propertyId);
+                return (property.individualUnitBookingEnabled === true ||
+                  property.inventoryVersion === 2) &&
+                  property.status === "published" &&
+                  property.approvalStatus === "approved"
+                  ? propertyId
+                  : null;
+              }),
             )
-              return null;
-            const units = await getFirestore()
-              .collection("propertyUnits")
-              .where("propertyId", "==", propertyId)
-              .limit(100)
-              .get();
-            const candidates = units.docs.filter((unit) => unit.get("status") === "available");
-            const result = await service.availabilityBatch(
-              candidates.map((unit) => ({
-                propertyId,
-                checkIn: input.checkIn,
-                checkOut: input.checkOut,
-                guests: input.guests,
-                unitId: unit.id,
-                unitTypeId: String(unit.get("unitTypeId")),
-              })),
-            );
-            return result.some((unit) => unit.available) ? propertyId : null;
-          }),
+          ).filter((id): id is string => Boolean(id)),
         );
-        return { propertyIds: availablePropertyIds.filter((id): id is string => Boolean(id)) };
+        if (!eligibleProperties.size) return { propertyIds: [] };
+
+        const units = await getFirestore()
+          .collection("propertyUnits")
+          .where("propertyId", "in", [...eligibleProperties])
+          .limit(500)
+          .get();
+        const candidates = units.docs.filter((unit) => unit.get("status") === "available");
+        const selections = candidates.map((unit) => ({
+          propertyId: String(unit.get("propertyId")),
+          checkIn: input.checkIn,
+          checkOut: input.checkOut,
+          guests: input.guests,
+          unitId: unit.id,
+          unitTypeId: String(unit.get("unitTypeId")),
+        }));
+        const result = await service.availabilityBatch(selections);
+        const availablePropertyIds = new Set<string>();
+        result.forEach((unit, index) => {
+          if (unit.available) availablePropertyIds.add(selections[index].propertyId);
+        });
+        return { propertyIds: [...availablePropertyIds] };
       }
       if (command.action === "availability") return await service.availability(command.input);
       if (command.action === "create") {

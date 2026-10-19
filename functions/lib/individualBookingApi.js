@@ -123,29 +123,39 @@ exports.individualBooking = (0, https_1.onCall)({
                 .strict()
                 .parse(command.input);
             validation_js_1.dateRangeSchema.parse(input);
-            const availablePropertyIds = await Promise.all([...new Set(input.propertyIds)].map(async (propertyId) => {
+            const propertyIds = [...new Set(input.propertyIds)];
+            const eligibleProperties = new Set((await Promise.all(propertyIds.map(async (propertyId) => {
                 const property = await getCachedProperty(propertyId);
-                if ((property.individualUnitBookingEnabled !== true && property.inventoryVersion !== 2) ||
-                    property.status !== "published" ||
-                    property.approvalStatus !== "approved")
-                    return null;
-                const units = await (0, firestore_1.getFirestore)()
-                    .collection("propertyUnits")
-                    .where("propertyId", "==", propertyId)
-                    .limit(100)
-                    .get();
-                const candidates = units.docs.filter((unit) => unit.get("status") === "available");
-                const result = await service.availabilityBatch(candidates.map((unit) => ({
-                    propertyId,
-                    checkIn: input.checkIn,
-                    checkOut: input.checkOut,
-                    guests: input.guests,
-                    unitId: unit.id,
-                    unitTypeId: String(unit.get("unitTypeId")),
-                })));
-                return result.some((unit) => unit.available) ? propertyId : null;
+                return (property.individualUnitBookingEnabled === true ||
+                    property.inventoryVersion === 2) &&
+                    property.status === "published" &&
+                    property.approvalStatus === "approved"
+                    ? propertyId
+                    : null;
+            }))).filter((id) => Boolean(id)));
+            if (!eligibleProperties.size)
+                return { propertyIds: [] };
+            const units = await (0, firestore_1.getFirestore)()
+                .collection("propertyUnits")
+                .where("propertyId", "in", [...eligibleProperties])
+                .limit(500)
+                .get();
+            const candidates = units.docs.filter((unit) => unit.get("status") === "available");
+            const selections = candidates.map((unit) => ({
+                propertyId: String(unit.get("propertyId")),
+                checkIn: input.checkIn,
+                checkOut: input.checkOut,
+                guests: input.guests,
+                unitId: unit.id,
+                unitTypeId: String(unit.get("unitTypeId")),
             }));
-            return { propertyIds: availablePropertyIds.filter((id) => Boolean(id)) };
+            const result = await service.availabilityBatch(selections);
+            const availablePropertyIds = new Set();
+            result.forEach((unit, index) => {
+                if (unit.available)
+                    availablePropertyIds.add(selections[index].propertyId);
+            });
+            return { propertyIds: [...availablePropertyIds] };
         }
         if (command.action === "availability")
             return await service.availability(command.input);
