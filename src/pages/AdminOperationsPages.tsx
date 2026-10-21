@@ -80,14 +80,23 @@ export function AdminBookingsPage() {
   const [extra, setExtra] = useState<Data[]>([]),
     [next, setNext] = useState<string | null | undefined>(),
     [filter, setFilter] = useState(""),
+    [fromDate, setFromDate] = useState(""),
+    [toDate, setToDate] = useState(""),
     [busy, setBusy] = useState(false),
     [failure, setFailure] = useState("");
   const [params] = useSearchParams();
   if (params.get("record"))
     return <Navigate replace to={`/admin/bookings/${encodeURIComponent(params.get("record")!)}`} />;
-  const rows = [...(data?.rows ?? []), ...extra].filter((b) =>
-    `${b.reference} ${b.propertyName} ${b.status}`.toLowerCase().includes(filter.toLowerCase()),
-  );
+  const rows = [...(data?.rows ?? []), ...extra].filter((b) => {
+    const matchesText = `${b.reference} ${b.propertyName} ${b.status}`
+      .toLowerCase()
+      .includes(filter.toLowerCase());
+    const checkIn = String(b.checkIn ?? "");
+    const checkOut = String(b.checkOut ?? b.checkIn ?? "");
+    const matchesFrom = !fromDate || checkOut >= fromDate;
+    const matchesTo = !toDate || checkIn <= toDate;
+    return matchesText && matchesFrom && matchesTo;
+  });
   const cursor = next === undefined ? data?.next : next;
   return (
     <Shell title="Bookings" error={error || failure}>
@@ -98,6 +107,26 @@ export function AdminBookingsPage() {
         value={filter}
         onChange={(e) => setFilter(e.target.value)}
       />
+      <div className="ops-date-filters">
+        <label>
+          Stay date from
+          <input
+            aria-label="Stay date from"
+            type="date"
+            value={fromDate}
+            onChange={(event) => setFromDate(event.target.value)}
+          />
+        </label>
+        <label>
+          Stay date to
+          <input
+            aria-label="Stay date to"
+            type="date"
+            value={toDate}
+            onChange={(event) => setToDate(event.target.value)}
+          />
+        </label>
+      </div>
       <div className="ops-card ops-table">
         <table>
           <thead>

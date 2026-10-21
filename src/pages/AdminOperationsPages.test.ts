@@ -44,8 +44,45 @@ describe("Admin operational screens", () => {
     const link = await screen.findByRole("link", { name: "STAYCO-001" });
     expect(link.getAttribute("href")).toBe("/admin/bookings/booking-1");
     expect(screen.getByText("Nature Stay")).toBeTruthy();
-    fireEvent.change(screen.getByRole("textbox"), { target: { value: "missing" } });
+    fireEvent.change(screen.getByLabelText("Filter loaded bookings"), {
+      target: { value: "missing" },
+    });
     expect(screen.getByText("No matching bookings.")).toBeTruthy();
+  });
+  it("filters bookings by an inclusive stay date range", async () => {
+    api.mockResolvedValue({
+      data: {
+        rows: [
+          {
+            id: "booking-1",
+            reference: "STAYCO-001",
+            propertyName: "Nature Stay",
+            checkIn: "2026-10-10",
+            checkOut: "2026-10-12",
+            status: "confirmed",
+          },
+          {
+            id: "booking-2",
+            reference: "STAYCO-002",
+            propertyName: "City Stay",
+            checkIn: "2026-11-10",
+            checkOut: "2026-11-12",
+            status: "confirmed",
+          },
+        ],
+        next: null,
+      },
+    });
+    mount(AdminBookingsPage);
+    expect(await screen.findByText("STAYCO-001")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Stay date from"), {
+      target: { value: "2026-10-11" },
+    });
+    fireEvent.change(screen.getByLabelText("Stay date to"), {
+      target: { value: "2026-10-11" },
+    });
+    expect(screen.getByText("STAYCO-001")).toBeTruthy();
+    expect(screen.queryByText("STAYCO-002")).toBeNull();
   });
   it("surfaces backend authorization errors instead of an empty table", async () => {
     api.mockRejectedValue(new Error("Your role does not permit this operation."));
