@@ -1,61 +1,66 @@
-import { AboutPage } from "@/pages/AboutPage";
-import AdminMailTemplatesPage from "@/pages/AdminMailTemplatesPage";
-import AdminStayTypesPage from "@/pages/AdminStayTypesPage";
-import {
-  AdminBookingsPage,
-  AdminBookingDetailPage,
-  AdminPaymentsPage,
-  AdminRefundsPage,
-  AdminPayoutsPage,
-  AdminReconciliationPage,
-  AdminSupportPage,
-  AdminSupportDetailPage,
-  AdminReportsPage,
-  AdminAuditPage,
-  AdminSystemHealthPage,
-} from "@/pages/AdminOperationsPages";
-import { AccountBookingsPage } from "@/pages/AccountBookingsPage";
-import { AccountPropertiesPage } from "@/pages/AccountPropertiesPage";
-import { AccountProfilePage } from "@/pages/AccountProfilePage";
-import { AccountWishlistPage } from "@/pages/AccountWishlistPage";
-import { ContactPage } from "@/pages/ContactPage";
-import { CancellationPolicyPage } from "@/pages/CancellationPolicyPage";
-import { HelpPage } from "@/pages/HelpPage";
-import { HomePage } from "@/pages/HomePage";
-import { LoginPage } from "@/pages/LoginPage";
-import { SignupPage } from "@/pages/SignupPage";
-import { TermsPage } from "@/pages/TermsPage";
-import { ForgotPasswordPage } from "@/pages/ForgotPasswordPage";
-import { HostPage } from "@/pages/HostPage";
-import { InfoPage } from "@/pages/InfoPage";
-import { NotFoundPage } from "@/pages/NotFoundPage";
-import { PropertyPage } from "@/pages/PropertyPage";
-import { PrivacyPage } from "@/pages/PrivacyPage";
-import { RouteErrorPage } from "@/pages/RouteErrorPage";
-import { SearchPage } from "@/pages/SearchPage";
+import { lazy, type ComponentType, type LazyExoticComponent } from "react";
 import { AppLayout } from "@/layouts/AppLayout";
 import { ProtectedRoute } from "@/features/auth/ProtectedRoute";
 import { OwnerRoute } from "@/features/auth/OwnerRoute";
-import { OwnerCalendarPage } from "@/pages/OwnerCalendarPage";
-import { OwnerDashboardPage } from "@/pages/OwnerDashboardPage";
-import { OwnerOnboardingPage } from "@/pages/OwnerOnboardingPage";
-import { OwnerPropertiesPage } from "@/pages/OwnerPropertiesPage";
-import { OwnerPropertyEditorPage } from "@/pages/OwnerPropertyEditorPage";
-import { CheckoutPage } from "@/pages/CheckoutPage";
-import { BookingDetailsPage } from "@/pages/BookingDetailsPage";
-import { BookingResultPage } from "@/pages/BookingResultPage";
-import { OwnerBookingsPage } from "@/pages/OwnerBookingsPage";
-import OwnerEarningsPage from "@/pages/OwnerEarningsPage";
-import HostReports from "@/HostReports";
 import { AdminRoute } from "@/features/auth/AdminRoute";
-import { AdminPage } from "@/pages/AdminPage";
-import { RoleManagementPage } from "@/pages/RoleManagementPage";
-import { AdminUnavailablePage } from "@/pages/AdminUnavailablePage";
-import { AdminDashboardPage } from "@/pages/AdminDashboardPage";
-import { AdminStaffProfilePage } from "@/pages/AdminStaffProfilePage";
-import { AdminPropertyDetailPage } from "@/pages/AdminPropertyDetailPage";
-import CouponManagementPage from "@/pages/CouponManagementPage";
 import { createBrowserRouter, Navigate } from "react-router-dom";
+
+const lazyNamed = <T extends Record<string, unknown>, K extends keyof T>(
+  loader: () => Promise<T>,
+  key: K,
+): LazyExoticComponent<ComponentType<any>> =>
+  lazy(() => loader().then((module) => ({ default: module[key] as ComponentType<any> })));
+
+const AboutPage = lazyNamed(() => import("@/pages/AboutPage"), "AboutPage");
+const AdminMailTemplatesPage = lazy(() => import("@/pages/AdminMailTemplatesPage"));
+const AdminStayTypesPage = lazy(() => import("@/pages/AdminStayTypesPage"));
+const AdminBookingsPage = lazyNamed(() => import("@/pages/AdminOperationsPages"), "AdminBookingsPage");
+const AdminBookingDetailPage = lazyNamed(() => import("@/pages/AdminOperationsPages"), "AdminBookingDetailPage");
+const AdminPaymentsPage = lazyNamed(() => import("@/pages/AdminOperationsPages"), "AdminPaymentsPage");
+const AdminRefundsPage = lazyNamed(() => import("@/pages/AdminOperationsPages"), "AdminRefundsPage");
+const AdminPayoutsPage = lazyNamed(() => import("@/pages/AdminOperationsPages"), "AdminPayoutsPage");
+const AdminReconciliationPage = lazyNamed(() => import("@/pages/AdminOperationsPages"), "AdminReconciliationPage");
+const AdminSupportPage = lazyNamed(() => import("@/pages/AdminOperationsPages"), "AdminSupportPage");
+const AdminSupportDetailPage = lazyNamed(() => import("@/pages/AdminOperationsPages"), "AdminSupportDetailPage");
+const AdminReportsPage = lazyNamed(() => import("@/pages/AdminOperationsPages"), "AdminReportsPage");
+const AdminAuditPage = lazyNamed(() => import("@/pages/AdminOperationsPages"), "AdminAuditPage");
+const AdminSystemHealthPage = lazyNamed(() => import("@/pages/AdminOperationsPages"), "AdminSystemHealthPage");
+const AccountBookingsPage = lazyNamed(() => import("@/pages/AccountBookingsPage"), "AccountBookingsPage");
+const AccountPropertiesPage = lazyNamed(() => import("@/pages/AccountPropertiesPage"), "AccountPropertiesPage");
+const AccountProfilePage = lazyNamed(() => import("@/pages/AccountProfilePage"), "AccountProfilePage");
+const AccountWishlistPage = lazyNamed(() => import("@/pages/AccountWishlistPage"), "AccountWishlistPage");
+const ContactPage = lazyNamed(() => import("@/pages/ContactPage"), "ContactPage");
+const CancellationPolicyPage = lazyNamed(() => import("@/pages/CancellationPolicyPage"), "CancellationPolicyPage");
+const HelpPage = lazyNamed(() => import("@/pages/HelpPage"), "HelpPage");
+const HomePage = lazyNamed(() => import("@/pages/HomePage"), "HomePage");
+const LoginPage = lazyNamed(() => import("@/pages/LoginPage"), "LoginPage");
+const SignupPage = lazyNamed(() => import("@/pages/SignupPage"), "SignupPage");
+const TermsPage = lazyNamed(() => import("@/pages/TermsPage"), "TermsPage");
+const ForgotPasswordPage = lazyNamed(() => import("@/pages/ForgotPasswordPage"), "ForgotPasswordPage");
+const HostPage = lazyNamed(() => import("@/pages/HostPage"), "HostPage");
+const NotFoundPage = lazyNamed(() => import("@/pages/NotFoundPage"), "NotFoundPage");
+const PropertyPage = lazyNamed(() => import("@/pages/PropertyPage"), "PropertyPage");
+const PrivacyPage = lazyNamed(() => import("@/pages/PrivacyPage"), "PrivacyPage");
+const RouteErrorPage = lazyNamed(() => import("@/pages/RouteErrorPage"), "RouteErrorPage");
+const SearchPage = lazyNamed(() => import("@/pages/SearchPage"), "SearchPage");
+const OwnerCalendarPage = lazyNamed(() => import("@/pages/OwnerCalendarPage"), "OwnerCalendarPage");
+const OwnerDashboardPage = lazyNamed(() => import("@/pages/OwnerDashboardPage"), "OwnerDashboardPage");
+const OwnerOnboardingPage = lazyNamed(() => import("@/pages/OwnerOnboardingPage"), "OwnerOnboardingPage");
+const OwnerPropertiesPage = lazyNamed(() => import("@/pages/OwnerPropertiesPage"), "OwnerPropertiesPage");
+const OwnerPropertyEditorPage = lazyNamed(() => import("@/pages/OwnerPropertyEditorPage"), "OwnerPropertyEditorPage");
+const CheckoutPage = lazyNamed(() => import("@/pages/CheckoutPage"), "CheckoutPage");
+const BookingDetailsPage = lazyNamed(() => import("@/pages/BookingDetailsPage"), "BookingDetailsPage");
+const BookingResultPage = lazyNamed(() => import("@/pages/BookingResultPage"), "BookingResultPage");
+const OwnerBookingsPage = lazyNamed(() => import("@/pages/OwnerBookingsPage"), "OwnerBookingsPage");
+const OwnerEarningsPage = lazy(() => import("@/pages/OwnerEarningsPage"));
+const HostReports = lazy(() => import("@/HostReports"));
+const AdminPage = lazyNamed(() => import("@/pages/AdminPage"), "AdminPage");
+const RoleManagementPage = lazyNamed(() => import("@/pages/RoleManagementPage"), "RoleManagementPage");
+const AdminUnavailablePage = lazyNamed(() => import("@/pages/AdminUnavailablePage"), "AdminUnavailablePage");
+const AdminDashboardPage = lazyNamed(() => import("@/pages/AdminDashboardPage"), "AdminDashboardPage");
+const AdminStaffProfilePage = lazyNamed(() => import("@/pages/AdminStaffProfilePage"), "AdminStaffProfilePage");
+const AdminPropertyDetailPage = lazyNamed(() => import("@/pages/AdminPropertyDetailPage"), "AdminPropertyDetailPage");
+const CouponManagementPage = lazy(() => import("@/pages/CouponManagementPage"));
 
 export const router = createBrowserRouter([
   {
