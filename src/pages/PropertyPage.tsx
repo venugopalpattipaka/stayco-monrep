@@ -136,7 +136,7 @@ export function PropertyPage() {
         </div>
       </section>
     );
-  if (checkoutMode) return <CheckoutPage propertyIdOverride={slug} />;
+  if (checkoutMode) return <CheckoutPage propertyIdOverride={property.id} />;
   // Inventory v2 properties must always go through the individual-unit picker,
   // even when the older individualUnitBookingEnabled flag is not populated.
   const hasUnits = Boolean(

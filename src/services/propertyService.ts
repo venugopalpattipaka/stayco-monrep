@@ -31,6 +31,19 @@ export interface PropertyRepository {
   featured(limit: number): Promise<Property[]>;
   similar(property: Property, limit: number): Promise<Property[]>;
 }
+
+function readablePropertySlug(value: Record<string, unknown>, fallback: string) {
+  const configuredSlug = typeof value.slug === "string" ? value.slug.trim() : "";
+  if (configuredSlug) return configuredSlug;
+  const title = String(value.name ?? value.title ?? "").trim();
+  const words = title
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .split(/[^a-zA-Z0-9]+/)
+    .filter(Boolean)
+    .slice(0, 2);
+  return words.length ? words.join("").toLowerCase() : fallback;
+}
 function matches(property: Property, filters: SearchFilters) {
   const displayedPrice = withCommission(property.pricePerNight, property.serviceFeePercent);
   return (
@@ -115,7 +128,7 @@ function toProperty(id: string, value: OwnerPropertyDraft & Record<string, unkno
         : undefined;
   return {
     id,
-    slug: String(value.slug ?? id),
+    slug: readablePropertySlug(value, id),
     title: value.name,
     location: [city, state].filter(Boolean).join(", "),
     latitude: Number.isFinite(latitude) ? latitude : undefined,
@@ -282,8 +295,27 @@ export const firestorePropertyRepository: PropertyRepository = {
       ),
     );
     const item = result.docs[0];
-    return item
-      ? toProperty(item.id, item.data() as OwnerPropertyDraft & Record<string, unknown>)
+    if (item) return toProperty(item.id, item.data() as OwnerPropertyDraft & Record<string, unknown>);
+
+    // Older properties may not have a stored slug yet. Resolve their readable
+    // fallback slug from the same published catalogue used by search results.
+    const published = await getDocs(
+      query(
+        collection(firestore, "properties"),
+        where("status", "==", "published"),
+        where("approvalStatus", "==", "approved"),
+        limit(100),
+      ),
+    );
+    const match = published.docs.find((candidate) => {
+      const property = toProperty(
+        candidate.id,
+        candidate.data() as OwnerPropertyDraft & Record<string, unknown>,
+      );
+      return property.slug === slug;
+    });
+    return match
+      ? toProperty(match.id, match.data() as OwnerPropertyDraft & Record<string, unknown>)
       : null;
   },
   async featured(size) {
