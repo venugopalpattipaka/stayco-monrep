@@ -63,6 +63,7 @@ export function unitBookingWorker() {
 
 const propertyAvailabilityCache = new Map<string, { expiresAt: number; data: FirebaseFirestore.DocumentData }>();
 const availabilityListCache = new Map<string, { expiresAt: number; data: { units: unknown[] } }>();
+const availabilitySearchCache = new Map<string, { expiresAt: number; data: { propertyIds: string[] } }>();
 async function getCachedProperty(propertyId: string) {
   const cached = propertyAvailabilityCache.get(propertyId);
   if (cached && cached.expiresAt > Date.now()) return cached.data;
@@ -136,6 +137,14 @@ export const individualBooking = onCall(
           .parse(command.input);
         dateRangeSchema.parse(input);
         const propertyIds = [...new Set(input.propertyIds)];
+        const searchCacheKey = [
+          propertyIds.slice().sort().join(","),
+          input.checkIn,
+          input.checkOut,
+          input.guests,
+        ].join(":");
+        const cachedSearch = availabilitySearchCache.get(searchCacheKey);
+        if (cachedSearch && cachedSearch.expiresAt > Date.now()) return cachedSearch.data;
         const eligibleProperties = new Set(
           (
             await Promise.all(
@@ -151,7 +160,11 @@ export const individualBooking = onCall(
             )
           ).filter((id): id is string => Boolean(id)),
         );
-        if (!eligibleProperties.size) return { propertyIds: [] };
+        if (!eligibleProperties.size) {
+          const data = { propertyIds: [] };
+          availabilitySearchCache.set(searchCacheKey, { data, expiresAt: Date.now() + 5_000 });
+          return data;
+        }
 
         const units = await getFirestore()
           .collection("propertyUnits")
@@ -172,7 +185,9 @@ export const individualBooking = onCall(
         result.forEach((unit, index) => {
           if (unit?.available) availablePropertyIds.add(selections[index].propertyId);
         });
-        return { propertyIds: [...availablePropertyIds] };
+        const data = { propertyIds: [...availablePropertyIds] };
+        availabilitySearchCache.set(searchCacheKey, { data, expiresAt: Date.now() + 5_000 });
+        return data;
       }
       if (command.action === "availability") return await service.availability(command.input);
       if (command.action === "create") {

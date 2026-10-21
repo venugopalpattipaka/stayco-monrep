@@ -65,6 +65,7 @@ function unitBookingWorker() {
 }
 const propertyAvailabilityCache = new Map();
 const availabilityListCache = new Map();
+const availabilitySearchCache = new Map();
 async function getCachedProperty(propertyId) {
     const cached = propertyAvailabilityCache.get(propertyId);
     if (cached && cached.expiresAt > Date.now())
@@ -124,6 +125,15 @@ exports.individualBooking = (0, https_1.onCall)({
                 .parse(command.input);
             validation_js_1.dateRangeSchema.parse(input);
             const propertyIds = [...new Set(input.propertyIds)];
+            const searchCacheKey = [
+                propertyIds.slice().sort().join(","),
+                input.checkIn,
+                input.checkOut,
+                input.guests,
+            ].join(":");
+            const cachedSearch = availabilitySearchCache.get(searchCacheKey);
+            if (cachedSearch && cachedSearch.expiresAt > Date.now())
+                return cachedSearch.data;
             const eligibleProperties = new Set((await Promise.all(propertyIds.map(async (propertyId) => {
                 const property = await getCachedProperty(propertyId);
                 return (property.individualUnitBookingEnabled === true ||
@@ -133,8 +143,11 @@ exports.individualBooking = (0, https_1.onCall)({
                     ? propertyId
                     : null;
             }))).filter((id) => Boolean(id)));
-            if (!eligibleProperties.size)
-                return { propertyIds: [] };
+            if (!eligibleProperties.size) {
+                const data = { propertyIds: [] };
+                availabilitySearchCache.set(searchCacheKey, { data, expiresAt: Date.now() + 5000 });
+                return data;
+            }
             const units = await (0, firestore_1.getFirestore)()
                 .collection("propertyUnits")
                 .where("propertyId", "in", [...eligibleProperties])
@@ -155,7 +168,9 @@ exports.individualBooking = (0, https_1.onCall)({
                 if (unit?.available)
                     availablePropertyIds.add(selections[index].propertyId);
             });
-            return { propertyIds: [...availablePropertyIds] };
+            const data = { propertyIds: [...availablePropertyIds] };
+            availabilitySearchCache.set(searchCacheKey, { data, expiresAt: Date.now() + 5000 });
+            return data;
         }
         if (command.action === "availability")
             return await service.availability(command.input);

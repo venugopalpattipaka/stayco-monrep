@@ -324,7 +324,7 @@ export class IndividualBookingService {
     // and makes the request slow or prone to transaction retries as inventory
     // changes. Booking creation still performs the authoritative transaction.
     const results: (Awaited<ReturnType<IndividualBookingService["availability"]>> | null)[] = [];
-    const batchSize = 8;
+    const batchSize = 32;
     for (let index = 0; index < inputs.length; index += batchSize) {
       const batch = await Promise.all(
         inputs.slice(index, index + batchSize).map((input) =>
