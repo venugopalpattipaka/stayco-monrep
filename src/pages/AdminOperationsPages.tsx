@@ -101,12 +101,17 @@ export function AdminBookingsPage() {
   return (
     <Shell title="Bookings" error={error || failure}>
       <p>Reservation details, stay dates and operational history in one place.</p>
-      <input
-        aria-label="Filter loaded bookings"
-        placeholder="Filter loaded bookings by reference, property or status"
-        value={filter}
-        onChange={(e) => setFilter(e.target.value)}
-      />
+      <div className="ops-booking-filters">
+        <input
+          aria-label="Filter loaded bookings"
+          placeholder="Filter loaded bookings by reference, property or status"
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
+        />
+        <button type="button" className="print-hide" onClick={() => window.print()}>
+          Print bookings
+        </button>
+      </div>
       <div className="ops-date-filters">
         <label>
           Stay date from
@@ -127,9 +132,6 @@ export function AdminBookingsPage() {
           />
         </label>
       </div>
-      <button type="button" className="print-hide" onClick={() => window.print()}>
-        Print bookings
-      </button>
       <div className="ops-card ops-table">
         <table>
           <thead>

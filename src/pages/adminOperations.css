@@ -112,6 +112,19 @@
   gap: 12px;
   margin: 10px 0;
 }
+.admin-ops .ops-booking-filters {
+  display: flex;
+  align-items: end;
+  gap: 12px;
+}
+.admin-ops .ops-booking-filters input {
+  flex: 1;
+}
+.admin-ops .ops-booking-filters button {
+  flex: 0 0 auto;
+  margin-bottom: 0;
+  white-space: nowrap;
+}
 .admin-ops .ops-date-filters label {
   margin: 0;
 }
@@ -223,6 +236,7 @@
   .admin-layout aside,
   .admin-layout main > div:first-child,
   .admin-ops .print-hide,
+  .admin-ops .ops-booking-filters,
   .admin-ops > input,
   .admin-ops .ops-date-filters {
     display: none !important;
