@@ -5,6 +5,7 @@ import { createElement } from "react";
 import { MemoryRouter } from "react-router-dom";
 import {
   AdminBookingsPage,
+  AdminPaymentsPage,
   AdminReportsPage,
   AdminSupportDetailPage,
   AdminSystemHealthPage,
@@ -50,6 +51,37 @@ describe("Admin operational screens", () => {
     api.mockRejectedValue(new Error("Your role does not permit this operation."));
     mount(AdminBookingsPage);
     expect((await screen.findByRole("alert")).textContent).toContain("does not permit");
+  });
+  it("filters payments by booking and provider references", async () => {
+    api.mockResolvedValue({
+      data: {
+        rows: [
+          {
+            id: "payment-1",
+            bookingReference: "STAYCO-001",
+            bookingId: "booking-1",
+            amountRupees: 6480,
+            paymentStatus: "paid",
+            bookingStatus: "confirmed",
+            razorpayOrderId: "order_abc123",
+            razorpayPaymentId: "pay_xyz789",
+          },
+          {
+            id: "payment-2",
+            bookingReference: "STAYCO-002",
+            bookingId: "booking-2",
+            amountRupees: 9720,
+            paymentStatus: "failed",
+            bookingStatus: "payment_pending",
+          },
+        ],
+      },
+    });
+    mount(AdminPaymentsPage);
+    expect(await screen.findByText("STAYCO-001")).toBeTruthy();
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "order_abc123" } });
+    expect(screen.getByText("STAYCO-001")).toBeTruthy();
+    expect(screen.queryByText("STAYCO-002")).toBeNull();
   });
   it("keeps internal notes and requester messages separate and sends optimistic version", async () => {
     api.mockResolvedValue({

@@ -575,7 +575,25 @@ function FinanceTable({
   refund?: boolean;
 }) {
   const { data, error, refresh } = useRecord(action);
-  const rows = (data?.rows ?? []) as Data[];
+  const [filter, setFilter] = useState("");
+  const rows = ((data?.rows ?? []) as Data[]).filter((row) => {
+    if (!filter.trim()) return true;
+    return [
+      row.id,
+      row.bookingReference,
+      row.bookingId,
+      row.paymentStatus,
+      row.bookingStatus,
+      row.status,
+      row.razorpayOrderId,
+      row.razorpayPaymentId,
+      row.refundId,
+    ]
+      .map((value) => String(value ?? ""))
+      .join(" ")
+      .toLowerCase()
+      .includes(filter.trim().toLowerCase());
+  });
   return (
     <Shell title={title} error={error}>
       <div className="ops-toolbar">
@@ -588,6 +606,12 @@ function FinanceTable({
           Refresh
         </button>
       </div>
+      <input
+        aria-label={`Filter loaded ${refund ? "refunds" : "payments"}`}
+        placeholder={`Filter loaded ${refund ? "refunds" : "payments"} by reference, booking or status`}
+        value={filter}
+        onChange={(event) => setFilter(event.target.value)}
+      />
       {refund && data?.counts ? (
         <div className="ops-grid">
           {Object.entries(data.counts).map(([status, count]) => (
