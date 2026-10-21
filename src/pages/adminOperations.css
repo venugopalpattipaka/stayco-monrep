@@ -218,6 +218,43 @@
 .admin-ops .ops-message {
   white-space: pre-wrap;
 }
+@media print {
+  .admin-layout > header,
+  .admin-layout aside,
+  .admin-layout main > div:first-child,
+  .admin-ops .print-hide,
+  .admin-ops > input,
+  .admin-ops .ops-date-filters {
+    display: none !important;
+  }
+  .admin-layout,
+  .admin-layout main {
+    min-height: 0 !important;
+    background: #fff !important;
+  }
+  .admin-layout main {
+    width: 100% !important;
+  }
+  .admin-ops {
+    max-width: none;
+    padding: 0 !important;
+  }
+  .admin-ops .ops-card {
+    border: 0;
+    margin: 0;
+    padding: 0;
+  }
+  .admin-ops .ops-table {
+    overflow: visible;
+  }
+  .admin-ops table {
+    font-size: 10pt;
+  }
+  .admin-ops th,
+  .admin-ops td {
+    padding: 8px;
+  }
+}
 @media (max-width: 700px) {
   .admin-ops .ops-grid,
   .admin-ops .booking-detail-grid,

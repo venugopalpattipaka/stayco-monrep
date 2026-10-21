@@ -44,7 +44,7 @@ export function AdminLayout({ children }: { children: ReactNode }) {
   );
   const breadcrumbs = location.pathname.split("/").filter(Boolean);
   return (
-    <div className="min-h-screen bg-[#f4f1eb] text-[var(--color-charcoal)]">
+    <div className="admin-layout min-h-screen bg-[#f4f1eb] text-[var(--color-charcoal)]">
       <header className="sticky top-0 z-40 flex h-16 items-center gap-3 border-b border-slate-200 bg-white px-4 lg:px-6">
         <button
           type="button"

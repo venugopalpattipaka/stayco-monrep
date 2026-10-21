@@ -127,6 +127,9 @@ export function AdminBookingsPage() {
           />
         </label>
       </div>
+      <button type="button" className="print-hide" onClick={() => window.print()}>
+        Print bookings
+      </button>
       <div className="ops-card ops-table">
         <table>
           <thead>
@@ -139,7 +142,9 @@ export function AdminBookingsPage() {
                 "Booking value",
                 "Controls",
               ].map((s) => (
-                <th key={s}>{s}</th>
+                <th key={s} className={s === "Controls" ? "print-hide" : undefined}>
+                  {s}
+                </th>
               ))}
             </tr>
           </thead>
@@ -162,7 +167,7 @@ export function AdminBookingsPage() {
                   <Badge value={b.checkedIn === true ? "yes" : "no"} />
                 </td>
                 <td>{money(b.totalAmount)}</td>
-                <td>
+                <td className="print-hide">
                   <Link to={`/admin/bookings/${b.id}`}>View details</Link>
                 </td>
               </tr>
@@ -633,6 +638,9 @@ function FinanceTable({
         </p>
         <button type="button" onClick={refresh}>
           Refresh
+        </button>
+        <button type="button" className="print-hide" onClick={() => window.print()}>
+          Print {refund ? "refunds" : "payments"}
         </button>
       </div>
       <input
