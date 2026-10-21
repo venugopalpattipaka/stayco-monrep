@@ -22,6 +22,71 @@ const initialState: SearchState = { data: [], error: null, isLoading: true, noti
 
 const nearbyKeywordRadiusKm = 50;
 const nearbyFallbackRadiusKm = 100;
+const searchCacheTtlMs = 15_000;
+const searchTimeoutMs = 15_000;
+
+const searchCache = new Map<
+  string,
+  {
+    expiresAt: number;
+    promise: ReturnType<typeof publicPropertyRepository.search>;
+  }
+>();
+
+function searchKey(filters: SearchFilters) {
+  return JSON.stringify({
+    destination: filters.destination.trim().toLowerCase(),
+    checkIn: filters.checkIn,
+    checkOut: filters.checkOut,
+    guests: filters.guests,
+    types: [...filters.types].sort(),
+    minPrice: filters.minPrice,
+    maxPrice: filters.maxPrice,
+    bedrooms: filters.bedrooms,
+    bathrooms: filters.bathrooms,
+    starRatings: [...filters.starRatings].sort(),
+    reviewScores: [...filters.reviewScores].sort(),
+    amenities: [...filters.amenities].sort(),
+    instantBook: filters.instantBook,
+    sort: filters.sort,
+  });
+}
+
+function cachedSearch(filters: SearchFilters) {
+  const key = searchKey(filters);
+  const now = Date.now();
+  const cached = searchCache.get(key);
+  if (cached && cached.expiresAt > now) return cached.promise;
+
+  const promise = publicPropertyRepository.search(filters).catch((error) => {
+    searchCache.delete(key);
+    throw error;
+  });
+  searchCache.set(key, { expiresAt: now + searchCacheTtlMs, promise });
+
+  // Keep the in-memory cache bounded during long-lived sessions.
+  if (searchCache.size > 30) {
+    for (const [entryKey, entry] of searchCache) {
+      if (entry.expiresAt <= now || entryKey !== key) {
+        searchCache.delete(entryKey);
+        if (searchCache.size <= 20) break;
+      }
+    }
+  }
+  return promise;
+}
+
+function withSearchTimeout<T>(promise: Promise<T>) {
+  return Promise.race([
+    promise,
+    new Promise<T>((_, reject) => {
+      window.setTimeout(
+        () => reject(new Error("Search is taking longer than expected. Please try again.")),
+        searchTimeoutMs,
+      );
+    }),
+  ]);
+}
 
 export function usePropertySearch(filters: SearchFilters) {
   const [state, setState] = useState<SearchState>(initialState);
@@ -73,7 +138,7 @@ export function usePropertySearch(filters: SearchFilters) {
     const load = async () => {
       const items = new Map<string, Property>();
       const startedAt = performance.now();
-      const result = await publicPropertyRepository.search(filters);
+      const result = await withSearchTimeout(cachedSearch(filters));
       console.info("[search.performance]", {
         durationMs: Math.round(performance.now() - startedAt),
         candidateProperties: result.items.length,
