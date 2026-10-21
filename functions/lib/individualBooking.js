@@ -280,7 +280,7 @@ class IndividualBookingService {
         const results = [];
         const batchSize = 8;
         for (let index = 0; index < inputs.length; index += batchSize) {
-            const batch = await Promise.all(inputs.slice(index, index + batchSize).map((input) => this.availability(input)));
+            const batch = await Promise.all(inputs.slice(index, index + batchSize).map((input) => this.availability(input).catch(() => null)));
             results.push(...batch);
         }
         return results;

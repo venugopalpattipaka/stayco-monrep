@@ -170,7 +170,7 @@ export const individualBooking = onCall(
         const result = await service.availabilityBatch(selections);
         const availablePropertyIds = new Set<string>();
         result.forEach((unit, index) => {
-          if (unit.available) availablePropertyIds.add(selections[index].propertyId);
+          if (unit?.available) availablePropertyIds.add(selections[index].propertyId);
         });
         return { propertyIds: [...availablePropertyIds] };
       }
@@ -233,7 +233,11 @@ export const individualBooking = onCall(
           catalogueQueries: 2,
           availabilityBatches: Math.ceil(candidates.length / 8),
         });
-        const response = { units: result.filter((unit) => unit.available) };
+        const response = {
+          units: result.filter(
+            (unit): unit is NonNullable<typeof unit> => Boolean(unit?.available),
+          ),
+        };
         // This cache is only for fast display. The create operation still
         // performs the authoritative transactional hold and revalidation.
         availabilityListCache.set(cacheKey, {
