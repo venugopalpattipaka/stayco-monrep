@@ -728,6 +728,12 @@ export function AdminRefundsPage() {
 export function AdminPayoutsPage() {
   const { data, error, refresh } = useRecord("payouts");
   const rows = (data?.rows ?? []) as Data[];
+  const [settling, setSettling] = useState<Data | null>(null);
+  const [settlementReference, setSettlementReference] = useState("");
+  const [settlementAmount, setSettlementAmount] = useState("");
+  const [settlementNote, setSettlementNote] = useState("");
+  const [settlementError, setSettlementError] = useState("");
+  const [settlementBusy, setSettlementBusy] = useState(false);
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
   const [expandedProperty, setExpandedProperty] = useState<string | null>(null);
@@ -736,6 +742,42 @@ export function AdminPayoutsPage() {
     if (toDate && String(row.checkIn) > toDate) return false;
     return true;
   });
+  function beginSettlement(row: Data) {
+    setSettling(row);
+    setSettlementReference("");
+    setSettlementAmount(String(row.net ?? ""));
+    setSettlementNote("");
+    setSettlementError("");
+  }
+  async function confirmSettlement() {
+    if (!settling) return;
+    const amount = Number(settlementAmount);
+    if (!Number.isFinite(amount) || amount < 0) {
+      setSettlementError("Enter a valid payout amount.");
+      return;
+    }
+    if (!settlementReference.trim()) {
+      setSettlementError("Enter the bank transfer reference.");
+      return;
+    }
+    setSettlementBusy(true);
+    setSettlementError("");
+    try {
+      await operation({
+        action: "payout_settle",
+        id: settling.id,
+        payoutAmount: amount,
+        settlementReference: settlementReference.trim(),
+        note: settlementNote.trim(),
+      });
+      setSettling(null);
+      await refresh();
+    } catch (err) {
+      setSettlementError(err instanceof Error ? err.message : "Unable to record payout.");
+    } finally {
+      setSettlementBusy(false);
+    }
+  }
   const grouped = Array.from(
     filteredRows.reduce<Map<string, Data[]>>((groups, row) => {
       const key = String(row.propertyName ?? "Property unavailable");
@@ -810,6 +852,38 @@ export function AdminPayoutsPage() {
           </button>
         </div>
       </div>
+      {settling ? (
+        <div className="ops-card">
+          <div className="ops-toolbar">
+            <div>
+              <h2>Record payout transfer</h2>
+              <p>{settling.propertyName} · Booking {settling.reference}</p>
+            </div>
+            <button type="button" onClick={() => setSettling(null)} disabled={settlementBusy}>
+              Cancel
+            </button>
+          </div>
+          <div className="ops-toolbar">
+            <label>
+              Transfer reference
+              <input value={settlementReference} onChange={(event) => setSettlementReference(event.target.value)} placeholder="UTR / bank reference" />
+            </label>
+            <label>
+              Paid amount
+              <input type="number" min="0" step="0.01" value={settlementAmount} onChange={(event) => setSettlementAmount(event.target.value)} />
+            </label>
+            <label>
+              Note
+              <input value={settlementNote} onChange={(event) => setSettlementNote(event.target.value)} placeholder="Optional payment note" />
+            </label>
+            <button type="button" onClick={confirmSettlement} disabled={settlementBusy}>
+              {settlementBusy ? "Saving..." : "Mark payout paid"}
+            </button>
+          </div>
+          {settlementError ? <p role="alert">{settlementError}</p> : null}
+          <small>The current date and your staff account will be recorded for audit.</small>
+        </div>
+      ) : null}
       <div className="ops-toolbar">
         <label>
           Stay date from
@@ -866,7 +940,7 @@ export function AdminPayoutsPage() {
             <table>
               <thead>
                 <tr>
-                  {["Property", "Bookings", "Gross", "Commission", "Owner net", "Status"].map((label) => (
+                  {["Property", "Bookings", "Gross", "Commission", "Owner net", "Payout status", "Settlement"].map((label) => (
                     <th key={label}>{label}</th>
                   ))}
                 </tr>
@@ -901,10 +975,11 @@ export function AdminPayoutsPage() {
                     <td>{money(propertyTotals.commission)}</td>
                     <td>{money(propertyTotals.net)}</td>
                     <td><Badge value={propertyRows.some((row) => row.payoutStatus === "eligible") ? "eligible" : propertyRows[0]?.payoutStatus} /></td>
+                    <td><Badge value={propertyRows.every((row) => row.settlementStatus === "paid") ? "paid" : propertyRows.some((row) => row.settlementStatus === "paid") ? "partial" : "unpaid"} /></td>
                   </tr>
                     {expanded ? (
                       <tr key={`${propertyKey}-details`}>
-                        <td colSpan={6}>
+                        <td colSpan={7}>
                           <div className="ops-table">
                             <table>
                               <thead><tr><th>Booking</th><th>Dates</th><th>Gross</th><th>Commission</th><th>GST</th><th>Owner net</th><th>Status</th></tr></thead>
@@ -916,7 +991,14 @@ export function AdminPayoutsPage() {
                                   <td>{money(row.commission)}<small>{row.commissionPercent}%</small></td>
                                   <td><small>In: {money(row.gstIn)}</small><small>Out: {money(row.gstOut)}</small><small>Net: {money(row.gstNet)}</small></td>
                                   <td>{money(row.net)}</td>
-                                  <td><Badge value={row.payoutStatus} /><small>Payment: {readable(row.paymentStatus)}</small></td>
+                                  <td>
+                                    <Badge value={row.settlementStatus === "paid" ? "paid" : row.payoutStatus} />
+                                    <small>Payment: {readable(row.paymentStatus)}</small>
+                                    {row.settlementStatus === "paid" ? <small>Transfer: {row.settlementReference}</small> : null}
+                                    {row.payoutStatus === "eligible" && row.settlementStatus !== "paid" ? (
+                                      <button type="button" onClick={() => beginSettlement(row)}>Mark paid</button>
+                                    ) : null}
+                                  </td>
                                 </tr>
                               ))}</tbody>
                             </table>

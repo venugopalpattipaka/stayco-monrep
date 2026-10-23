@@ -21,6 +21,13 @@ const schema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("payments"), after: id.optional() }),
   z.object({ action: z.literal("refunds") }),
   z.object({ action: z.literal("payouts") }),
+  z.object({
+    action: z.literal("payout_settle"),
+    id,
+    payoutAmount: z.number().nonnegative().max(100000000),
+    settlementReference: z.string().trim().min(2).max(160),
+    note: z.string().trim().max(2000).optional(),
+  }),
   z.object({ action: z.literal("reconciliation") }),
   z.object({ action: z.literal("booking"), id }),
   z.object({ action: z.literal("booking_note"), id, note: z.string().trim().min(3).max(2000) }),
@@ -68,7 +75,7 @@ const permissions: Record<string, string[]> = {
   ],
   support_agent: ["bookings.read", "support.manage"],
   property_reviewer: ["properties.review", "properties.read", "owners.read"],
-  finance_admin: ["payments.read", "reports.export", "audit.read"],
+  finance_admin: ["payments.read", "payouts.manage", "reports.export", "audit.read"],
   analyst: ["reports.export"],
 };
 export function reportRange(period: string, date: string) {
@@ -147,7 +154,7 @@ export const adminWorkspace = onCall(
       ? "support.manage"
       : p.action === "reports"
         ? "reports.export"
-        : p.action === "payouts"
+        : ["payouts", "payout_settle"].includes(p.action)
           ? "payouts.manage"
           : ["payments", "refunds", "reconciliation"].includes(p.action)
             ? "payments.read"
@@ -290,10 +297,14 @@ export const adminWorkspace = onCall(
       const rows = await Promise.all(
         snapshot.docs.map(async (doc) => {
           const booking = doc.data();
-          const property =
+          const [propertySnapshot, settlementSnapshot] = await Promise.all([
             typeof booking.propertyId === "string"
-              ? (await db.doc(`properties/${booking.propertyId}`).get()).data()
-              : null;
+              ? db.doc(`properties/${booking.propertyId}`).get()
+              : Promise.resolve(null),
+            db.doc(`payoutSettlements/${doc.id}`).get(),
+          ]);
+          const property = propertySnapshot?.data() ?? null;
+          const settlement = settlementSnapshot?.data() ?? {};
           const gross = Number(booking.totalAmount) || 0;
           const commissionPercent = Number(property?.commissionPercent ?? defaultCommissionPercent);
           const commission = Math.round((gross * commissionPercent) / 100);
@@ -337,6 +348,12 @@ export const adminWorkspace = onCall(
             gstIn,
             gstNet: Math.max(0, gstOut - gstIn),
             payoutStatus,
+            settlementStatus: settlement.status ?? "unpaid",
+            settlementReference: settlement.transferReference ?? "",
+            settlementAmount: Number(settlement.amount ?? 0) || 0,
+            settledAt: serial(settlement.paidAt ?? null),
+            settledByName: settlement.paidByName ?? "",
+            settlementNote: settlement.note ?? "",
           };
         }),
       );
@@ -367,6 +384,46 @@ export const adminWorkspace = onCall(
         ),
         note: "GST-out is derived from the booking quote. GST-in uses a recorded input-credit amount when present, otherwise zero. GST values are shown for reconciliation and do not trigger a bank transfer.",
       };
+    }
+    if (p.action === "payout_settle") {
+      const bookingRef = db.doc(`bookings/${p.id}`);
+      const bookingSnapshot = await bookingRef.get();
+      if (!bookingSnapshot.exists) throw new HttpsError("not-found", "Booking not found.");
+      const booking = bookingSnapshot.data() ?? {};
+      const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(
+        new Date(),
+      );
+      const held =
+        ["refund_pending", "refunded", "cancelled", "cancelled_by_owner"].includes(
+          String(booking.status),
+        ) || ["refunded", "partially_refunded"].includes(String(booking.paymentStatus));
+      const checkedOut = typeof booking.checkOut === "string" && booking.checkOut <= today;
+      if (booking.paymentStatus !== "paid" || !checkedOut || held) {
+        throw new HttpsError("failed-precondition", "Only eligible payouts can be settled.");
+      }
+      const settlementRef = db.doc(`payoutSettlements/${p.id}`);
+      const auditRef = db.collection("auditLogs").doc();
+      const settlement = {
+        bookingId: p.id,
+        status: "paid",
+        amount: p.payoutAmount,
+        transferReference: p.settlementReference,
+        note: p.note ?? "",
+        paidBy: user.uid,
+        paidByName: user.displayName || user.email || user.uid,
+        paidAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      };
+      const auditEntry = audit("payout_settled", "payout", p.id, {
+        amount: p.payoutAmount,
+        transferReference: p.settlementReference,
+        note: p.note ?? "",
+      });
+      await db.runTransaction(async (transaction) => {
+        transaction.set(settlementRef, settlement, { merge: true });
+        transaction.set(auditRef, auditEntry);
+      });
+      return { ok: true, settlementStatus: "paid" };
     }
     if (p.action === "reconciliation") {
       const payments = await db.collection("payments").limit(500).get();

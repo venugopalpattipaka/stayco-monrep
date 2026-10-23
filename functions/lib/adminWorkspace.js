@@ -25,6 +25,13 @@ const schema = zod_1.z.discriminatedUnion("action", [
     zod_1.z.object({ action: zod_1.z.literal("payments"), after: id.optional() }),
     zod_1.z.object({ action: zod_1.z.literal("refunds") }),
     zod_1.z.object({ action: zod_1.z.literal("payouts") }),
+    zod_1.z.object({
+        action: zod_1.z.literal("payout_settle"),
+        id,
+        payoutAmount: zod_1.z.number().nonnegative().max(100000000),
+        settlementReference: zod_1.z.string().trim().min(2).max(160),
+        note: zod_1.z.string().trim().max(2000).optional(),
+    }),
     zod_1.z.object({ action: zod_1.z.literal("reconciliation") }),
     zod_1.z.object({ action: zod_1.z.literal("booking"), id }),
     zod_1.z.object({ action: zod_1.z.literal("booking_note"), id, note: zod_1.z.string().trim().min(3).max(2000) }),
@@ -72,7 +79,7 @@ const permissions = {
     ],
     support_agent: ["bookings.read", "support.manage"],
     property_reviewer: ["properties.review", "properties.read", "owners.read"],
-    finance_admin: ["payments.read", "reports.export", "audit.read"],
+    finance_admin: ["payments.read", "payouts.manage", "reports.export", "audit.read"],
     analyst: ["reports.export"],
 };
 function reportRange(period, date) {
@@ -143,7 +150,7 @@ exports.adminWorkspace = (0, https_1.onCall)({ region: "asia-south1", timeoutSec
         ? "support.manage"
         : p.action === "reports"
             ? "reports.export"
-            : p.action === "payouts"
+            : ["payouts", "payout_settle"].includes(p.action)
                 ? "payouts.manage"
                 : ["payments", "refunds", "reconciliation"].includes(p.action)
                     ? "payments.read"
@@ -273,9 +280,14 @@ exports.adminWorkspace = (0, https_1.onCall)({ region: "asia-south1", timeoutSec
         const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
         const rows = await Promise.all(snapshot.docs.map(async (doc) => {
             const booking = doc.data();
-            const property = typeof booking.propertyId === "string"
-                ? (await db.doc(`properties/${booking.propertyId}`).get()).data()
-                : null;
+            const [propertySnapshot, settlementSnapshot] = await Promise.all([
+                typeof booking.propertyId === "string"
+                    ? db.doc(`properties/${booking.propertyId}`).get()
+                    : Promise.resolve(null),
+                db.doc(`payoutSettlements/${doc.id}`).get(),
+            ]);
+            const property = propertySnapshot?.data() ?? null;
+            const settlement = settlementSnapshot?.data() ?? {};
             const gross = Number(booking.totalAmount) || 0;
             const commissionPercent = Number(property?.commissionPercent ?? defaultCommissionPercent);
             const commission = Math.round((gross * commissionPercent) / 100);
@@ -314,6 +326,12 @@ exports.adminWorkspace = (0, https_1.onCall)({ region: "asia-south1", timeoutSec
                 gstIn,
                 gstNet: Math.max(0, gstOut - gstIn),
                 payoutStatus,
+                settlementStatus: settlement.status ?? "unpaid",
+                settlementReference: settlement.transferReference ?? "",
+                settlementAmount: Number(settlement.amount ?? 0) || 0,
+                settledAt: serial(settlement.paidAt ?? null),
+                settledByName: settlement.paidByName ?? "",
+                settlementNote: settlement.note ?? "",
             };
         }));
         rows.sort((a, b) => String(b.checkOut).localeCompare(String(a.checkOut)));
@@ -337,6 +355,42 @@ exports.adminWorkspace = (0, https_1.onCall)({ region: "asia-south1", timeoutSec
             }, { gross: 0, commission: 0, net: 0, gstOut: 0, gstIn: 0, gstNet: 0 }),
             note: "GST-out is derived from the booking quote. GST-in uses a recorded input-credit amount when present, otherwise zero. GST values are shown for reconciliation and do not trigger a bank transfer.",
         };
+    }
+    if (p.action === "payout_settle") {
+        const bookingRef = db.doc(`bookings/${p.id}`);
+        const bookingSnapshot = await bookingRef.get();
+        if (!bookingSnapshot.exists)
+            throw new https_1.HttpsError("not-found", "Booking not found.");
+        const booking = bookingSnapshot.data() ?? {};
+        const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+        const held = ["refund_pending", "refunded", "cancelled", "cancelled_by_owner"].includes(String(booking.status)) || ["refunded", "partially_refunded"].includes(String(booking.paymentStatus));
+        const checkedOut = typeof booking.checkOut === "string" && booking.checkOut <= today;
+        if (booking.paymentStatus !== "paid" || !checkedOut || held) {
+            throw new https_1.HttpsError("failed-precondition", "Only eligible payouts can be settled.");
+        }
+        const settlementRef = db.doc(`payoutSettlements/${p.id}`);
+        const auditRef = db.collection("auditLogs").doc();
+        const settlement = {
+            bookingId: p.id,
+            status: "paid",
+            amount: p.payoutAmount,
+            transferReference: p.settlementReference,
+            note: p.note ?? "",
+            paidBy: user.uid,
+            paidByName: user.displayName || user.email || user.uid,
+            paidAt: firestore_1.FieldValue.serverTimestamp(),
+            updatedAt: firestore_1.FieldValue.serverTimestamp(),
+        };
+        const auditEntry = audit("payout_settled", "payout", p.id, {
+            amount: p.payoutAmount,
+            transferReference: p.settlementReference,
+            note: p.note ?? "",
+        });
+        await db.runTransaction(async (transaction) => {
+            transaction.set(settlementRef, settlement, { merge: true });
+            transaction.set(auditRef, auditEntry);
+        });
+        return { ok: true, settlementStatus: "paid" };
     }
     if (p.action === "reconciliation") {
         const payments = await db.collection("payments").limit(500).get();
