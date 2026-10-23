@@ -162,10 +162,10 @@ exports.individualBooking = (0, https_1.onCall)({
                 unitId: unit.id,
                 unitTypeId: String(unit.get("unitTypeId")),
             }));
-            const result = await service.availabilityBatch(selections);
+            const flags = await service.availabilityFlags(selections);
             const availablePropertyIds = new Set();
-            result.forEach((unit, index) => {
-                if (unit?.available)
+            flags.forEach((available, index) => {
+                if (available)
                     availablePropertyIds.add(selections[index].propertyId);
             });
             const data = { propertyIds: [...availablePropertyIds] };
@@ -218,11 +218,13 @@ exports.individualBooking = (0, https_1.onCall)({
                 .get();
             const candidates = units.docs.filter((unit) => unit.get("status") === "available");
             const startedAt = Date.now();
-            const result = await service.availabilityBatch(candidates.map((unit) => ({
+            const selections = candidates.map((unit) => ({
                 ...input,
                 unitId: unit.id,
                 unitTypeId: String(unit.get("unitTypeId")),
-            })));
+            }));
+            const flags = await service.availabilityFlags(selections);
+            const result = await service.availabilityBatch(selections.filter((_, index) => flags[index]));
             (0, logger_1.info)("individualBooking.availability", {
                 durationMs: Date.now() - startedAt,
                 candidateUnits: candidates.length,
