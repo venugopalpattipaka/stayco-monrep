@@ -5,6 +5,7 @@ import type { OwnerPropertyDraft } from "@/types/firestore";
 import type { Property, SearchFilters } from "@/types/property";
 import { withCommission } from "@/utils/format";
 import { listAvailableProperties } from "@/services/individualBookingService";
+import { fallbackServiceCities, getEnabledServiceCities } from "@/services/serviceCityService";
 import {
   collection,
   doc,
@@ -187,11 +188,23 @@ function toProperty(id: string, value: OwnerPropertyDraft & Record<string, unkno
   };
 }
 async function filterAvailable(items: Property[], filters: SearchFilters) {
-  if (!filters.checkIn || !filters.checkOut || !items.length) return items;
-  const liveItems = items.filter(
+  if (!items.length) return items;
+  let serviceCities = fallbackServiceCities;
+  try {
+    serviceCities = await getEnabledServiceCities();
+  } catch {
+    // A temporary configuration outage must not hide existing public inventory.
+  }
+  const enabledNames = serviceCities.filter((city) => city.enabled).map((city) => city.name.toLowerCase());
+  const cityFiltered = items.filter((property) => {
+    const searchable = `${property.location} ${property.region}`.toLowerCase();
+    return enabledNames.some((name) => searchable.includes(name));
+  });
+  if (!filters.checkIn || !filters.checkOut || !cityFiltered.length) return cityFiltered;
+  const liveItems = cityFiltered.filter(
     (property) => property.individualUnitBookingEnabled === true || property.inventoryVersion === 2,
   );
-  const legacyItems = items.filter((property) => !liveItems.includes(property));
+  const legacyItems = cityFiltered.filter((property) => !liveItems.includes(property));
   const [availability, liveResult] = await Promise.all([
     getPropertiesAvailability(
       legacyItems.map((property) => property.id),
@@ -213,7 +226,7 @@ async function filterAvailable(items: Property[], filters: SearchFilters) {
   const liveAvailability = new Map<string, boolean>(
     liveItems.map((property) => [property.id, liveResult?.propertyIds.includes(property.id) ?? false]),
   );
-  return items.filter((property) => {
+  return cityFiltered.filter((property) => {
     const liveResult = liveAvailability.get(property.id);
     if (liveResult !== undefined) return liveResult;
     const unitCount =

@@ -37,6 +37,7 @@ export { mediaUpload } from "./mediaGateway.js";
 export { manageUnitCatalogue } from "./unitCatalogue.js";
 export { inventoryCommand, ownerAvailabilityBlock } from "./inventoryService.js";
 export { adminWorkspace } from "./adminWorkspace.js";
+export { serviceCities } from "./serviceCities.js";
 export { sendAdminTestEmail } from "./email.js";
 export {
   manageEmailTemplates,

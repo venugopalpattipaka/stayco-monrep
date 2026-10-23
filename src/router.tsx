@@ -14,6 +14,7 @@ const lazyNamed = <T extends Record<string, unknown>, K extends keyof T>(
 const AboutPage = lazyNamed(() => import("@/pages/AboutPage"), "AboutPage");
 const AdminMailTemplatesPage = lazy(() => import("@/pages/AdminMailTemplatesPage"));
 const AdminStayTypesPage = lazy(() => import("@/pages/AdminStayTypesPage"));
+const AdminServiceCitiesPage = lazyNamed(() => import("@/pages/AdminServiceCitiesPage"), "AdminServiceCitiesPage");
 const AdminBookingsPage = lazyNamed(() => import("@/pages/AdminOperationsPages"), "AdminBookingsPage");
 const AdminBookingDetailPage = lazyNamed(() => import("@/pages/AdminOperationsPages"), "AdminBookingDetailPage");
 const AdminPaymentsPage = lazyNamed(() => import("@/pages/AdminOperationsPages"), "AdminPaymentsPage");
@@ -313,6 +314,14 @@ export const router = createBrowserRouter([
         element: (
           <AdminRoute permission="settings.manage">
             <AdminPage title="Operations settings" collectionName="settings" />
+          </AdminRoute>
+        ),
+      },
+      {
+        path: "admin/service-cities",
+        element: (
+          <AdminRoute permission="settings.manage">
+            <AdminServiceCitiesPage />
           </AdminRoute>
         ),
       },

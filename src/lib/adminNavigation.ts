@@ -37,6 +37,7 @@ export const adminNavigation: AdminNavigationItem[] = [
   { label: "Reports", to: "/admin/reports", permission: "reports.export" },
   { label: "Audit log", to: "/admin/audit-logs", permission: "audit.read" },
   { label: "Settings", to: "/admin/settings", permission: "settings.manage" },
+  { label: "Service cities", to: "/admin/service-cities", permission: "settings.manage" },
   { label: "Stay Types", to: "/admin/stay-types", permission: "settings.manage" },
   { label: "Mail templates", to: "/admin/mail-templates", permission: "properties.review" },
   { label: "Coupons", to: "/admin/coupons" },
