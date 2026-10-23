@@ -852,38 +852,6 @@ export function AdminPayoutsPage() {
           </button>
         </div>
       </div>
-      {settling ? (
-        <div className="ops-card">
-          <div className="ops-toolbar">
-            <div>
-              <h2>Record payout transfer</h2>
-              <p>{settling.propertyName} · Booking {settling.reference}</p>
-            </div>
-            <button type="button" onClick={() => setSettling(null)} disabled={settlementBusy}>
-              Cancel
-            </button>
-          </div>
-          <div className="ops-toolbar">
-            <label>
-              Transfer reference
-              <input value={settlementReference} onChange={(event) => setSettlementReference(event.target.value)} placeholder="UTR / bank reference" />
-            </label>
-            <label>
-              Paid amount
-              <input type="number" min="0" step="0.01" value={settlementAmount} onChange={(event) => setSettlementAmount(event.target.value)} />
-            </label>
-            <label>
-              Note
-              <input value={settlementNote} onChange={(event) => setSettlementNote(event.target.value)} placeholder="Optional payment note" />
-            </label>
-            <button type="button" onClick={confirmSettlement} disabled={settlementBusy}>
-              {settlementBusy ? "Saving..." : "Mark payout paid"}
-            </button>
-          </div>
-          {settlementError ? <p role="alert">{settlementError}</p> : null}
-          <small>The current date and your staff account will be recorded for audit.</small>
-        </div>
-      ) : null}
       <div className="ops-toolbar">
         <label>
           Stay date from
@@ -984,22 +952,56 @@ export function AdminPayoutsPage() {
                             <table>
                               <thead><tr><th>Booking</th><th>Dates</th><th>Gross</th><th>Commission</th><th>GST</th><th>Owner net</th><th>Status</th></tr></thead>
                               <tbody>{propertyRows.map((row) => (
-                                <tr key={row.id}>
-                                  <td><strong>{row.reference}</strong><small>{row.ownerId}</small></td>
-                                  <td>{row.checkIn} to {row.checkOut}</td>
-                                  <td>{money(row.gross)}</td>
-                                  <td>{money(row.commission)}<small>{row.commissionPercent}%</small></td>
-                                  <td><small>In: {money(row.gstIn)}</small><small>Out: {money(row.gstOut)}</small><small>Net: {money(row.gstNet)}</small></td>
-                                  <td>{money(row.net)}</td>
-                                  <td>
-                                    <Badge value={row.settlementStatus === "paid" ? "paid" : row.payoutStatus} />
-                                    <small>Payment: {readable(row.paymentStatus)}</small>
-                                    {row.settlementStatus === "paid" ? <small>Transfer: {row.settlementReference}</small> : null}
-                                    {row.payoutStatus === "eligible" && row.settlementStatus !== "paid" ? (
-                                      <button type="button" onClick={() => beginSettlement(row)}>Mark paid</button>
-                                    ) : null}
-                                  </td>
-                                </tr>
+                                <>
+                                  <tr key={row.id}>
+                                    <td><strong>{row.reference}</strong><small>{row.ownerId}</small></td>
+                                    <td>{row.checkIn} to {row.checkOut}</td>
+                                    <td>{money(row.gross)}</td>
+                                    <td>{money(row.commission)}<small>{row.commissionPercent}%</small></td>
+                                    <td><small>In: {money(row.gstIn)}</small><small>Out: {money(row.gstOut)}</small><small>Net: {money(row.gstNet)}</small></td>
+                                    <td>{money(row.net)}</td>
+                                    <td>
+                                      <Badge value={row.settlementStatus === "paid" ? "paid" : row.payoutStatus} />
+                                      <small>Payment: {readable(row.paymentStatus)}</small>
+                                      {row.settlementStatus === "paid" ? <small>Transfer: {row.settlementReference}</small> : null}
+                                      {row.payoutStatus === "eligible" && row.settlementStatus !== "paid" ? (
+                                        <button type="button" onClick={() => beginSettlement(row)}>Mark paid</button>
+                                      ) : null}
+                                    </td>
+                                  </tr>
+                                  {settling?.id === row.id ? (
+                                    <tr key={`${row.id}-settlement`}>
+                                      <td colSpan={7}>
+                                        <div className="ops-card">
+                                          <h3>Record payout transfer</h3>
+                                          <p>{row.propertyName} · Booking {row.reference}</p>
+                                          <div className="ops-toolbar">
+                                            <label>
+                                              Transfer reference
+                                              <input aria-label="Transfer reference" value={settlementReference} onChange={(event) => setSettlementReference(event.target.value)} placeholder="UTR / bank reference" />
+                                            </label>
+                                            <label>
+                                              Paid amount
+                                              <input aria-label="Paid amount" type="number" min="0" step="0.01" value={settlementAmount} onChange={(event) => setSettlementAmount(event.target.value)} />
+                                            </label>
+                                            <label>
+                                              Note
+                                              <input aria-label="Settlement note" value={settlementNote} onChange={(event) => setSettlementNote(event.target.value)} placeholder="Optional payment note" />
+                                            </label>
+                                            <button type="button" onClick={confirmSettlement} disabled={settlementBusy}>
+                                              {settlementBusy ? "Saving..." : "Mark payout paid"}
+                                            </button>
+                                            <button type="button" onClick={() => setSettling(null)} disabled={settlementBusy}>
+                                              Cancel
+                                            </button>
+                                          </div>
+                                          {settlementError ? <p role="alert">{settlementError}</p> : null}
+                                          <small>The current date and your staff account will be recorded for audit.</small>
+                                        </div>
+                                      </td>
+                                    </tr>
+                                  ) : null}
+                                </>
                               ))}</tbody>
                             </table>
                           </div>
