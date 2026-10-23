@@ -317,6 +317,66 @@ export class IndividualBookingService {
       quote: quote.breakdown,
     };
   }
+  async availabilityFlags(inputs: Selection[]) {
+    if (!inputs.length) return [];
+    const parsed = inputs.map((input) => individualSelectionSchema.parse(input));
+    const refs = new Map<string, FirebaseFirestore.DocumentReference>();
+    const addRef = (path: string) => {
+      if (!refs.has(path)) refs.set(path, this.db.doc(path));
+    };
+
+    for (const input of parsed) {
+      addRef(`properties/${input.propertyId}`);
+      addRef(`unitTypes/${input.unitTypeId}`);
+      addRef(`propertyUnits/${input.unitId}`);
+      for (const date of nights(input)) {
+        addRef(`availabilityDays/${input.propertyId}_${date}`);
+        addRef(
+          `unitInventoryDays/${input.propertyId}_${input.unitTypeId}_${input.unitId}_${date}`,
+        );
+      }
+    }
+
+    const snapshots = await this.db.getAll(...refs.values());
+    const documents = new Map(snapshots.map((snapshot) => [snapshot.ref.path, snapshot]));
+    return parsed.map((input) => {
+      const property = documents.get(`properties/${input.propertyId}`)?.data();
+      const type = documents.get(`unitTypes/${input.unitTypeId}`)?.data();
+      const unit = documents.get(`propertyUnits/${input.unitId}`)?.data();
+      if (
+        !property ||
+        property.status !== "published" ||
+        property.approvalStatus !== "approved" ||
+        (property.individualUnitBookingEnabled !== true && property.inventoryVersion !== 2) ||
+        !type ||
+        type.propertyId !== input.propertyId ||
+        type.inventoryMode !== "individual_units" ||
+        type.status !== "active" ||
+        type.bookingEnabled !== true ||
+        !unit ||
+        unit.propertyId !== input.propertyId ||
+        unit.unitTypeId !== input.unitTypeId ||
+        unit.status !== "available" ||
+        input.guests > Number(unit.maxGuests ?? type.maxGuests ?? 0)
+      )
+        return false;
+
+      return nights(input).every((date) => {
+        const legacy = documents.get(`availabilityDays/${input.propertyId}_${date}`);
+        if (legacy?.exists && legacy.get("status") !== "available") return false;
+        const inventory = documents.get(
+          `unitInventoryDays/${input.propertyId}_${input.unitTypeId}_${input.unitId}_${date}`,
+        );
+        const value = inventory?.data() ?? {};
+        return (
+          Number(value.bookedQuantity ?? 0) +
+            Number(value.heldQuantity ?? 0) +
+            Number(value.blockedQuantity ?? 0) <
+          1
+        );
+      });
+    });
+  }
   async availabilityBatch(inputs: Selection[]) {
     if (!inputs.length) return [];
     // Availability is a read-only display operation. Running every unit in one

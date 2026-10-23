@@ -180,10 +180,10 @@ export const individualBooking = onCall(
           unitId: unit.id,
           unitTypeId: String(unit.get("unitTypeId")),
         }));
-        const result = await service.availabilityBatch(selections);
+        const flags = await service.availabilityFlags(selections);
         const availablePropertyIds = new Set<string>();
-        result.forEach((unit, index) => {
-          if (unit?.available) availablePropertyIds.add(selections[index].propertyId);
+        flags.forEach((available, index) => {
+          if (available) availablePropertyIds.add(selections[index].propertyId);
         });
         const data = { propertyIds: [...availablePropertyIds] };
         availabilitySearchCache.set(searchCacheKey, { data, expiresAt: Date.now() + 5_000 });
@@ -234,12 +234,14 @@ export const individualBooking = onCall(
           .get();
         const candidates = units.docs.filter((unit) => unit.get("status") === "available");
         const startedAt = Date.now();
+        const selections = candidates.map((unit) => ({
+          ...input,
+          unitId: unit.id,
+          unitTypeId: String(unit.get("unitTypeId")),
+        }));
+        const flags = await service.availabilityFlags(selections);
         const result = await service.availabilityBatch(
-          candidates.map((unit) => ({
-            ...input,
-            unitId: unit.id,
-            unitTypeId: String(unit.get("unitTypeId")),
-          })),
+          selections.filter((_, index) => flags[index]),
         );
         info("individualBooking.availability", {
           durationMs: Date.now() - startedAt,
