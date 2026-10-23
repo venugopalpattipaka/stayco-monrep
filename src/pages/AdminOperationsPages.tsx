@@ -908,21 +908,23 @@ export function AdminPayoutsPage() {
             <table>
               <thead>
                 <tr>
-                  {["Property", "Bookings", "Gross", "Commission", "Owner net", "Payout status", "Settlement"].map((label) => (
+                  {["Property", "Bookings", "Unpaid", "Commission", "Owner net", "Payout status", "Settlement"].map((label) => (
                     <th key={label}>{label}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
                 {grouped.map(([propertyName, propertyRows]) => {
-                  const propertyTotals = propertyRows.reduce<{ gross: number; commission: number; net: number }>(
+                  const propertyTotals = propertyRows.reduce<{ unpaid: number; commission: number; net: number }>(
                     (result, row) => {
-                      result.gross += Number(row.gross) || 0;
+                      if (row.payoutStatus === "eligible" && row.settlementStatus !== "paid") {
+                        result.unpaid += Number(row.net) || 0;
+                      }
                       result.commission += Number(row.commission) || 0;
                       result.net += Number(row.net) || 0;
                       return result;
                     },
-                    { gross: 0, commission: 0, net: 0 },
+                    { unpaid: 0, commission: 0, net: 0 },
                   );
                   const propertyKey = propertyName;
                   const expanded = expandedProperty === propertyKey;
@@ -939,7 +941,7 @@ export function AdminPayoutsPage() {
                       {propertyRows.length}
                       <small>{propertyRows.filter((row) => row.payoutStatus === "eligible").length} eligible</small>
                     </td>
-                    <td>{money(propertyTotals.gross)}</td>
+                    <td>{money(propertyTotals.unpaid)}</td>
                     <td>{money(propertyTotals.commission)}</td>
                     <td>{money(propertyTotals.net)}</td>
                     <td><Badge value={propertyRows.some((row) => row.payoutStatus === "eligible") ? "eligible" : propertyRows[0]?.payoutStatus} /></td>
