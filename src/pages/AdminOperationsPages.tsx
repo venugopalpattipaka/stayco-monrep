@@ -728,8 +728,39 @@ export function AdminRefundsPage() {
 export function AdminPayoutsPage() {
   const { data, error, refresh } = useRecord("payouts");
   const rows = (data?.rows ?? []) as Data[];
+  const [fromDate, setFromDate] = useState("");
+  const [toDate, setToDate] = useState("");
+  const [expandedProperty, setExpandedProperty] = useState<string | null>(null);
+  const filteredRows = rows.filter((row) => {
+    if (fromDate && String(row.checkOut) < fromDate) return false;
+    if (toDate && String(row.checkIn) > toDate) return false;
+    return true;
+  });
+  const grouped = Array.from(
+    filteredRows.reduce<Map<string, Data[]>>((groups, row) => {
+      const key = String(row.propertyName ?? "Property unavailable");
+      const group = groups.get(key) ?? [];
+      group.push(row);
+      groups.set(key, group);
+      return groups;
+    }, new Map<string, Data[]>()),
+  );
+  const visibleTotals = filteredRows.reduce(
+    (result, row) => {
+      if (row.payoutStatus === "eligible") {
+        result.gross += Number(row.gross) || 0;
+        result.commission += Number(row.commission) || 0;
+        result.net += Number(row.net) || 0;
+        result.gstOut += Number(row.gstOut) || 0;
+        result.gstIn += Number(row.gstIn) || 0;
+        result.gstNet += Number(row.gstNet) || 0;
+      }
+      return result;
+    },
+    { gross: 0, commission: 0, net: 0, gstOut: 0, gstIn: 0, gstNet: 0 },
+  );
   function downloadReport() {
-    if (!rows.length) return;
+    if (!filteredRows.length) return;
     const fields = [
       "Booking",
       "Property",
@@ -742,7 +773,7 @@ export function AdminPayoutsPage() {
       "Payout status",
       "Payment status",
     ];
-    const values = rows.map((row) => [
+    const values = filteredRows.map((row) => [
       row.reference,
       row.propertyName,
       row.ownerId,
@@ -774,10 +805,25 @@ export function AdminPayoutsPage() {
           <button type="button" onClick={refresh}>
             Refresh
           </button>
-          <button type="button" onClick={downloadReport} disabled={!rows.length}>
+          <button type="button" onClick={downloadReport} disabled={!filteredRows.length}>
             Download report
           </button>
         </div>
+      </div>
+      <div className="ops-toolbar">
+        <label>
+          Stay date from
+          <input type="date" value={fromDate} onChange={(event) => setFromDate(event.target.value)} />
+        </label>
+        <label>
+          Stay date to
+          <input type="date" value={toDate} onChange={(event) => setToDate(event.target.value)} />
+        </label>
+        {(fromDate || toDate) && (
+          <button type="button" onClick={() => { setFromDate(""); setToDate(""); }}>
+            Clear dates
+          </button>
+        )}
       </div>
       {!data ? (
         !error && <p role="status">Calculating payout preview...</p>
@@ -786,32 +832,32 @@ export function AdminPayoutsPage() {
           <div className="ops-grid">
             <div className="ops-card">
               <small>Eligible gross</small>
-              <h2>{money(data.totals.gross)}</h2>
-              <p>{data.counts.eligible ?? 0} eligible bookings</p>
+              <h2>{money(visibleTotals.gross)}</h2>
+              <p>{filteredRows.filter((row) => row.payoutStatus === "eligible").length} eligible bookings</p>
             </div>
             <div className="ops-card">
               <small>StayCo commission</small>
-              <h2>{money(data.totals.commission)}</h2>
+              <h2>{money(visibleTotals.commission)}</h2>
               <p>Default rate: {data.defaultCommissionPercent}%</p>
             </div>
             <div className="ops-card">
               <small>Eligible owner net</small>
-              <h2>{money(data.totals.net)}</h2>
+              <h2>{money(visibleTotals.net)}</h2>
               <p>Preview only</p>
             </div>
             <div className="ops-card">
               <small>GST-out</small>
-              <h2>{money(data.totals.gstOut)}</h2>
+              <h2>{money(visibleTotals.gstOut)}</h2>
               <p>Collected from guests</p>
             </div>
             <div className="ops-card">
               <small>GST-in</small>
-              <h2>{money(data.totals.gstIn)}</h2>
+              <h2>{money(visibleTotals.gstIn)}</h2>
               <p>Recorded input credit</p>
             </div>
             <div className="ops-card">
               <small>Net GST position</small>
-              <h2>{money(data.totals.gstNet)}</h2>
+              <h2>{money(visibleTotals.gstNet)}</h2>
               <p>GST-out minus GST-in</p>
             </div>
           </div>
@@ -820,52 +866,70 @@ export function AdminPayoutsPage() {
             <table>
               <thead>
                 <tr>
-                  {[
-                    "Booking",
-                    "Property / dates",
-                    "Gross",
-                    "Commission",
-                    "GST in / out",
-                    "Owner net",
-                    "Status",
-                  ].map((label) => (
+                  {["Property", "Bookings", "Gross", "Commission", "Owner net", "Status"].map((label) => (
                     <th key={label}>{label}</th>
                   ))}
                 </tr>
               </thead>
               <tbody>
-                {rows.map((row) => (
-                  <tr key={row.id}>
+                {grouped.map(([propertyName, propertyRows]) => {
+                  const propertyTotals = propertyRows.reduce<{ gross: number; commission: number; net: number }>(
+                    (result, row) => {
+                      result.gross += Number(row.gross) || 0;
+                      result.commission += Number(row.commission) || 0;
+                      result.net += Number(row.net) || 0;
+                      return result;
+                    },
+                    { gross: 0, commission: 0, net: 0 },
+                  );
+                  const propertyKey = propertyName;
+                  const expanded = expandedProperty === propertyKey;
+                  return (
+                    <>
+                    <tr key={propertyKey}>
                     <td>
-                      <strong>{row.reference}</strong>
-                      <small>Owner: {row.ownerId}</small>
+                      <button type="button" className="font-semibold underline" onClick={() => setExpandedProperty(expanded ? null : propertyKey)}>
+                        {expanded ? "Hide " : "View "}{propertyName}
+                      </button>
+                      <small>{propertyRows[0]?.ownerId ?? "Owner not recorded"}</small>
                     </td>
                     <td>
-                      {row.propertyName}
-                      <small>
-                        {row.checkIn} to {row.checkOut}
-                      </small>
+                      {propertyRows.length}
+                      <small>{propertyRows.filter((row) => row.payoutStatus === "eligible").length} eligible</small>
                     </td>
-                    <td>{money(row.gross)}</td>
-                    <td>
-                      {money(row.commission)}
-                      <small>{row.commissionPercent}%</small>
-                    </td>
-                    <td>
-                      <small>In: {money(row.gstIn)}</small>
-                      <small>Out: {money(row.gstOut)}</small>
-                      <small>Net: {money(row.gstNet)}</small>
-                    </td>
-                    <td>{money(row.net)}</td>
-                    <td>
-                      <Badge value={row.payoutStatus} />
-                      <small>Payment: {readable(row.paymentStatus)}</small>
-                    </td>
+                    <td>{money(propertyTotals.gross)}</td>
+                    <td>{money(propertyTotals.commission)}</td>
+                    <td>{money(propertyTotals.net)}</td>
+                    <td><Badge value={propertyRows.some((row) => row.payoutStatus === "eligible") ? "eligible" : propertyRows[0]?.payoutStatus} /></td>
                   </tr>
-                ))}
+                    {expanded ? (
+                      <tr key={`${propertyKey}-details`}>
+                        <td colSpan={6}>
+                          <div className="ops-table">
+                            <table>
+                              <thead><tr><th>Booking</th><th>Dates</th><th>Gross</th><th>Commission</th><th>GST</th><th>Owner net</th><th>Status</th></tr></thead>
+                              <tbody>{propertyRows.map((row) => (
+                                <tr key={row.id}>
+                                  <td><strong>{row.reference}</strong><small>{row.ownerId}</small></td>
+                                  <td>{row.checkIn} to {row.checkOut}</td>
+                                  <td>{money(row.gross)}</td>
+                                  <td>{money(row.commission)}<small>{row.commissionPercent}%</small></td>
+                                  <td><small>In: {money(row.gstIn)}</small><small>Out: {money(row.gstOut)}</small><small>Net: {money(row.gstNet)}</small></td>
+                                  <td>{money(row.net)}</td>
+                                  <td><Badge value={row.payoutStatus} /><small>Payment: {readable(row.paymentStatus)}</small></td>
+                                </tr>
+                              ))}</tbody>
+                            </table>
+                          </div>
+                        </td>
+                      </tr>
+                    ) : null}
+                    </>
+                  );
+                })}
               </tbody>
             </table>
-            {!rows.length && <p>No booking records are available for payout preview.</p>}
+            {!filteredRows.length && <p>No booking records match the selected dates.</p>}
           </div>
         </>
       )}
