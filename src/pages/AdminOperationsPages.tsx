@@ -928,6 +928,23 @@ export function AdminPayoutsPage() {
                   );
                   const propertyKey = propertyName;
                   const expanded = expandedProperty === propertyKey;
+                  const hasPayoutableRows = propertyRows.some(
+                    (row) => row.payoutStatus === "eligible" || row.settlementStatus === "paid",
+                  );
+                  const propertyPayoutStatus =
+                    propertyTotals.unpaid === 0 && hasPayoutableRows
+                      ? "paid"
+                      : propertyRows.some((row) => row.payoutStatus === "eligible")
+                        ? "eligible"
+                        : propertyRows[0]?.payoutStatus;
+                  const propertySettlementStatus =
+                    propertyTotals.unpaid === 0 && hasPayoutableRows
+                      ? "paid"
+                      : propertyRows.every((row) => row.settlementStatus === "paid")
+                        ? "paid"
+                        : propertyRows.some((row) => row.settlementStatus === "paid")
+                          ? "partial"
+                          : "unpaid";
                   return (
                     <>
                     <tr key={propertyKey}>
@@ -944,8 +961,8 @@ export function AdminPayoutsPage() {
                     <td>{money(propertyTotals.unpaid)}</td>
                     <td>{money(propertyTotals.commission)}</td>
                     <td>{money(propertyTotals.net)}</td>
-                    <td><Badge value={propertyRows.some((row) => row.payoutStatus === "eligible") ? "eligible" : propertyRows[0]?.payoutStatus} /></td>
-                    <td><Badge value={propertyRows.every((row) => row.settlementStatus === "paid") ? "paid" : propertyRows.some((row) => row.settlementStatus === "paid") ? "partial" : "unpaid"} /></td>
+                    <td><Badge value={propertyPayoutStatus} /></td>
+                    <td><Badge value={propertySettlementStatus} /></td>
                   </tr>
                     {expanded ? (
                       <tr key={`${propertyKey}-details`}>
