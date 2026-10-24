@@ -293,13 +293,17 @@ export const firestorePropertyRepository: PropertyRepository = {
   },
   async getBySlug(slug) {
     if (!firestore) return null;
-    const direct = await getDoc(doc(firestore, "properties", slug));
-    if (
-      direct.exists() &&
-      direct.data().status === "published" &&
-      direct.data().approvalStatus === "approved"
-    ) {
-      return toProperty(direct.id, direct.data() as OwnerPropertyDraft & Record<string, unknown>);
+    try {
+      const direct = await getDoc(doc(firestore, "properties", slug));
+      if (
+        direct.exists() &&
+        direct.data().status === "published" &&
+        direct.data().approvalStatus === "approved"
+      ) {
+        return toProperty(direct.id, direct.data() as OwnerPropertyDraft & Record<string, unknown>);
+      }
+    } catch {
+      // A hidden document with the requested id must not prevent public slug resolution.
     }
     try {
       const exact = await getDocs(
@@ -321,33 +325,36 @@ export const firestorePropertyRepository: PropertyRepository = {
       // Fall through to the published catalogue lookup if this project does
       // not have the optional compound slug index yet.
     }
-    // Resolve both stored and legacy readable slugs from the same published
-    // catalogue. Keeping the query limited to the public visibility fields
-    // avoids an additional compound slug index and handles older records that
-    // do not have a stored slug.
-    const published = await getDocs(
-      query(
-        collection(firestore, "properties"),
+    const requestedSlug = normalizePropertySlug(slug);
+    // Resolve the slug from the same published catalogue query used by search.
+    // This keeps detail links working for older records and avoids relying on a
+    // separate slug index that may not exist in every Firebase environment.
+    let cursor: DocumentSnapshot | undefined;
+    for (let page = 0; page < 6; page += 1) {
+      const constraints: QueryConstraint[] = [
         where("status", "==", "published"),
         where("approvalStatus", "==", "approved"),
-        limit(500),
-      ),
-    );
-    const requestedSlug = normalizePropertySlug(slug);
-    const match = published.docs.find((candidate) => {
-      const raw = candidate.data() as OwnerPropertyDraft & Record<string, unknown>;
-      const property = toProperty(
-        candidate.id,
-        raw,
-      );
-      return (
-        normalizePropertySlug(property.slug) === requestedSlug ||
-        normalizePropertySlug(readablePropertySlug(raw, candidate.id)) === requestedSlug
-      );
-    });
-    return match
-      ? toProperty(match.id, match.data() as OwnerPropertyDraft & Record<string, unknown>)
-      : null;
+        orderBy("publishedAt", "desc"),
+        limit(24),
+      ];
+      if (cursor) constraints.push(startAfter(cursor));
+      const published = await getDocs(query(collection(firestore, "properties"), ...constraints));
+      const match = published.docs.find((candidate) => {
+        const property = toProperty(
+          candidate.id,
+          candidate.data() as OwnerPropertyDraft & Record<string, unknown>,
+        );
+        return normalizePropertySlug(property.slug) === requestedSlug;
+      });
+      if (match)
+        return toProperty(
+          match.id,
+          match.data() as OwnerPropertyDraft & Record<string, unknown>,
+        );
+      if (published.docs.length < 24) break;
+      cursor = published.docs[published.docs.length - 1];
+    }
+    return null;
   },
   async featured(size) {
     return (
