@@ -6,7 +6,6 @@ import { defaultSearchFilters, filtersToSearchParams } from "@/utils/searchParam
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import type { Property } from "@/types/property";
-import { fallbackServiceCities, getEnabledServiceCities, type ServiceCity } from "@/services/serviceCityService";
 
 const faqs = [
   [
@@ -42,31 +41,17 @@ const faqs = [
     "Select List your stay to submit your property details. The StayCo team will review the listing before it becomes visible to guests.",
   ],
 ];
-const destinationPresentation: Record<string, [string, string]> = {
-  rajasthan: ["Courtyards, forts and long golden evenings", "photo-1477587458883-47145ed94245"],
-  telangana: ["Green escapes close to the city", "photo-1500534623283-312aade485b7"],
-  goa: ["Slow mornings and open-air living", "photo-1512343879784-a960bf40e7f2"],
-  kerala: ["Backwaters, palms and unhurried days", "photo-1602216056096-3b40cc0c9944"],
-};
-
 export function HomePage() {
   const navigate = useNavigate();
   const [featured, setFeatured] = useState<Property[]>([]);
   const { items: categories } = useStayTypes();
   const [categoryStart, setCategoryStart] = useState(0);
-  const [destinationStart, setDestinationStart] = useState(0);
-  const [destinations, setDestinations] = useState<ServiceCity[]>(fallbackServiceCities);
   const visibleCategories = [
     ...categories.slice(categoryStart),
     ...categories.slice(0, categoryStart),
   ];
-  const visibleDestinations = [
-    ...destinations.slice(destinationStart),
-    ...destinations.slice(0, destinationStart),
-  ];
   useEffect(() => {
     publicPropertyRepository.featured(4).then(setFeatured);
-    getEnabledServiceCities().then(setDestinations).catch(() => undefined);
   }, []);
   function search(next: {
     destination: string;
@@ -200,74 +185,6 @@ export function HomePage() {
                   ) : null}
                 </Link>
               ))}
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section className="bg-[#eef2f4] px-4 py-20 sm:px-6 lg:py-28">
-        <div className="mx-auto max-w-7xl">
-          <div className="mb-10 flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
-            <div>
-              <p className="text-xs font-bold uppercase tracking-[0.24em] text-[var(--color-amber)]">
-                Go somewhere new
-              </p>
-              <h2 className="mt-3 max-w-none font-display text-3xl leading-tight text-[var(--color-navy)] sm:text-4xl lg:whitespace-nowrap lg:text-5xl">
-                A change of scene does wonders.
-              </h2>
-            </div>
-            <div className="flex shrink-0 items-center gap-2">
-              <button
-                type="button"
-                aria-label="Previous destinations"
-                onClick={() =>
-                  setDestinationStart(
-                    (index) => (index - 1 + destinations.length) % destinations.length,
-                  )
-                }
-                className="focus-ring grid size-9 place-items-center rounded-full border border-[var(--color-border-strong)] bg-white text-[var(--color-navy)]"
-              >
-                ←
-              </button>
-              <button
-                type="button"
-                aria-label="Next destinations"
-                onClick={() => setDestinationStart((index) => (index + 1) % destinations.length)}
-                className="focus-ring grid size-9 place-items-center rounded-full bg-[var(--color-navy)] text-white"
-              >
-                →
-              </button>
-            </div>
-          </div>
-          <div className="relative" role="region" aria-label="Destinations carousel">
-            <div className="flex snap-x snap-mandatory gap-5 overflow-x-auto pb-3">
-            {visibleDestinations.map((destination) => {
-              const [copy, image] = destinationPresentation[destination.key] ?? [
-                `Explore stays in ${destination.name}`,
-                "photo-1500534623283-312aade485b7",
-              ];
-              return (
-              <Link
-                key={destination.key}
-                to={`/search?destination=${encodeURIComponent(destination.name)}`}
-                className="focus-ring group relative min-h-72 min-w-[78%] snap-start overflow-hidden rounded-[26px] text-white sm:min-w-[calc((100%_-_1.25rem)/2)] lg:min-w-[calc((100%_-_4rem)/4)]"
-              >
-                <img
-                  src={`https://images.unsplash.com/${image}?auto=format&fit=crop&w=900&q=85`}
-                  alt=""
-                  loading="lazy"
-                  className="absolute inset-0 h-full w-full object-cover transition duration-700 group-hover:scale-105"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-[rgba(8,25,47,0.9)] to-transparent" />
-                <div className="absolute inset-x-0 bottom-0 p-6">
-                  <h3 className="font-display text-3xl text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.7)]">
-                    {destination.name}
-                  </h3>
-                  <p className="mt-1 max-w-xs text-sm text-white/80">{copy}</p>
-                </div>
-              </Link>
-              );
-            })}
             </div>
           </div>
         </div>
