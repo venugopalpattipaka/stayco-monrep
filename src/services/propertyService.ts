@@ -34,8 +34,6 @@ export interface PropertyRepository {
 }
 
 function readablePropertySlug(value: Record<string, unknown>, fallback: string) {
-  const configuredSlug = typeof value.slug === "string" ? value.slug.trim() : "";
-  if (configuredSlug) return configuredSlug;
   const title = String(value.name ?? value.title ?? "").trim();
   const words = title
     .normalize("NFKD")
@@ -43,7 +41,9 @@ function readablePropertySlug(value: Record<string, unknown>, fallback: string) 
     .split(/[^a-zA-Z0-9]+/)
     .filter(Boolean)
     .slice(0, 2);
-  return words.length ? words.join("").toLowerCase() : fallback;
+  if (words.length) return words.join("").toLowerCase();
+  const configuredSlug = typeof value.slug === "string" ? value.slug.trim() : "";
+  return configuredSlug || fallback;
 }
 function normalizePropertySlug(value: string) {
   return value.toLowerCase().replace(/[^a-z0-9]/g, "");
