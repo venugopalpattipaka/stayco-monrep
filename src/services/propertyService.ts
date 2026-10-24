@@ -45,6 +45,9 @@ function readablePropertySlug(value: Record<string, unknown>, fallback: string) 
     .slice(0, 2);
   return words.length ? words.join("").toLowerCase() : fallback;
 }
+function normalizePropertySlug(value: string) {
+  return value.toLowerCase().replace(/[^a-z0-9]/g, "");
+}
 function matches(property: Property, filters: SearchFilters) {
   const displayedPrice = withCommission(property.pricePerNight, property.serviceFeePercent);
   return (
@@ -298,6 +301,26 @@ export const firestorePropertyRepository: PropertyRepository = {
     ) {
       return toProperty(direct.id, direct.data() as OwnerPropertyDraft & Record<string, unknown>);
     }
+    try {
+      const exact = await getDocs(
+        query(
+          collection(firestore, "properties"),
+          where("slug", "==", slug),
+          where("status", "==", "published"),
+          where("approvalStatus", "==", "approved"),
+          limit(1),
+        ),
+      );
+      const exactItem = exact.docs[0];
+      if (exactItem)
+        return toProperty(
+          exactItem.id,
+          exactItem.data() as OwnerPropertyDraft & Record<string, unknown>,
+        );
+    } catch {
+      // Fall through to the published catalogue lookup if this project does
+      // not have the optional compound slug index yet.
+    }
     // Resolve both stored and legacy readable slugs from the same published
     // catalogue. Keeping the query limited to the public visibility fields
     // avoids an additional compound slug index and handles older records that
@@ -307,15 +330,20 @@ export const firestorePropertyRepository: PropertyRepository = {
         collection(firestore, "properties"),
         where("status", "==", "published"),
         where("approvalStatus", "==", "approved"),
-        limit(100),
+        limit(500),
       ),
     );
+    const requestedSlug = normalizePropertySlug(slug);
     const match = published.docs.find((candidate) => {
+      const raw = candidate.data() as OwnerPropertyDraft & Record<string, unknown>;
       const property = toProperty(
         candidate.id,
-        candidate.data() as OwnerPropertyDraft & Record<string, unknown>,
+        raw,
       );
-      return property.slug === slug;
+      return (
+        normalizePropertySlug(property.slug) === requestedSlug ||
+        normalizePropertySlug(readablePropertySlug(raw, candidate.id)) === requestedSlug
+      );
     });
     return match
       ? toProperty(match.id, match.data() as OwnerPropertyDraft & Record<string, unknown>)
