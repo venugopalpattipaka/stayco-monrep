@@ -7,6 +7,7 @@ import { defaultSearchFilters } from "@/utils/searchParams";
 import type { Property } from "@/types/property";
 import type { SearchFilters } from "@/types/property";
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 type SearchBarProps = {
   initialFilters?: Partial<SearchFilters>;
@@ -118,6 +119,7 @@ export function SearchBar({
     return () => window.clearTimeout(timer);
   }, [destination]);
   return (
+    <>
     <form
       className={`relative z-30 ${compact ? "p-0 shadow-none" : "rounded-[28px] p-4 shadow-[0_20px_70px_rgba(27,46,75,0.13)]"} ${compact ? "" : "border border-[var(--color-border)] bg-white/95 backdrop-blur"} ${
         compact ? "" : "sm:p-5"
@@ -141,23 +143,6 @@ export function SearchBar({
         });
       }}
     >
-      {dateError ? (
-        <div
-          role="alert"
-          aria-live="assertive"
-          className="fixed right-4 top-4 z-[100] flex max-w-[calc(100vw-2rem)] items-start gap-4 rounded-2xl border border-red-200 bg-white px-4 py-3 text-sm font-semibold text-red-700 shadow-[0_18px_45px_rgba(27,46,75,0.2)]"
-        >
-          <span>{dateError}</span>
-          <button
-            type="button"
-            aria-label="Dismiss error"
-            onClick={() => setDateError("")}
-            className="focus-ring -mr-1 -mt-1 rounded-full px-2 text-lg leading-5 text-red-500 hover:bg-red-50"
-          >
-            ×
-          </button>
-        </div>
-      ) : null}
       <div
         className={`${compact ? "gap-2" : "gap-3"} grid md:grid-cols-[1.35fr_0.85fr_0.85fr_0.65fr_auto] md:items-end`}
       >
@@ -344,6 +329,11 @@ export function SearchBar({
         </div>
         <button
           type="submit"
+          onClick={() => {
+            if (checkIn && checkOut && checkOut <= checkIn) {
+              setDateError("Check-out must be after check-in.");
+            }
+          }}
           className="focus-ring inline-flex h-11 items-center justify-center gap-2 rounded-full bg-[var(--color-amber)] px-5 text-sm font-semibold text-white transition hover:bg-[var(--color-amber-dark)]"
         >
           <SearchIcon />
@@ -351,6 +341,27 @@ export function SearchBar({
         </button>
       </div>
     </form>
+    {dateError
+      ? createPortal(
+          <div
+            role="alert"
+            aria-live="assertive"
+            className="fixed right-4 top-4 z-[1000] flex max-w-[calc(100vw-2rem)] items-start gap-4 rounded-2xl border border-red-200 bg-white px-4 py-3 text-sm font-semibold text-red-700 shadow-[0_18px_45px_rgba(27,46,75,0.2)]"
+          >
+            <span>{dateError}</span>
+            <button
+              type="button"
+              aria-label="Dismiss error"
+              onClick={() => setDateError("")}
+              className="focus-ring -mr-1 -mt-1 rounded-full px-2 text-lg leading-5 text-red-500 hover:bg-red-50"
+            >
+              ×
+            </button>
+          </div>,
+          document.body,
+        )
+      : null}
+    </>
   );
 }
 
