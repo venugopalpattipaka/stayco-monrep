@@ -298,20 +298,10 @@ export const firestorePropertyRepository: PropertyRepository = {
     ) {
       return toProperty(direct.id, direct.data() as OwnerPropertyDraft & Record<string, unknown>);
     }
-    const result = await getDocs(
-      query(
-        collection(firestore, "properties"),
-        where("slug", "==", slug),
-        where("status", "==", "published"),
-        where("approvalStatus", "==", "approved"),
-        limit(1),
-      ),
-    );
-    const item = result.docs[0];
-    if (item) return toProperty(item.id, item.data() as OwnerPropertyDraft & Record<string, unknown>);
-
-    // Older properties may not have a stored slug yet. Resolve their readable
-    // fallback slug from the same published catalogue used by search results.
+    // Resolve both stored and legacy readable slugs from the same published
+    // catalogue. Keeping the query limited to the public visibility fields
+    // avoids an additional compound slug index and handles older records that
+    // do not have a stored slug.
     const published = await getDocs(
       query(
         collection(firestore, "properties"),

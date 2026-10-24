@@ -72,14 +72,19 @@ export function PropertyPage() {
   useEffect(() => {
     let active = true;
     const loadProperty = () => {
-      void publicPropertyRepository.getBySlug(slug).then((item) => {
-        if (!active) return;
-        setProperty(item);
-        if (item)
-          void publicPropertyRepository.similar(item, 8).then((items) => {
-            if (active) setSimilar(items);
-          });
-      });
+      void publicPropertyRepository
+        .getBySlug(slug)
+        .then((item) => {
+          if (!active) return;
+          setProperty(item);
+          if (item)
+            void publicPropertyRepository.similar(item, 8).then((items) => {
+              if (active) setSimilar(items);
+            });
+        })
+        .catch(() => {
+          if (active) setProperty(null);
+        });
     };
     loadProperty();
     const refresh = () => {
