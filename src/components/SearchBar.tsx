@@ -71,6 +71,11 @@ export function SearchBar({
     return () => document.removeEventListener("mousedown", closePicker);
   }, []);
   useEffect(() => {
+    if (!dateError) return;
+    const timer = window.setTimeout(() => setDateError(""), 5000);
+    return () => window.clearTimeout(timer);
+  }, [dateError]);
+  useEffect(() => {
     const query = destination.trim().toLowerCase();
     if (!query) {
       setDestinationSuggestions([]);
@@ -136,6 +141,23 @@ export function SearchBar({
         });
       }}
     >
+      {dateError ? (
+        <div
+          role="alert"
+          aria-live="assertive"
+          className="fixed right-4 top-4 z-[100] flex max-w-[calc(100vw-2rem)] items-start gap-4 rounded-2xl border border-red-200 bg-white px-4 py-3 text-sm font-semibold text-red-700 shadow-[0_18px_45px_rgba(27,46,75,0.2)]"
+        >
+          <span>{dateError}</span>
+          <button
+            type="button"
+            aria-label="Dismiss error"
+            onClick={() => setDateError("")}
+            className="focus-ring -mr-1 -mt-1 rounded-full px-2 text-lg leading-5 text-red-500 hover:bg-red-50"
+          >
+            ×
+          </button>
+        </div>
+      ) : null}
       <div
         className={`${compact ? "gap-2" : "gap-3"} grid md:grid-cols-[1.35fr_0.85fr_0.85fr_0.65fr_auto] md:items-end`}
       >
@@ -247,7 +269,6 @@ export function SearchBar({
             className="focus-ring w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-3 text-sm text-[var(--color-charcoal)] outline-none"
           />
         </FormField>
-        {dateError ? <p role="alert" className="text-xs font-medium text-red-700 md:col-span-3">{dateError}</p> : null}
         <div ref={guestPickerRef} className="relative space-y-2">
           <label
             htmlFor="stay-guests"
