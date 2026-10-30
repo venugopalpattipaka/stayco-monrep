@@ -1,4 +1,5 @@
 import { firebaseAuth, firebaseFunctions } from "@/lib/firebase";
+import { onAuthStateChanged, type User } from "firebase/auth";
 import type { StaffRole, UserRole } from "@/types/firestore";
 import type { StaffPermission } from "@/lib/roles";
 import { httpsCallable } from "firebase/functions";
@@ -12,6 +13,33 @@ export type AdminDirectoryRecord = {
   role: string;
   propertyCount: number;
 };
+
+async function ensureAdminAuth(): Promise<User> {
+  if (!firebaseAuth) throw new Error("Authentication is not configured.");
+  const auth = firebaseAuth;
+  if (auth.currentUser) {
+    await auth.currentUser.getIdToken(true);
+    return auth.currentUser;
+  }
+  const user = await new Promise<User>((resolve, reject) => {
+    let settled = false;
+    const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
+      if (settled) return;
+      settled = true;
+      unsubscribe();
+      if (currentUser) resolve(currentUser);
+      else reject(new Error("Your admin session has expired. Please sign in again."));
+    });
+    window.setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      unsubscribe();
+      reject(new Error("Authentication is still loading. Please refresh and try again."));
+    }, 5000);
+  });
+  await user.getIdToken(true);
+  return user;
+}
 
 export async function adminOperation(input: {
   action:
@@ -61,7 +89,7 @@ export async function adminOperation(input: {
   applyPendingChanges?: boolean;
 }) {
   if (!firebaseFunctions) throw new Error("Admin operations need a configured Firebase project.");
-  await firebaseAuth?.currentUser?.getIdToken(true);
+  await ensureAdminAuth();
   const operation = httpsCallable<typeof input, { ok: boolean }>(
     firebaseFunctions,
     "adminOperation",
@@ -71,7 +99,7 @@ export async function adminOperation(input: {
 
 export async function getAdminDirectory(directory: AdminDirectory) {
   if (!firebaseFunctions) throw new Error("Admin operations need a configured Firebase project.");
-  await firebaseAuth?.currentUser?.getIdToken(true);
+  await ensureAdminAuth();
   const operation = httpsCallable<
     { action: "directory_list"; directory: AdminDirectory },
     { ok: boolean; records: AdminDirectoryRecord[] }
@@ -81,7 +109,7 @@ export async function getAdminDirectory(directory: AdminDirectory) {
 
 export async function setUserRole(uid: string, role: UserRole) {
   if (!firebaseFunctions) throw new Error("Firebase Functions are not configured.");
-  await firebaseAuth?.currentUser?.getIdToken(true);
+  await ensureAdminAuth();
   const operation = httpsCallable<{ uid: string; role: UserRole }, { ok: boolean }>(
     firebaseFunctions,
     "setUserRole",
