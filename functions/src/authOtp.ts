@@ -6,10 +6,7 @@ import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto
 import { z } from "zod";
 
 const brevoApiKey = defineSecret("BREVO_API_KEY");
-const superAdminEmail =
-  process.env.GCLOUD_PROJECT === "stayco-37344"
-    ? "superadmin@stayco.app"
-    : process.env.SUPER_ADMIN_EMAIL?.trim().toLowerCase() ?? "";
+const superAdminEmail = "superadmin@stayco.app";
 const emailSchema = z.object({ email: z.string().trim().email().max(254) }).strict();
 const verifySchema = emailSchema.extend({ code: z.string().trim().regex(/^\d{6}$/) }).strict();
 const challengeLifetimeMs = 10 * 60_000;
@@ -189,7 +186,10 @@ export const verifyEmailOtp = onCall(
       { merge: true },
     );
     return {
-      token: await auth.createCustomToken(account.uid),
+      token: await auth.createCustomToken(
+        account.uid,
+        shouldBootstrapSuperAdmin ? { role: "super_admin", roles: ["super_admin"] } : {},
+      ),
       isNewUser,
       role: shouldBootstrapSuperAdmin ? "super_admin" : "guest",
     };

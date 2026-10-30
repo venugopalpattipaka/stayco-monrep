@@ -1,4 +1,4 @@
-import { firebaseFunctions } from "@/lib/firebase";
+import { firebaseAuth, firebaseFunctions } from "@/lib/firebase";
 import type { StaffRole, UserRole } from "@/types/firestore";
 import type { StaffPermission } from "@/lib/roles";
 import { httpsCallable } from "firebase/functions";
@@ -61,6 +61,7 @@ export async function adminOperation(input: {
   applyPendingChanges?: boolean;
 }) {
   if (!firebaseFunctions) throw new Error("Admin operations need a configured Firebase project.");
+  await firebaseAuth?.currentUser?.getIdToken(true);
   const operation = httpsCallable<typeof input, { ok: boolean }>(
     firebaseFunctions,
     "adminOperation",
@@ -70,6 +71,7 @@ export async function adminOperation(input: {
 
 export async function getAdminDirectory(directory: AdminDirectory) {
   if (!firebaseFunctions) throw new Error("Admin operations need a configured Firebase project.");
+  await firebaseAuth?.currentUser?.getIdToken(true);
   const operation = httpsCallable<
     { action: "directory_list"; directory: AdminDirectory },
     { ok: boolean; records: AdminDirectoryRecord[] }
@@ -79,6 +81,7 @@ export async function getAdminDirectory(directory: AdminDirectory) {
 
 export async function setUserRole(uid: string, role: UserRole) {
   if (!firebaseFunctions) throw new Error("Firebase Functions are not configured.");
+  await firebaseAuth?.currentUser?.getIdToken(true);
   const operation = httpsCallable<{ uid: string; role: UserRole }, { ok: boolean }>(
     firebaseFunctions,
     "setUserRole",
