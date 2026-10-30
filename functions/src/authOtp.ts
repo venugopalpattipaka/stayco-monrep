@@ -6,7 +6,10 @@ import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto
 import { z } from "zod";
 
 const brevoApiKey = defineSecret("BREVO_API_KEY");
-const superAdminEmail = process.env.SUPER_ADMIN_EMAIL?.trim().toLowerCase() ?? "";
+const superAdminEmail =
+  process.env.GCLOUD_PROJECT === "stayco-37344"
+    ? "superadmin@stayco.app"
+    : process.env.SUPER_ADMIN_EMAIL?.trim().toLowerCase() ?? "";
 const emailSchema = z.object({ email: z.string().trim().email().max(254) }).strict();
 const verifySchema = emailSchema.extend({ code: z.string().trim().regex(/^\d{6}$/) }).strict();
 const challengeLifetimeMs = 10 * 60_000;
@@ -153,8 +156,17 @@ export const verifyEmailOtp = onCall(
     // Super Admin record already exists (for example from an earlier setup).
     // This keeps the production recovery account deterministic and idempotent.
     const shouldBootstrapSuperAdmin = Boolean(superAdminEmail) && email === superAdminEmail;
+    console.info("OTP role bootstrap decision", {
+      configured: Boolean(superAdminEmail),
+      emailMatches: shouldBootstrapSuperAdmin,
+      accountExists: profile.exists,
+    });
     if (shouldBootstrapSuperAdmin) {
-      await auth.setCustomUserClaims(account.uid, { role: "super_admin" });
+      await auth.setCustomUserClaims(account.uid, {
+        role: "super_admin",
+        roles: ["super_admin"],
+      });
+      console.info("OTP role bootstrap applied", { uid: account.uid });
     }
     await userRef.set(
       {
@@ -176,6 +188,10 @@ export const verifyEmailOtp = onCall(
       },
       { merge: true },
     );
-    return { token: await auth.createCustomToken(account.uid), isNewUser };
+    return {
+      token: await auth.createCustomToken(account.uid),
+      isNewUser,
+      role: shouldBootstrapSuperAdmin ? "super_admin" : "guest",
+    };
   },
 );

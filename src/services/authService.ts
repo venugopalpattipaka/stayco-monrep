@@ -149,11 +149,15 @@ export async function sendEmailOtp(email: string) {
 export async function verifyEmailOtp(email: string, code: string) {
   required();
   if (!firebaseFunctions) throw new Error("Firebase Functions are not configured.");
-  const result = await httpsCallable<{ email: string; code: string }, { token: string; isNewUser: boolean }>(
+  const result = await httpsCallable<
+    { email: string; code: string },
+    { token: string; isNewUser: boolean; role?: string }
+  >(
     firebaseFunctions,
     "verifyEmailOtp",
   )({ email: email.trim(), code: code.trim() });
   const user = (await signInWithCustomToken(firebaseAuth!, result.data.token)).user;
+  await user.getIdToken(true);
   return { user, isNewUser: result.data.isNewUser };
 }
 export async function signInWithGoogle() {

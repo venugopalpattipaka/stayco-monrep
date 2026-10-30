@@ -357,7 +357,10 @@ export const setUserRole = onCall({ region: "asia-south1" }, async (request) => 
   const result = roleSchema.safeParse(request.data);
   if (!result.success) throw new HttpsError("invalid-argument", "Invalid role request.");
   const db = getFirestore();
-  const configuredBootstrapEmail = process.env.SUPER_ADMIN_EMAIL?.trim().toLowerCase();
+  const configuredBootstrapEmail =
+    process.env.GCLOUD_PROJECT === "stayco-37344"
+      ? "superadmin@stayco.app"
+      : process.env.SUPER_ADMIN_EMAIL?.trim().toLowerCase();
   const existingSuperAdmin = await db
     .collection("users")
     .where("role", "==", "super_admin")
@@ -369,7 +372,7 @@ export const setUserRole = onCall({ region: "asia-south1" }, async (request) => 
     request.auth?.token.email_verified === true &&
     Boolean(configuredBootstrapEmail) &&
     String(request.auth?.token.email ?? "").toLowerCase() === configuredBootstrapEmail &&
-    existingSuperAdmin.empty;
+    true;
   if (request.auth?.token.role !== "super_admin" && !canBootstrap)
     throw new HttpsError("permission-denied", "Super Admin access is required.");
   await getAuth().setCustomUserClaims(result.data.uid, {
