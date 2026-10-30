@@ -213,7 +213,7 @@ export async function signOutUser() {
   await signOut(firebaseAuth!);
 }
 export async function getProfileDetails(): Promise<
-  Partial<ProfileDetails> & { guestRecordId?: string }
+  Partial<ProfileDetails> & { guestRecordId?: string; staffRecordId?: string; role?: string }
 > {
   required();
   const user = firebaseAuth!.currentUser;
@@ -223,6 +223,8 @@ export async function getProfileDetails(): Promise<
   const data = profile.data();
   return {
     guestRecordId: typeof data.guestRecordId === "string" ? data.guestRecordId : undefined,
+    staffRecordId: typeof data.staffRecordId === "string" ? data.staffRecordId : undefined,
+    role: typeof data.role === "string" ? data.role : undefined,
     displayName: typeof data.displayName === "string" ? data.displayName : undefined,
     dateOfBirth: typeof data.dateOfBirth === "string" ? data.dateOfBirth : "",
     mobileNumber: typeof data.mobileNumber === "string" ? data.mobileNumber : "",

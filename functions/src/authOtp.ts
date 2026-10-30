@@ -43,6 +43,23 @@ function emailBody(code: string) {
   };
 }
 
+async function ensureStaffRecordId(uid: string) {
+  const db = getFirestore();
+  return db.runTransaction(async (transaction) => {
+    const userRef = db.collection("users").doc(uid);
+    const user = await transaction.get(userRef);
+    const existing = user.data()?.staffRecordId;
+    if (typeof existing === "string" && /^ST\d{6}$/.test(existing)) return existing;
+    const counterRef = db.doc("systemCounters/staff");
+    const counter = await transaction.get(counterRef);
+    const next = Number(counter.data()?.next ?? 0) + 1;
+    const staffRecordId = `ST${String(next).padStart(6, "0")}`;
+    transaction.set(counterRef, { next, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+    transaction.set(userRef, { staffRecordId, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+    return staffRecordId;
+  });
+}
+
 async function sendOtpEmail(email: string, code: string) {
   const apiKey = brevoApiKey.value();
   if (!apiKey) throw new HttpsError("failed-precondition", "Email OTP is not configured yet.");
@@ -153,6 +170,7 @@ export const verifyEmailOtp = onCall(
     // Super Admin record already exists (for example from an earlier setup).
     // This keeps the production recovery account deterministic and idempotent.
     const shouldBootstrapSuperAdmin = Boolean(superAdminEmail) && email === superAdminEmail;
+    const staffRecordId = shouldBootstrapSuperAdmin ? await ensureStaffRecordId(account.uid) : undefined;
     console.info("OTP role bootstrap decision", {
       configured: Boolean(superAdminEmail),
       emailMatches: shouldBootstrapSuperAdmin,
@@ -176,11 +194,12 @@ export const verifyEmailOtp = onCall(
         ...(!profile.exists
           ? {
               role: shouldBootstrapSuperAdmin ? "super_admin" : "guest",
+              ...(shouldBootstrapSuperAdmin ? { accountCategory: "staff", staffRecordId } : {}),
               profileComplete: false,
               createdAt: FieldValue.serverTimestamp(),
             }
           : shouldBootstrapSuperAdmin
-            ? { role: "super_admin", profileComplete: true }
+            ? { role: "super_admin", accountCategory: "staff", staffRecordId, profileComplete: true }
             : {}),
       },
       { merge: true },

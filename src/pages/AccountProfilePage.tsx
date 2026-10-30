@@ -26,7 +26,7 @@ const interestOptions = [
 ];
 
 export function AccountProfilePage() {
-  const { user, profileComplete, refreshProfileCompletion } = useAuth();
+  const { user, profileComplete, refreshProfileCompletion, roles } = useAuth();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const onboarding = params.get("onboarding") === "1";
@@ -35,6 +35,7 @@ export function AccountProfilePage() {
     user?.displayName && user.displayName !== "Guest" ? user.displayName : "",
   );
   const [guestRecordId, setGuestRecordId] = useState("");
+  const [staffRecordId, setStaffRecordId] = useState("");
   const [dateOfBirth, setDateOfBirth] = useState("");
   const [mobileNumber, setMobileNumber] = useState(user?.phoneNumber ?? "");
   const [alternateMobileNumber, setAlternateMobileNumber] = useState("");
@@ -50,6 +51,7 @@ export function AccountProfilePage() {
     void getProfileDetails()
       .then((profile) => {
         setGuestRecordId(profile.guestRecordId ?? "");
+        setStaffRecordId(profile.staffRecordId ?? "");
         const displayName = profile.displayName ?? user.displayName ?? "";
         setName(displayName === "Guest" ? "" : displayName);
         setDateOfBirth(profile.dateOfBirth ?? "");
@@ -64,7 +66,11 @@ export function AccountProfilePage() {
   if (!user) return null;
   return (
     <AccountShell title="Profile">
-      {guestRecordId && <p className="mb-4 text-sm font-semibold">Guest ID: {guestRecordId}</p>}
+      {isStaffRole(roles[0]) && staffRecordId ? (
+        <p className="mb-4 text-sm font-semibold">Staff ID: {staffRecordId}</p>
+      ) : guestRecordId ? (
+        <p className="mb-4 text-sm font-semibold">Guest ID: {guestRecordId}</p>
+      ) : null}
       {!profileComplete && !profileLoading ? <ProfileWelcome userId={user.uid} /> : null}
       <form
         className="space-y-4"

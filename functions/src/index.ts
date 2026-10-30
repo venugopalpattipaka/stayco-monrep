@@ -224,6 +224,26 @@ async function ensureOwnerRecordId(ownerId: string) {
   });
 }
 
+async function ensureStaffRecordId(staffId: string) {
+  const db = getFirestore();
+  return db.runTransaction(async (transaction) => {
+    const staffRef = db.collection("users").doc(staffId);
+    const staff = await transaction.get(staffRef);
+    if (!staff.exists) throw new HttpsError("not-found", "Staff profile not found.");
+    const existing = staff.data()?.staffRecordId;
+    if (typeof existing === "string" && /^ST\d{6}$/.test(existing)) return existing;
+    const counterRef = db.collection(businessIdCounters).doc("staff");
+    const counter = await transaction.get(counterRef);
+    const next = Number(counter.data()?.next ?? 0) + 1;
+    if (!Number.isSafeInteger(next) || next < 1 || next > 999999)
+      throw new HttpsError("resource-exhausted", "The staff reference ID sequence needs attention.");
+    const staffRecordId = `ST${String(next).padStart(6, "0")}`;
+    transaction.set(counterRef, { next, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+    transaction.set(staffRef, { staffRecordId, updatedAt: FieldValue.serverTimestamp() }, { merge: true });
+    return staffRecordId;
+  });
+}
+
 async function ensurePropertyRecordId(
   propertyRef: FirebaseFirestore.DocumentReference,
   name: string,
@@ -2167,6 +2187,7 @@ export const adminOperation = onCall(
       accountCreated = true;
     }
     await getAuth().setCustomUserClaims(staff.uid, { role: input.role });
+    const staffRecordId = await ensureStaffRecordId(staff.uid);
     await db
       .collection("users")
       .doc(staff.uid)
@@ -2174,6 +2195,7 @@ export const adminOperation = onCall(
         {
           role: input.role,
           accountCategory: "staff",
+          staffRecordId,
           staffProvisionedAt: FieldValue.serverTimestamp(),
           status: "active",
           email: staff.email ?? input.email,
@@ -2187,6 +2209,7 @@ export const adminOperation = onCall(
     await getAuth().revokeRefreshTokens(staff.uid);
     auditSummary = {
       staffId: staff.uid,
+      staffRecordId,
       assignedRole: input.role,
       accountCreated: String(accountCreated),
     };

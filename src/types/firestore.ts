@@ -61,6 +61,7 @@ export type UserDocument = FirestoreRecord & {
   role: UserRole;
   accountCategory?: "guest" | "host" | "staff";
   ownerRecordId?: string;
+  staffRecordId?: string;
   staffProvisionedAt?: Timestamp;
   status: RecordStatus;
   emailVerified: boolean;
