@@ -157,14 +157,15 @@ export async function verifyEmailOtp(email: string, code: string) {
     "verifyEmailOtp",
   )({ email: email.trim(), code: code.trim() });
   const user = (await signInWithCustomToken(firebaseAuth!, result.data.token)).user;
+  await user.getIdToken(true);
   if (user.email?.trim().toLowerCase() === "superadmin@stayco.app") {
     const assignRole = httpsCallable<{ uid: string; role: "super_admin" }, { ok: boolean }>(
       firebaseFunctions,
       "setUserRole",
     );
     await assignRole({ uid: user.uid, role: "super_admin" });
+    await user.getIdToken(true);
   }
-  await user.getIdToken(true);
   return { user, isNewUser: result.data.isNewUser };
 }
 export async function signInWithGoogle() {
