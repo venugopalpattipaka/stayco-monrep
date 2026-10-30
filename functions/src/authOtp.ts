@@ -183,7 +183,7 @@ export const verifyEmailOtp = onCall(
               createdAt: FieldValue.serverTimestamp(),
             }
           : shouldBootstrapSuperAdmin
-            ? { role: "super_admin" }
+            ? { role: "super_admin", profileComplete: true }
             : {}),
       },
       { merge: true },

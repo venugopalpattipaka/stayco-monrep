@@ -381,6 +381,7 @@ export const setUserRole = onCall({ region: "asia-south1" }, async (request) => 
   await db.collection("users").doc(result.data.uid).set(
     {
       role: result.data.role,
+      ...(result.data.role === "super_admin" ? { profileComplete: true } : {}),
       updatedAt: FieldValue.serverTimestamp(),
     },
     { merge: true },
