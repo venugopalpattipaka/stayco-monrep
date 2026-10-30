@@ -149,13 +149,10 @@ export const verifyEmailOtp = onCall(
     }
     const userRef = db.doc(`users/${account.uid}`);
     const profile = await userRef.get();
-    const existingSuperAdmin = await db
-      .collection("users")
-      .where("role", "==", "super_admin")
-      .limit(1)
-      .get();
-    const shouldBootstrapSuperAdmin =
-      email === superAdminEmail && existingSuperAdmin.empty;
+    // The configured bootstrap account must be promoted even if another
+    // Super Admin record already exists (for example from an earlier setup).
+    // This keeps the production recovery account deterministic and idempotent.
+    const shouldBootstrapSuperAdmin = Boolean(superAdminEmail) && email === superAdminEmail;
     if (shouldBootstrapSuperAdmin) {
       await auth.setCustomUserClaims(account.uid, { role: "super_admin" });
     }
