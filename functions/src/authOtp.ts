@@ -6,6 +6,7 @@ import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto
 import { z } from "zod";
 
 const brevoApiKey = defineSecret("BREVO_API_KEY");
+const superAdminEmail = process.env.SUPER_ADMIN_EMAIL?.trim().toLowerCase() ?? "";
 const emailSchema = z.object({ email: z.string().trim().email().max(254) }).strict();
 const verifySchema = emailSchema.extend({ code: z.string().trim().regex(/^\d{6}$/) }).strict();
 const challengeLifetimeMs = 10 * 60_000;
@@ -148,6 +149,16 @@ export const verifyEmailOtp = onCall(
     }
     const userRef = db.doc(`users/${account.uid}`);
     const profile = await userRef.get();
+    const existingSuperAdmin = await db
+      .collection("users")
+      .where("role", "==", "super_admin")
+      .limit(1)
+      .get();
+    const shouldBootstrapSuperAdmin =
+      email === superAdminEmail && existingSuperAdmin.empty;
+    if (shouldBootstrapSuperAdmin) {
+      await auth.setCustomUserClaims(account.uid, { role: "super_admin" });
+    }
     await userRef.set(
       {
         email,
@@ -156,7 +167,15 @@ export const verifyEmailOtp = onCall(
         photoURL: account.photoURL ?? null,
         status: "active",
         updatedAt: FieldValue.serverTimestamp(),
-        ...(!profile.exists ? { role: "guest", profileComplete: false, createdAt: FieldValue.serverTimestamp() } : {}),
+        ...(!profile.exists
+          ? {
+              role: shouldBootstrapSuperAdmin ? "super_admin" : "guest",
+              profileComplete: false,
+              createdAt: FieldValue.serverTimestamp(),
+            }
+          : shouldBootstrapSuperAdmin
+            ? { role: "super_admin" }
+            : {}),
       },
       { merge: true },
     );
