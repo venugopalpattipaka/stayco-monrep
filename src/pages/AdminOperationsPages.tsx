@@ -1,13 +1,11 @@
 import { useEffect, useState, type ReactNode, type FormEvent } from "react";
 import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
-import { httpsCallable } from "firebase/functions";
-import { firebaseFunctions } from "@/lib/firebase";
+import { callAdminWorkspace } from "@/services/operationsService";
 import "./adminOperations.css";
 
 type Data = Record<string, any>;
 async function operation(input: Data): Promise<Data> {
-  if (!firebaseFunctions) throw new Error("Firebase is not configured.");
-  return (await httpsCallable<Data, Data>(firebaseFunctions, "adminWorkspace")(input)).data;
+  return callAdminWorkspace(input);
 }
 const readable = (value: unknown) => String(value ?? "Not recorded").replace(/_/g, " ");
 const money = (value: unknown) =>
