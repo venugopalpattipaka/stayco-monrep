@@ -62,24 +62,10 @@ async function callAdminOperation<T>(input: T) {
 }
 
 export async function callAdminWorkspace<T extends Record<string, unknown>>(input: T) {
-  const user = await ensureAdminAuth();
-  const token = await user.getIdToken();
-  const response = await fetch(
-    `https://asia-south1-${import.meta.env.VITE_FIREBASE_PROJECT_ID}.cloudfunctions.net/adminWorkspace`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ data: input }),
-    },
-  );
-  const payload = (await response.json().catch(() => ({}))) as {
-    result?: Record<string, unknown>;
-    error?: { message?: string; status?: string };
-  };
-  if (!response.ok || !payload.result) {
-    throw new Error(payload.error?.message ?? `Admin workspace failed (${response.status}).`);
-  }
-  return payload.result;
+  if (!firebaseFunctions) throw new Error("Firebase Functions are not configured.");
+  await ensureAdminAuth();
+  const operation = httpsCallable<T, Record<string, unknown>>(firebaseFunctions, "adminWorkspace");
+  return (await operation(input)).data;
 }
 
 export async function adminOperation(input: {
