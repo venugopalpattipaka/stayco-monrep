@@ -41,6 +41,26 @@ async function ensureAdminAuth(): Promise<User> {
   return user;
 }
 
+async function callAdminOperation<T>(input: T) {
+  const user = await ensureAdminAuth();
+  const token = await user.getIdToken();
+  const response = await fetch(
+    `https://asia-south1-${import.meta.env.VITE_FIREBASE_PROJECT_ID}.cloudfunctions.net/adminOperation`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ data: input }),
+    },
+  );
+  const payload = (await response.json().catch(() => ({}))) as {
+    result?: { ok: boolean; records?: AdminDirectoryRecord[] };
+    error?: { message?: string };
+  };
+  if (!response.ok || !payload.result)
+    throw new Error(payload.error?.message ?? `Admin operation failed (${response.status}).`);
+  return payload.result;
+}
+
 export async function adminOperation(input: {
   action:
     | "property_status"
@@ -88,23 +108,12 @@ export async function adminOperation(input: {
   propertyData?: Record<string, unknown>;
   applyPendingChanges?: boolean;
 }) {
-  if (!firebaseFunctions) throw new Error("Admin operations need a configured Firebase project.");
-  await ensureAdminAuth();
-  const operation = httpsCallable<typeof input, { ok: boolean }>(
-    firebaseFunctions,
-    "adminOperation",
-  );
-  return (await operation(input)).data;
+  return callAdminOperation(input);
 }
 
 export async function getAdminDirectory(directory: AdminDirectory) {
-  if (!firebaseFunctions) throw new Error("Admin operations need a configured Firebase project.");
-  await ensureAdminAuth();
-  const operation = httpsCallable<
-    { action: "directory_list"; directory: AdminDirectory },
-    { ok: boolean; records: AdminDirectoryRecord[] }
-  >(firebaseFunctions, "adminOperation");
-  return (await operation({ action: "directory_list", directory })).data.records;
+  const result = await callAdminOperation({ action: "directory_list", directory });
+  return result.records ?? [];
 }
 
 export async function setUserRole(uid: string, role: UserRole) {
