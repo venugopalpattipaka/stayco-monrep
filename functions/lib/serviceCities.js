@@ -34,6 +34,8 @@ exports.serviceCities = (0, https_1.onCall)({ region: "asia-south1" }, async (re
         zod_1.z.object({ action: zod_1.z.literal("public") }),
         zod_1.z.object({ action: zod_1.z.literal("list") }),
         zod_1.z.object({ action: zod_1.z.literal("set"), key: zod_1.z.string(), enabled: zod_1.z.boolean() }),
+        zod_1.z.object({ action: zod_1.z.literal("add"), key: zod_1.z.string(), name: zod_1.z.string().trim().min(2).max(80) }),
+        zod_1.z.object({ action: zod_1.z.literal("properties"), key: zod_1.z.string() }),
     ])
         .safeParse(request.data);
     if (!input.success)
@@ -51,6 +53,32 @@ exports.serviceCities = (0, https_1.onCall)({ region: "asia-south1" }, async (re
     const cities = await configuredCities();
     if (command.action === "list")
         return { cities };
+    if (command.action === "properties") {
+        const city = cities.find((item) => item.key === command.key);
+        if (!city)
+            throw new https_1.HttpsError("not-found", "Service city not found.");
+        const snapshot = await (0, firestore_1.getFirestore)().collection("properties").limit(500).get();
+        const target = city.name.toLowerCase();
+        const properties = snapshot.docs
+            .map((doc) => ({ id: doc.id, ...doc.data() }))
+            .filter((property) => String(property.city ?? property.location ?? "").toLowerCase().includes(target))
+            .map((property) => ({
+            id: property.id,
+            name: property.name ?? property.title ?? "Untitled property",
+            city: property.city ?? city.name,
+            state: property.state ?? "",
+            status: property.verificationStatus ?? property.status ?? "unverified",
+            published: property.published === true,
+        }));
+        return { cities, properties };
+    }
+    if (command.action === "add") {
+        if (cities.some((city) => city.key === command.key))
+            throw new https_1.HttpsError("already-exists", "That city already exists.");
+        const next = [...cities, { key: command.key, name: command.name, enabled: false, order: cities.length }];
+        await (0, firestore_1.getFirestore)().doc("settings/serviceCities").set({ cities: next, updatedBy: user.uid, updatedAt: firestore_1.FieldValue.serverTimestamp() }, { merge: true });
+        return { cities: next };
+    }
     const index = cities.findIndex((city) => city.key === command.key);
     if (index < 0)
         throw new https_1.HttpsError("not-found", "Service city not found.");

@@ -7,6 +7,14 @@ export type ServiceCity = {
   enabled: boolean;
   order: number;
 };
+export type ServiceCityProperty = {
+  id: string;
+  name: string;
+  city: string;
+  state: string;
+  status: string;
+  published: boolean;
+};
 
 export const fallbackServiceCities: ServiceCity[] = [
   { key: "rajasthan", name: "Rajasthan", enabled: true, order: 0 },
@@ -46,4 +54,22 @@ export async function setServiceCityEnabled(key: string, enabled: boolean) {
     ServiceCityResponse
   >(firebaseFunctions, "serviceCities")({ action: "set", key, enabled });
   return result.data.cities;
+}
+
+export async function addServiceCity(key: string, name: string) {
+  if (!firebaseFunctions) throw new Error("Service city settings are unavailable.");
+  const result = await httpsCallable<{ action: "add"; key: string; name: string }, ServiceCityResponse>(
+    firebaseFunctions,
+    "serviceCities",
+  )({ action: "add", key, name });
+  return result.data.cities;
+}
+
+export async function getCityProperties(key: string) {
+  if (!firebaseFunctions) throw new Error("Service city properties are unavailable.");
+  const result = await httpsCallable<
+    { action: "properties"; key: string },
+    ServiceCityResponse & { properties: ServiceCityProperty[] }
+  >(firebaseFunctions, "serviceCities")({ action: "properties", key });
+  return result.data.properties;
 }

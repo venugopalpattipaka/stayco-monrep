@@ -34,6 +34,8 @@ export const serviceCities = onCall({ region: "asia-south1" }, async (request) =
       z.object({ action: z.literal("public") }),
       z.object({ action: z.literal("list") }),
       z.object({ action: z.literal("set"), key: z.string(), enabled: z.boolean() }),
+      z.object({ action: z.literal("add"), key: z.string(), name: z.string().trim().min(2).max(80) }),
+      z.object({ action: z.literal("properties"), key: z.string() }),
     ])
     .safeParse(request.data);
   if (!input.success) throw new HttpsError("invalid-argument", "Invalid service city action.");
@@ -51,6 +53,34 @@ export const serviceCities = onCall({ region: "asia-south1" }, async (request) =
   const command = input.data;
   const cities = await configuredCities();
   if (command.action === "list") return { cities };
+  if (command.action === "properties") {
+    const city = cities.find((item) => item.key === command.key);
+    if (!city) throw new HttpsError("not-found", "Service city not found.");
+    const snapshot = await getFirestore().collection("properties").limit(500).get();
+    const target = city.name.toLowerCase();
+    const properties = snapshot.docs
+      .map((doc) => ({ id: doc.id, ...doc.data() }))
+      .filter((property: any) => String(property.city ?? property.location ?? "").toLowerCase().includes(target))
+      .map((property: any) => ({
+        id: property.id,
+        name: property.name ?? property.title ?? "Untitled property",
+        city: property.city ?? city.name,
+        state: property.state ?? "",
+        status: property.verificationStatus ?? property.status ?? "unverified",
+        published: property.published === true,
+      }));
+    return { cities, properties };
+  }
+  if (command.action === "add") {
+    if (cities.some((city) => city.key === command.key))
+      throw new HttpsError("already-exists", "That city already exists.");
+    const next = [...cities, { key: command.key, name: command.name, enabled: false, order: cities.length }];
+    await getFirestore().doc("settings/serviceCities").set(
+      { cities: next, updatedBy: user.uid, updatedAt: FieldValue.serverTimestamp() },
+      { merge: true },
+    );
+    return { cities: next };
+  }
   const index = cities.findIndex((city) => city.key === command.key);
   if (index < 0) throw new HttpsError("not-found", "Service city not found.");
   cities[index] = { ...cities[index], enabled: command.enabled };
