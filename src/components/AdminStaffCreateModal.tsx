@@ -6,6 +6,7 @@ import type { CustomStaffRole, StaffRole } from "@/types/firestore";
 import { collection, getDocs } from "firebase/firestore";
 import { firestore } from "@/lib/firebase";
 import { useEffect, useState } from "react";
+import { useAuth } from "@/features/auth/AuthProvider";
 
 export function AdminStaffCreateModal({
   onClose,
@@ -14,6 +15,8 @@ export function AdminStaffCreateModal({
   onClose: () => void;
   onCreated: () => void;
 }) {
+  const { roles } = useAuth();
+  const canGrantSuperAdmin = roles.includes("super_admin");
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<StaffRole | CustomStaffRole>("operations_admin");
   const [customRoles, setCustomRoles] = useState<CustomStaffRole[]>([]);
@@ -87,7 +90,7 @@ export function AdminStaffCreateModal({
             className="focus-ring mt-2 w-full rounded-xl border border-[var(--color-border)] bg-white px-4 py-3 text-sm outline-none"
           >
             {staffRoles
-              .filter((item) => item !== "super_admin")
+              .filter((item) => item !== "super_admin" || canGrantSuperAdmin)
               .map((item) => (
                 <option key={item} value={item}>
                   {roleLabel(item)}
