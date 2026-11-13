@@ -157,8 +157,7 @@ export async function verifyEmailOtp(email: string, code: string) {
     "verifyEmailOtp",
   )({ email: email.trim(), code: code.trim() });
   const user = (await signInWithCustomToken(firebaseAuth!, result.data.token)).user;
-  await user.getIdToken(true);
-  return { user, isNewUser: result.data.isNewUser };
+  return { user, isNewUser: result.data.isNewUser, role: result.data.role };
 }
 export async function signInWithGoogle() {
   required();

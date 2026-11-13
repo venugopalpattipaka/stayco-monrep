@@ -62,6 +62,7 @@ const AdminDashboardPage = lazyNamed(() => import("@/pages/AdminDashboardPage"),
 const AdminStaffProfilePage = lazyNamed(() => import("@/pages/AdminStaffProfilePage"), "AdminStaffProfilePage");
 const AdminPropertyDetailPage = lazyNamed(() => import("@/pages/AdminPropertyDetailPage"), "AdminPropertyDetailPage");
 const CouponManagementPage = lazy(() => import("@/pages/CouponManagementPage"));
+const GuestBookingInvoice = lazy(() => import("@/GuestBookingInvoice"));
 
 export const router = createBrowserRouter([
   {
@@ -421,6 +422,9 @@ export const router = createBrowserRouter([
           </OwnerRoute>
         ),
       },
+      { path: "booking-invoice", element: <GuestBookingInvoice /> },
+      { path: "host-reports", element: <Navigate to="/host/reports" replace /> },
+      { path: "host-account/reports", element: <Navigate to="/host/reports" replace /> },
       { path: "login", element: <LoginPage /> },
       { path: "signup", element: <SignupPage /> },
       { path: "forgot-password", element: <ForgotPasswordPage /> },

@@ -13,6 +13,7 @@ import {
 import { profileSchema } from "@/services/validation";
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, useNavigate, useSearchParams } from "react-router-dom";
+import { toast } from "sonner";
 
 const interestOptions = [
   "Nature and outdoors",
@@ -85,7 +86,9 @@ export function AccountProfilePage() {
             interests,
           });
           if (!result.success) {
-            setError(result.error.issues[0]?.message ?? "Check your name.");
+            const msg = result.error.issues[0]?.message ?? "Check your name.";
+            setError(msg);
+            toast.error(msg);
             return;
           }
           void saveProfile(result.data)
@@ -93,12 +96,18 @@ export function AccountProfilePage() {
               setError("");
               await refreshProfileCompletion();
               if (onboarding) {
+                toast.success("Profile completed successfully!");
                 navigate(returnTo, { replace: true });
                 return;
               }
               setStatus("Profile updated.");
+              toast.success("Profile updated successfully!");
             })
-            .catch((reason) => setError(readableAuthError(reason)));
+            .catch((reason) => {
+              const msg = readableAuthError(reason);
+              setError(msg);
+              toast.error(msg);
+            });
         }}
       >
         <section>

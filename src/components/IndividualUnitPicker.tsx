@@ -10,6 +10,21 @@ import { projectUnitDetails, type UnitDetails } from "../../functions/src/domain
 import UnitDetailsModal from "./UnitDetailsModal";
 import { unitsForGuests } from "@/utils/unitCapacity";
 import { indiaDateRange, isWeekendIndia, stayNights } from "@/utils/indiaDate";
+import {
+  AlertCircle,
+  ArrowRight,
+  Bath,
+  Bed,
+  Calendar,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Eye,
+  Info,
+  ShieldCheck,
+  Users,
+} from "lucide-react";
 
 type Props = {
   propertyId: string;
@@ -32,6 +47,7 @@ type Props = {
   children?: number;
   infants?: number;
 };
+
 function availableQuantity(value: unknown) {
   const quantity = Number(value);
   return Number.isInteger(quantity) && quantity > 0 ? Math.min(quantity, 1000) : 1;
@@ -78,6 +94,7 @@ export default function IndividualUnitPicker({
   const [catalogueLoading, setCatalogueLoading] = useState(true);
   const [detail, setDetail] = useState<UnitDetails | null>(null);
   const [detailsUnavailable, setDetailsUnavailable] = useState(false);
+
   useEffect(() => {
     let active = true;
     const loadCatalogue = () => {
@@ -128,6 +145,7 @@ export default function IndividualUnitPicker({
       document.removeEventListener("visibilitychange", refresh);
     };
   }, [propertyId]);
+
   const [reserveMessage, setReserveMessage] = useState("");
   const { user } = useAuth();
   const [units, setUnits] = useState<AvailableUnit[] | null>(null);
@@ -139,6 +157,7 @@ export default function IndividualUnitPicker({
   const requestVersion = useRef(0);
   const lastPropertyId = useRef(propertyId);
   const validDates = Boolean(checkIn && checkOut && checkOut >= checkIn && !dateError);
+
   useEffect(() => {
     let active = true;
     if (lastPropertyId.current !== propertyId) {
@@ -173,41 +192,41 @@ export default function IndividualUnitPicker({
         );
       });
       void Promise.race([request, timeout])
-      .then((result) => {
-        if (!active || currentRequest !== requestVersion.current) return;
-        const available = result.units.filter((unit) => unit.available);
-        console.info("[availability.performance]", {
-          durationMs: Math.round(performance.now() - startedAt),
-          candidateUnits: result.units.length,
-          availableUnits: available.length,
-        });
-        setUnits(available);
-        if (resumeUnit) {
-          const unit = available.find((item) => item.unitId === resumeUnit);
-          if (unit) {
-            navigate(checkoutUrl(unit), { replace: true });
-            return;
+        .then((result) => {
+          if (!active || currentRequest !== requestVersion.current) return;
+          const available = result.units.filter((unit) => unit.available);
+          console.info("[availability.performance]", {
+            durationMs: Math.round(performance.now() - startedAt),
+            candidateUnits: result.units.length,
+            availableUnits: available.length,
+          });
+          setUnits(available);
+          if (resumeUnit) {
+            const unit = available.find((item) => item.unitId === resumeUnit);
+            if (unit) {
+              navigate(checkoutUrl(unit), { replace: true });
+              return;
+            }
+            setReserveMessage(
+              "Your selected unit is no longer available. Please choose another unit or change your dates.",
+            );
+            const next = new URLSearchParams(searchParams);
+            next.delete("reserveUnit");
+            setSearchParams(next, { replace: true });
           }
-          setReserveMessage(
-            "Your selected unit is no longer available. Please choose another unit or change your dates.",
-          );
-          const next = new URLSearchParams(searchParams);
-          next.delete("reserveUnit");
-          setSearchParams(next, { replace: true });
-        }
-      })
-      .catch((reason) => {
-        if (active && currentRequest === requestVersion.current)
-          setError(
-            reason instanceof Error && reason.message.includes("longer")
-              ? "Availability is taking longer than expected."
-              : "We could not check availability.",
-          );
-      })
-      .finally(() => {
-        window.clearTimeout(timeoutId);
-        if (active && currentRequest === requestVersion.current) setBusy(false);
-      });
+        })
+        .catch((reason) => {
+          if (active && currentRequest === requestVersion.current)
+            setError(
+              reason instanceof Error && reason.message.includes("longer")
+                ? "Availability is taking longer than expected."
+                : "We could not check availability.",
+            );
+        })
+        .finally(() => {
+          window.clearTimeout(timeoutId);
+          if (active && currentRequest === requestVersion.current) setBusy(false);
+        });
     }, 350);
     return () => {
       active = false;
@@ -215,6 +234,7 @@ export default function IndividualUnitPicker({
       requestVersion.current += 1;
     };
   }, [propertyId, checkIn, checkOut, guests, bookingEnabled, user?.uid, validDates, revision]);
+
   // Submitted previews may include paused units; never use them as guest inventory.
   // Before dates are selected, use the approved property form as the immediate source of unit quantities.
   // The live catalogue is only needed once a dated availability check is being performed.
@@ -242,6 +262,7 @@ export default function IndividualUnitPicker({
         images: unit.images?.length ? unit.images : existing.images,
       });
   }
+
   const guestVisibleUnits = [...guestUnitMap.values()].sort(
     (left, right) =>
       Number(right.bedrooms ?? 0) - Number(left.bedrooms ?? 0) ||
@@ -254,6 +275,7 @@ export default function IndividualUnitPicker({
   const weekendMultiplier = weekendSelected ? 1 + Math.max(0, weekendPremium) / 100 : 1;
   const displayPrice = (price: number) =>
     Math.round(price * weekendMultiplier * (1 + Math.max(0, serviceFeePercent) / 100));
+
   const liveRows = bookingEnabled && user && validDates;
   const liveUnitNames = new Set((units ?? []).map((unit) => unit.unitName));
   const combinedSelection = Boolean(
@@ -263,55 +285,74 @@ export default function IndividualUnitPicker({
   // Once inventory-v2 availability has loaded, keep the page on the live unit flow.
   // Falling back to the preview rows here sends checkout through legacy createBooking.
   const showLiveRows = Boolean(liveRows && units !== null);
+
   const rows = liveRows
     ? (units ?? [])
-        .filter(
-          (unit) =>
-            (guestVisibleUnits.find((candidate) => candidate.name === unit.unitName)?.maxGuests ??
-              guests) >= guests,
-        )
-        .map((unit, index) => ({
-          id: unit.unitId,
-          selectionKey: `${unit.unitId}:${index}`,
-          name: unit.unitName,
-          images: guestVisibleUnits.find((candidate) => candidate.name === unit.unitName)?.images ?? [],
-          price: displayPrice(
-            guestVisibleUnits.find((candidate) => candidate.name === unit.unitName)
-              ?.pricePerNight ?? unit.totalAmount,
-          ),
-          capacity: guestVisibleUnits.find((candidate) => candidate.name === unit.unitName)?.maxGuests ?? guests,
-          terms: `${unit.cancellationPolicy.name} cancellation`,
-          available: true,
-          quantity: 1,
-          bedrooms: guestVisibleUnits.find((candidate) => candidate.name === unit.unitName)?.bedrooms,
-          bathrooms: guestVisibleUnits.find((candidate) => candidate.name === unit.unitName)?.bathrooms,
-        }))
-        .sort(
-          (left, right) =>
-            Number(guestVisibleUnits.find((unit) => unit.name === right.name)?.bedrooms ?? 0) -
-              Number(guestVisibleUnits.find((unit) => unit.name === left.name)?.bedrooms ?? 0) ||
-            left.name.localeCompare(right.name),
-        )
+      .filter(
+        (unit) =>
+          (guestVisibleUnits.find((candidate) => candidate.name === unit.unitName)?.maxGuests ??
+            guests) >= guests,
+      )
+      .map((unit, index) => ({
+        id: unit.unitId,
+        selectionKey: `${unit.unitId}:${index}`,
+        name: unit.unitName,
+        images: guestVisibleUnits.find((candidate) => candidate.name === unit.unitName)?.images ?? [],
+        price: displayPrice(
+          guestVisibleUnits.find((candidate) => candidate.name === unit.unitName)
+            ?.pricePerNight ?? unit.totalAmount,
+        ),
+        capacity:
+          guestVisibleUnits.find((candidate) => candidate.name === unit.unitName)?.maxGuests ??
+          guests,
+        terms: `${unit.cancellationPolicy.name} cancellation`,
+        available: true,
+        quantity: 1,
+        bedrooms: guestVisibleUnits.find((candidate) => candidate.name === unit.unitName)?.bedrooms,
+        bathrooms: guestVisibleUnits.find((candidate) => candidate.name === unit.unitName)?.bathrooms,
+      }))
+      .sort(
+        (left, right) =>
+          Number(guestVisibleUnits.find((unit) => unit.name === right.name)?.bedrooms ?? 0) -
+          Number(guestVisibleUnits.find((unit) => unit.name === left.name)?.bedrooms ?? 0) ||
+          left.name.localeCompare(right.name),
+      )
     : matching.map((unit, index) => {
-        const catalogueQuantity = availableQuantity(
-          catalogue.find((item) => item.name === unit.name)?.quantity,
-        );
-        const submittedQuantity = availableQuantity("quantity" in unit ? unit.quantity : undefined);
-        return {
-          // Use the unit name for preview rows so catalogue hydration cannot remount a row.
-          id: unit.name,
-          selectionKey: `${unit.name}:${index}`,
-          name: unit.name,
-          images: unit.images?.length || catalogueLoading ? unit.images ?? [] : fallbackImage ? [fallbackImage] : [],
-          price: displayPrice(unit.pricePerNight),
-          capacity: unit.maxGuests,
-          bedrooms: unit.bedrooms,
-          bathrooms: unit.bathrooms,
-          terms: "Check availability for cancellation terms",
-          available: false,
-          quantity: Math.max(catalogueQuantity, submittedQuantity),
-        };
-      });
+      const catalogueQuantity = availableQuantity(
+        catalogue.find((item) => item.name === unit.name)?.quantity,
+      );
+      const submittedQuantity = availableQuantity("quantity" in unit ? unit.quantity : undefined);
+      return {
+        id: unit.name,
+        selectionKey: `${unit.name}:${index}`,
+        name: unit.name,
+        images:
+          unit.images?.length || catalogueLoading
+            ? unit.images ?? []
+            : fallbackImage
+              ? [fallbackImage]
+              : [],
+        price: displayPrice(unit.pricePerNight),
+        capacity: unit.maxGuests,
+        bedrooms: unit.bedrooms,
+        bathrooms: unit.bathrooms,
+        terms: "Check availability for cancellation terms",
+        available: false,
+        quantity: Math.max(catalogueQuantity, submittedQuantity),
+      };
+    });
+
+  const [page, setPage] = useState(1);
+  const pageSize = 5;
+
+  useEffect(() => {
+    setPage(1);
+  }, [propertyId, checkIn, checkOut, guests]);
+
+  const totalPages = Math.max(1, Math.ceil(rows.length / pageSize));
+  const currentPage = Math.min(Math.max(1, page), totalPages);
+  const paginatedRows = rows.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+
   const selectedPreviewRows = rows.filter(
     (unit) => (selectedQuantities[unit.selectionKey] ?? 0) > 0,
   );
@@ -334,10 +375,9 @@ export default function IndividualUnitPicker({
   );
   const selectedPreviewCanAccommodate = selectedPreviewCapacity >= guests;
   const canReserve = Boolean(
-    validDates &&
-      guests > 0 &&
-      selectedPreviewRows.length > 0 && selectedPreviewCanAccommodate,
+    validDates && guests > 0 && selectedPreviewRows.length > 0 && selectedPreviewCanAccommodate,
   );
+
   function checkoutUrl(unit: AvailableUnit, pricePerNight = priceForAvailableUnit(unit)) {
     return `/properties/${propertyId}?${new URLSearchParams({
       checkout: "1",
@@ -355,11 +395,22 @@ export default function IndividualUnitPicker({
       bookingMode: "instant",
     })}`;
   }
+
   function priceForAvailableUnit(unit: AvailableUnit) {
     const preview = guestVisibleUnits.find((candidate) => candidate.name === unit.unitName);
     return displayPrice(preview?.pricePerNight ?? unit.totalAmount);
   }
-  const returnTo = `/properties/${propertyId}?${new URLSearchParams({ checkIn, checkOut, guests: String(guests), adults: String(adults), children: String(children), infants: String(infants), ...(selectedLiveUnit ? { reserveUnit: selectedLiveUnit.unitId } : {}) })}#availability`;
+
+  const returnTo = `/properties/${propertyId}?${new URLSearchParams({
+    checkIn,
+    checkOut,
+    guests: String(guests),
+    adults: String(adults),
+    children: String(children),
+    infants: String(infants),
+    ...(selectedLiveUnit ? { reserveUnit: selectedLiveUnit.unitId } : {}),
+  })}#availability`;
+
   const combinedCheckoutUrl = () => {
     const selection = selectedPreviewRows.flatMap((unit) => {
       const quantity = selectedQuantities[unit.selectionKey] ?? 0;
@@ -373,15 +424,29 @@ export default function IndividualUnitPicker({
           pricePerNight: unit.price,
           maxGuests: unit.capacity,
         }));
-      return [{
-        name: unit.name,
-        quantity,
-        pricePerNight: unit.price,
-        maxGuests: unit.capacity,
-      }];
+      return [
+        {
+          name: unit.name,
+          quantity,
+          pricePerNight: unit.price,
+          maxGuests: unit.capacity,
+        },
+      ];
     });
-    return `/properties/${propertyId}?${new URLSearchParams({ checkout: "1", checkIn, checkOut, guests: String(guests), adults: String(adults), children: String(children), infants: String(infants), propertyTitle, bookingMode: "instant", unitSelections: JSON.stringify(selection) })}`;
+    return `/properties/${propertyId}?${new URLSearchParams({
+      checkout: "1",
+      checkIn,
+      checkOut,
+      guests: String(guests),
+      adults: String(adults),
+      children: String(children),
+      infants: String(infants),
+      propertyTitle,
+      bookingMode: "instant",
+      unitSelections: JSON.stringify(selection),
+    })}`;
   };
+
   useEffect(() => {
     if (!reserveMessage) return;
 
@@ -411,9 +476,6 @@ export default function IndividualUnitPicker({
     setReserveChecking(true);
     setReserveMessage("");
     try {
-      // The create/hold operation performs the authoritative availability
-      // transaction. Avoid a second full list query here; this removes a
-      // noticeable delay while preserving protection against double booking.
       if (selectedLiveUnit) {
         navigate(checkoutUrl(selectedLiveUnit));
         return;
@@ -427,42 +489,66 @@ export default function IndividualUnitPicker({
       setReserveChecking(false);
     }
   }
+
   return (
-    <section id="availability" aria-label="Available units" className="-mt-3 scroll-mt-24 bg-white">
+    <section id="availability" aria-label="Available units" className="scroll-mt-24 bg-white">
       {reserveMessage && (
         <div
           role="alert"
           aria-live="assertive"
-          className="fixed left-1/2 top-24 z-50 w-[min(90vw,32rem)] -translate-x-1/2 rounded-xl border border-red-200 bg-red-50 p-4 text-center text-sm font-semibold text-red-800 shadow-xl"
+          className="fixed left-1/2 top-24 z-50 flex w-[min(90vw,32rem)] -translate-x-1/2 items-center gap-3 rounded-2xl border border-red-200 bg-red-50 p-4 text-sm font-semibold text-red-800 shadow-2xl backdrop-blur-xs"
         >
-          {reserveMessage}
+          <AlertCircle className="h-5 w-5 shrink-0 text-red-600" />
+          <span className="flex-1">{reserveMessage}</span>
+          <button
+            type="button"
+            onClick={() => setReserveMessage("")}
+            className="rounded-lg p-1 text-red-600 transition hover:bg-red-100 outline-none focus-visible:ring-2 focus-visible:ring-red-600"
+          >
+            <span className="sr-only">Dismiss</span>
+            ✕
+          </button>
         </div>
       )}
+
       {detail && <UnitDetailsModal details={detail} onClose={() => setDetail(null)} />}
+
       {detailsUnavailable && (
-        <p className="px-5 pt-3 text-xs text-[var(--color-muted-text)]">
-          Full unit photos and details are temporarily unavailable.
-        </p>
+        <div className="mb-4 flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-800">
+          <Info className="h-4 w-4 shrink-0 text-amber-600" />
+          <p>Full unit photos and details are temporarily unavailable.</p>
+        </div>
       )}
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0 py-1 text-xs">
-        {(!validDates || (bookingEnabled && !user)) && (
-          <p className="text-xs leading-5">
-            {!validDates &&
-              (dateError || "Choose dates to check availability and the total price").replace(
-                /[.,]\s*$/,
-                "",
+
+      {/* Control bar / date confirmation */}
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-slate-50/80 p-3.5 sm:p-4 text-xs">
+        {!validDates || (bookingEnabled && !user) ? (
+          <div className="flex items-center gap-2 text-slate-700">
+            <Info className="h-4 w-4 shrink-0 text-slate-500" />
+            <p className="leading-5">
+              {!validDates &&
+                (dateError || "Choose dates to check availability and the total price").replace(
+                  /[.,]\s*$/,
+                  "",
+                )}
+              {!validDates && (bookingEnabled && !user ? ", " : ".")}
+              {bookingEnabled && !user && (
+                <Link
+                  className="font-bold text-[#1b2e4b] underline underline-offset-2 hover:text-[#243d64]"
+                  to={`/login?redirect=${encodeURIComponent(returnTo)}`}
+                >
+                  Sign in to check live availability
+                </Link>
               )}
-            {!validDates && (bookingEnabled && !user ? ", " : ".")}
-            {bookingEnabled && !user && (
-              <Link
-                className="font-semibold underline"
-                to={`/login?redirect=${encodeURIComponent(returnTo)}`}
-              >
-                Sign in to check live availability
-              </Link>
-            )}
-          </p>
+            </p>
+          </div>
+        ) : (
+          <div className="flex items-center gap-2 font-medium text-slate-700">
+            <Check className="h-4 w-4 text-emerald-600" />
+            <span>Dates and guests selected for live inventory</span>
+          </div>
         )}
+
         <a
           href="#stay-search"
           onClick={() => {
@@ -470,259 +556,428 @@ export default function IndividualUnitPicker({
             setReserveMessage("");
             onResetSearch?.();
           }}
-          className="focus-ring ml-auto py-2 font-semibold underline"
+          className="ml-auto inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50 hover:text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
         >
-          Change dates & guests
+          <Calendar className="h-3.5 w-3.5 text-slate-500" />
+          <span>Change dates & guests</span>
         </a>
       </div>
+
       {!bookingEnabled && (
-        <p className="py-1.5 text-xs text-[var(--color-muted-text)]">
-          Online reservations for these units are not open yet. Date availability has not been
-          confirmed.
-        </p>
+        <div className="mb-4 flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
+          <Info className="h-4 w-4 shrink-0 text-slate-400" />
+          <p>
+            Online reservations for these units are not open yet. Date availability has not been
+            confirmed.
+          </p>
+        </div>
       )}
+
       {busy && (
-        <p role="status" className="py-1.5 text-xs">
-          {selectedPreviewRows.length
-            ? "Live availability is checking in the background..."
-            : "Checking units for your stay..."}
-        </p>
+        <div
+          role="status"
+          className="mb-4 flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50/70 p-3 text-xs text-blue-800"
+        >
+          <span className="h-3.5 w-3.5 rounded-full border-2 border-blue-600 border-t-transparent animate-spin" />
+          <span>
+            {selectedPreviewRows.length
+              ? "Live availability is checking in the background..."
+              : "Checking units for your stay..."}
+          </span>
+        </div>
       )}
+
       {error && (
-        <div role="alert" className="py-1.5 text-xs text-red-700">
-          {error}{" "}
+        <div
+          role="alert"
+          className="mb-4 flex items-center justify-between rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700"
+        >
+          <div className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0 text-red-600" />
+            <span>{error}</span>
+          </div>
           <button
             type="button"
-            className="underline"
+            className="font-bold underline hover:text-red-900 outline-none focus-visible:ring-2 focus-visible:ring-red-600 rounded"
             onClick={() => setRevision((value) => value + 1)}
           >
             Try again
           </button>
         </div>
       )}
+
       {showLiveRows && !busy && !error && units?.length === 0 && (
-        <p role="status" className="py-3 text-sm text-[var(--color-muted-text)]">
+        <div
+          role="status"
+          className="mb-4 rounded-xl border border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-500"
+        >
           No units are available for these dates and guests.
-        </p>
+        </div>
       )}
+
       <h2 className="sr-only">
         {showLiveRows ? "Available units for your stay" : "Explore units"}
       </h2>
-      <div className="grid border-t border-[var(--color-border)] lg:grid-cols-[minmax(0,1fr)_240px]">
-        <div className="min-w-0 md:overflow-x-auto">
-          <table className="block w-full border-collapse text-left text-sm md:table md:table-fixed md:min-w-[650px]">
-            <caption className="sr-only">Compare unit details, prices and booking terms</caption>
-            <colgroup>
-              <col className="w-[30%]" />
-              <col className="w-[23%]" />
-              <col className="w-[31%]" />
-              <col className="w-[16%]" />
-            </colgroup>
-            <thead className="hidden bg-[var(--color-navy)] text-white md:table-header-group">
-              <tr>
-                {["Unit type", "Nightly price", "Booking terms", "Select unit"].map((label) => (
-                  <th
-                    key={label}
-                    scope="col"
-                    className="border-r border-white/20 p-2 align-top font-semibold"
-                  >
-                    {label}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="block space-y-3 py-3 md:table-row-group md:space-y-0 md:py-0">
-              {rows.map((unit) => (
-                <tr
-                  key={unit.selectionKey}
-                  className={`block overflow-hidden rounded-xl border border-[var(--color-border)] md:table-row md:rounded-none md:border-x-0 md:border-b-2 ${(selectedQuantities[unit.selectionKey] ?? 0) > 0 ? "bg-amber-50/50" : "bg-white"}`}
-                >
-                  <th
-                    scope="row"
-                    className="block p-2 align-top font-normal md:table-cell md:w-[38%] md:border-r md:border-[var(--color-border)]"
-                  >
-                    <div className="grid grid-cols-[8rem_minmax(0,1fr)] items-start gap-x-3 gap-y-1">
-                      <button
-                        type="button"
-                        aria-label={`View details for ${unit.name}`}
-                        className="focus-ring h-24 w-32 shrink-0 overflow-hidden rounded-lg bg-[var(--color-surface-muted)]"
-                        onClick={() => {
-                          const matches = catalogue.filter((item) => item.name === unit.name);
-                          const saved =
-                            catalogue.find((item) => item.id === unit.id) ??
-                            (!unit.available && matches.length === 1 ? matches[0] : undefined);
-                          setDetail(
-                            saved ??
-                              projectUnitDetails({
-                                name: unit.name,
-                                bedrooms: unit.bedrooms,
-                                bathrooms: unit.bathrooms,
-                              }),
-                          );
-                        }}
+
+      {/* Main Units Table & Sticky Summary Layout */}
+      <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_340px]">
+        {/* Left Column: Units Comparison Table */}
+        <div className="min-w-0">
+          <div className="mb-3 flex items-center justify-between">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
+              Unit Comparison ({rows.length} {rows.length === 1 ? "unit" : "units"} available)
+            </h3>
+            <span className="text-xs text-slate-400">
+              Compare rates, capacity & terms
+            </span>
+          </div>
+
+          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs">
+            <table className="block w-full border-collapse text-left text-sm md:table">
+              <caption className="sr-only">Compare unit details, prices and booking terms</caption>
+              <colgroup className="hidden md:table-column-group">
+                <col className="w-[38%]" />
+                <col className="w-[20%]" />
+                <col className="w-[26%]" />
+                <col className="w-[16%]" />
+              </colgroup>
+              <thead className="hidden border-b border-slate-200 bg-slate-50/90 text-xs font-bold uppercase tracking-wider text-slate-700 md:table-header-group">
+                <tr>
+                  {["Unit type", "Nightly price", "Booking terms", "Select unit"].map((label, idx) => (
+                    <th
+                      key={label}
+                      scope="col"
+                      className={`p-3.5 align-middle ${idx === 3 ? "text-center" : "text-left"
+                        }`}
+                    >
+                      {label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="block divide-y divide-slate-100 p-3 md:table-row-group md:divide-y md:divide-slate-200 md:p-0">
+                {paginatedRows.map((unit) => {
+                  const qty = selectedQuantities[unit.selectionKey] ?? 0;
+                  const isSelected = qty > 0;
+                  const openUnitModal = () => {
+                    const matches = catalogue.filter((item) => item.name === unit.name);
+                    const saved =
+                      catalogue.find((item) => item.id === unit.id) ??
+                      (!unit.available && matches.length === 1 ? matches[0] : undefined);
+                    setDetail(
+                      saved ??
+                      projectUnitDetails({
+                        name: unit.name,
+                        bedrooms: unit.bedrooms,
+                        bathrooms: unit.bathrooms,
+                      }),
+                    );
+                  };
+
+                  return (
+                    <tr
+                      key={unit.selectionKey}
+                      className={`block mb-3 rounded-xl border md:mb-0 md:table-row md:rounded-none md:border-0 transition-colors duration-150 ${isSelected
+                          ? "border-[#1b2e4b] bg-blue-50/40 md:bg-blue-50/30"
+                          : "border-slate-200 bg-white hover:bg-slate-50/60"
+                        }`}
+                    >
+                      {/* Unit Type Column */}
+                      <th
+                        scope="row"
+                        className="block p-4 align-top font-normal md:table-cell md:border-r md:border-slate-100"
                       >
-                        {unit.images[0] ? (
-                          <img
-                            src={unit.images[0]}
-                            alt={`${unit.name} thumbnail`}
-                            className="h-full w-full object-cover transition-transform hover:scale-105"
-                          />
-                        ) : (
-                          <span className="flex h-full w-full items-center justify-center px-2 text-center text-[10px] font-semibold text-[var(--color-muted-text)]">
-                            Unit photo
-                          </span>
-                        )}
-                      </button>
-                      <div className="min-w-0">
-                        <h3>
+                        <div className="flex gap-3.5">
                           <button
                             type="button"
-                            className="focus-ring text-left text-base font-semibold text-[var(--color-navy)] underline underline-offset-4"
-                            onClick={() => {
-                              const matches = catalogue.filter((item) => item.name === unit.name);
-                              const saved =
-                                catalogue.find((item) => item.id === unit.id) ??
-                                (!unit.available && matches.length === 1 ? matches[0] : undefined);
-                              setDetail(
-                                saved ??
-                                  projectUnitDetails({
-                                    name: unit.name,
-                                    bedrooms: unit.bedrooms,
-                                    bathrooms: unit.bathrooms,
-                                  }),
-                              );
-                            }}
+                            aria-label={`View details for ${unit.name}`}
+                            className="group/img relative h-24 w-32 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-100 outline-none transition focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
+                            onClick={openUnitModal}
                           >
-                            {unit.name}
+                            {unit.images[0] ? (
+                              <img
+                                src={unit.images[0]}
+                                alt={`${unit.name} thumbnail`}
+                                className="h-full w-full object-cover transition-transform duration-300 group-hover/img:scale-105"
+                              />
+                            ) : (
+                              <span className="flex h-full w-full items-center justify-center p-2 text-center text-[10px] font-semibold text-slate-400">
+                                Unit photo
+                              </span>
+                            )}
+                            <div className="absolute bottom-1 right-1 flex items-center gap-1 rounded bg-black/60 px-1.5 py-0.5 text-[9px] font-medium text-white backdrop-blur-xs">
+                              <Eye className="h-3 w-3" />
+                              <span>Photos</span>
+                            </div>
                           </button>
-                        </h3>
-                        {unit.available && (
-                          <p className="mt-2 rounded bg-emerald-50 px-2 py-1 text-xs font-semibold text-emerald-800">
-                            Fits {occupancyLabel || `${guests} guests`}
-                          </p>
-                        )}
-                        {unit.bedrooms !== undefined && (
-                          <p className="mt-2 text-sm">
-                            <strong>Bedrooms:</strong> {unit.bedrooms}
-                          </p>
-                        )}
-                        {unit.bathrooms !== undefined && (
-                          <p className="mt-1 text-sm">
-                            <strong>Bathrooms:</strong> {unit.bathrooms}
-                          </p>
-                        )}
-                      </div>
-                      <p className="col-span-2 mt-1 whitespace-nowrap text-sm">
-                        Sleeps up to {unit.capacity} guests
-                      </p>
-                    </div>
-                    <p className="mt-2 border-t border-[var(--color-border)] pt-2 text-xs text-[var(--color-muted-text)]">
-                      Individually bookable accommodation
-                    </p>
-                  </th>
-                  <td className="block p-2 align-top md:table-cell md:border-r md:border-[var(--color-border)]">
-                    <p className="text-lg font-bold text-[var(--color-navy)]">
-                      {formatINR(unit.price)}
-                    </p>
-                    <p className="mt-2 text-xs text-[var(--color-muted-text)]">
-                      Per night; final fees shown with availability
-                    </p>
-                  </td>
-                  <td className="block p-2 align-top md:table-cell md:border-r md:border-[var(--color-border)]">
-                    <div className="space-y-2 text-xs leading-5">
-                      <p>
-                        <strong>Stay timings:</strong> Check-in {stayCheckIn} / Check-out {stayCheckOut}
-                      </p>
-                      <p>
-                        <strong>Cancellation:</strong> {cancellationPolicy || unit.terms}
-                      </p>
-                      <p className="text-[var(--color-muted-text)]">
-                        <strong className="text-[var(--color-navy)]">Reservation terms:</strong>{" "}
-                        {unit.available
-                          ? "Review the full terms before payment."
-                          : bookingEnabled && !user
-                            ? "Sign in to check live availability."
-                            : bookingEnabled
+                          <div className="min-w-0 flex-1">
+                            <h3>
+                              <button
+                                type="button"
+                                className="text-left text-base font-bold text-slate-900 transition hover:text-[#1b2e4b] outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded"
+                                onClick={openUnitModal}
+                              >
+                                {unit.name}
+                              </button>
+                            </h3>
+                            {unit.available && (
+                              <div className="mt-1.5 inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 border border-emerald-200/60">
+                                <Check className="h-3 w-3 text-emerald-600" />
+                                <span>Fits {occupancyLabel || `${guests} guests`}</span>
+                              </div>
+                            )}
+                            <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-600">
+                              {unit.bedrooms !== undefined && (
+                                <span className="inline-flex items-center gap-1">
+                                  <Bed className="h-3.5 w-3.5 text-slate-400" />
+                                  <span><strong>Bedrooms:</strong> {unit.bedrooms}</span>
+                                </span>
+                              )}
+                              {unit.bathrooms !== undefined && (
+                                <span className="inline-flex items-center gap-1">
+                                  <Bath className="h-3.5 w-3.5 text-slate-400" />
+                                  <span><strong>Bathrooms:</strong> {unit.bathrooms}</span>
+                                </span>
+                              )}
+                              <span className="inline-flex items-center gap-1">
+                                <Users className="h-3.5 w-3.5 text-slate-400" />
+                                <span>Sleeps up to {unit.capacity} guests</span>
+                              </span>
+                            </div>
+                            <div className="mt-2 flex items-center justify-between">
+                              <button
+                                type="button"
+                                onClick={openUnitModal}
+                                className="text-[11px] font-semibold text-[#1b2e4b] hover:underline"
+                              >
+                                View room details
+                              </button>
+                              <span className="text-[10px] text-slate-400">
+                                Individually bookable
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      </th>
+
+                      {/* Price Column */}
+                      <td className="block p-4 align-top md:table-cell md:border-r md:border-slate-100">
+                        <div className="flex flex-col">
+                          <span className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
+                            {formatINR(unit.price)}
+                          </span>
+                          <span className="text-xs text-slate-500 font-medium mt-0.5">
+                            Per night
+                          </span>
+                          <span className="mt-2 text-[11px] text-slate-400 leading-tight">
+                            Per night; final fees shown with availability
+                          </span>
+                        </div>
+                      </td>
+
+                      {/* Terms Column */}
+                      <td className="block p-4 align-top md:table-cell md:border-r md:border-slate-100">
+                        <div className="space-y-2 text-xs leading-relaxed text-slate-600">
+                          <div className="flex items-start gap-1.5">
+                            <Clock className="h-3.5 w-3.5 text-slate-400 mt-0.5 shrink-0" />
+                            <p>
+                              <strong className="text-slate-900">Stay timings:</strong> Check-in {stayCheckIn} / Check-out {stayCheckOut}
+                            </p>
+                          </div>
+                          <div className="flex items-start gap-1.5">
+                            <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 mt-0.5 shrink-0" />
+                            <p>
+                              <strong className="text-slate-900">Cancellation:</strong> {cancellationPolicy || unit.terms}
+                            </p>
+                          </div>
+                          <p className="text-[11px] text-slate-400">
+                            <strong className="text-slate-700">Reservation terms:</strong>{" "}
+                            {unit.available
                               ? "Review the full terms before payment."
-                              : "Reservations are not open yet."}
-                      </p>
-                    </div>
-                  </td>
-                  <td className="block p-2 align-top md:table-cell">
-                    <label className="flex items-center gap-2 text-xs font-semibold md:justify-center">
-                      <span className="sr-only">Select quantity of {unit.name}</span>
-                      <select
-                        aria-label={`Quantity of ${unit.name}`}
-                        value={
-                          selectedQuantities[unit.selectionKey] ?? 0
-                        }
-                        onChange={(event) => {
-                          const quantity = Number(event.target.value);
-                          setSelectedQuantities((current) => {
-                            const next = { ...current };
-                            if (quantity > 0) next[unit.selectionKey] = quantity;
-                            else delete next[unit.selectionKey];
-                            return next;
-                          });
-                        }}
-                        className="focus-ring min-h-10 rounded-lg border border-[var(--color-navy)] bg-white px-3 text-sm"
+                              : bookingEnabled && !user
+                                ? "Sign in to check live availability."
+                                : bookingEnabled
+                                  ? "Review the full terms before payment."
+                                  : "Reservations are not open yet."}
+                          </p>
+                        </div>
+                      </td>
+
+                      {/* Select Unit Column */}
+                      <td className="block p-4 align-top md:table-cell">
+                        <div className="flex flex-col items-start md:items-center justify-center">
+                          <label className="flex items-center gap-2 text-xs font-semibold md:justify-center">
+                            <span className="sr-only">Select quantity of {unit.name}</span>
+                            <select
+                              aria-label={`Quantity of ${unit.name}`}
+                              value={selectedQuantities[unit.selectionKey] ?? 0}
+                              onChange={(event) => {
+                                const quantity = Number(event.target.value);
+                                setSelectedQuantities((current) => {
+                                  if (showLiveRows) {
+                                    return quantity > 0 ? { [unit.selectionKey]: quantity } : {};
+                                  }
+                                  const next = { ...current };
+                                  if (quantity > 0) next[unit.selectionKey] = quantity;
+                                  else delete next[unit.selectionKey];
+                                  return next;
+                                });
+                              }}
+                              className="min-h-10 rounded-xl border border-slate-300 bg-white px-3 text-sm font-bold text-slate-800 shadow-2xs outline-none transition hover:border-slate-400 focus:border-[#1b2e4b] focus-visible:ring-2 focus-visible:ring-[#1b2e4b] cursor-pointer"
+                            >
+                              <option value={0}>0</option>
+                              {Array.from({ length: unit.quantity }, (_, index) => (
+                                <option key={index + 1} value={index + 1}>
+                                  {index + 1}
+                                </option>
+                              ))}
+                            </select>
+                            <span className="text-slate-500 whitespace-nowrap">of {unit.quantity}</span>
+                          </label>
+                          {isSelected && (
+                            <span className="mt-2 inline-flex items-center gap-1 rounded-md bg-blue-100 px-2 py-0.5 text-[11px] font-semibold text-blue-800">
+                              <Check className="h-3 w-3" />
+                              <span>{qty} selected</span>
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+
+            {/* Pagination Controls */}
+            {totalPages > 1 && (
+              <div className="flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-slate-200 bg-slate-50/70 px-4 py-3 text-xs sm:text-sm">
+                <div className="text-slate-500 font-medium">
+                  Showing <span className="font-bold text-slate-800">{(currentPage - 1) * pageSize + 1}</span>–
+                  <span className="font-bold text-slate-800">{Math.min(currentPage * pageSize, rows.length)}</span> of{" "}
+                  <span className="font-bold text-slate-800">{rows.length}</span> units
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    aria-label="Previous page"
+                    disabled={currentPage <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                    className="inline-flex h-9 items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40 outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
+                  >
+                    <ChevronLeft className="h-4 w-4" />
+                    <span className="hidden sm:inline">Previous</span>
+                  </button>
+
+                  <div className="flex items-center gap-1">
+                    {Array.from({ length: totalPages }, (_, i) => i + 1).map((p) => (
+                      <button
+                        key={p}
+                        type="button"
+                        aria-label={`Page ${p}`}
+                        aria-current={p === currentPage ? "page" : undefined}
+                        onClick={() => setPage(p)}
+                        className={`h-9 min-w-9 rounded-xl px-2.5 text-xs font-bold transition outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] ${p === currentPage
+                            ? "bg-[#1b2e4b] text-white shadow-xs"
+                            : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
+                          }`}
                       >
-                        <option value={0}>0</option>
-                        {Array.from({ length: unit.quantity }, (_, index) => (
-                          <option key={index + 1} value={index + 1}>
-                            {index + 1}
-                          </option>
-                        ))}
-                      </select>
-                      <span className="text-[var(--color-muted-text)]">of {unit.quantity}</span>
-                    </label>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                        {p}
+                      </button>
+                    ))}
+                  </div>
+
+                  <button
+                    type="button"
+                    aria-label="Next page"
+                    disabled={currentPage >= totalPages}
+                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                    className="inline-flex h-9 items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40 outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
+                  >
+                    <span className="hidden sm:inline">Next</span>
+                    <ChevronRight className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
+
+        {/* Right Column: Sticky Reservation Summary */}
         <aside
           aria-label="Reservation summary"
-          className="border-t border-[var(--color-border)] bg-white p-3 lg:border-l lg:border-t-0"
+          className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xl shadow-slate-900/5 lg:sticky lg:top-24"
         >
-          <div className="sticky top-24">
-            <h3 className="font-display text-xl text-[var(--color-navy)]">Your selection</h3>
+          <div className="space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <h3 className="text-lg font-bold text-slate-900">Your selection</h3>
+              {selectedPreviewRows.length > 0 && (
+                <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-semibold text-blue-700">
+                  {selectedPreviewCount} {selectedPreviewCount === 1 ? "unit" : "units"}
+                </span>
+              )}
+            </div>
+
             {selectedLiveUnit && selectedPreviewRows.length <= 1 ? (
               <>
-                <p className="mt-4 text-sm font-semibold">{selectedLiveUnit.unitName}</p>
-                <p className="mt-1 text-2xl font-semibold">{formatINR(selectedLiveUnit.totalAmount)}</p>
-                <p className="mt-1 text-xs font-semibold text-[var(--color-muted-text)]">Total price</p>
-                <div className="mt-3 border-t border-[var(--color-border)] pt-3 text-xs text-[var(--color-muted-text)]">
-                  <p>Check-in: {formatStayDate(checkIn)}</p>
-                  <p className="mt-1">Check-out: {formatStayDate(checkOut)}</p>
+                <div className="space-y-1">
+                  <p className="text-sm font-bold text-slate-900">{selectedLiveUnit.unitName}</p>
+                  <p className="text-2xl font-bold tracking-tight text-slate-900">
+                    {formatINR(selectedLiveUnit.totalAmount)}
+                  </p>
+                  <p className="text-xs font-semibold text-slate-500">Total price</p>
                 </div>
-                <div className="mt-4 border-t border-[var(--color-border)] pt-3 text-xs leading-5">
-                  <p className="font-semibold text-[var(--color-navy)]">Let&apos;s go to the next step</p>
-                  <p className="mt-1">You won&apos;t be charged yet.</p>
-                  <p className="mt-3 font-semibold text-[var(--color-navy)]">Your package:</p>
-                  <p className="mt-1">Guests: {guests}</p>
-                  <p>Review availability and reservation terms before payment.</p>
+
+                <div className="rounded-xl border border-slate-100 bg-slate-50/70 p-3 text-xs text-slate-600 divide-y divide-slate-200/60">
+                  <div className="flex justify-between py-1.5">
+                    <span className="text-slate-500">Check-in:</span>
+                    <span className="font-semibold text-slate-800">{formatStayDate(checkIn)}</span>
+                  </div>
+                  <div className="flex justify-between py-1.5">
+                    <span className="text-slate-500">Check-out:</span>
+                    <span className="font-semibold text-slate-800">{formatStayDate(checkOut)}</span>
+                  </div>
                 </div>
+
+                <div className="rounded-xl border border-slate-100 bg-slate-50/50 p-3 text-xs leading-relaxed text-slate-600">
+                  <p className="font-semibold text-slate-900">Let&apos;s go to the next step</p>
+                  <p className="mt-0.5 text-slate-500">You won&apos;t be charged yet.</p>
+                  <div className="mt-2.5 border-t border-slate-200/60 pt-2 text-[11px] text-slate-500 space-y-0.5">
+                    <p><strong className="text-slate-700">Your package:</strong></p>
+                    <p>Guests: {guests}</p>
+                    <p>Review availability and reservation terms before payment.</p>
+                  </div>
+                </div>
+
                 <button
                   type="button"
-                  className="focus-ring mt-5 block h-11 w-full rounded-xl bg-[var(--color-navy)] px-6 py-2.5 text-center text-sm font-semibold !text-white transition hover:bg-[var(--color-navy)] disabled:cursor-not-allowed disabled:bg-[#98a2b3] disabled:opacity-100"
+                  className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#1b2e4b] px-6 text-sm font-semibold text-white shadow-md shadow-slate-900/10 transition hover:bg-[#243d64] outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:shadow-none disabled:text-slate-500"
                   onClick={() => void requestReservation()}
                   disabled={!canReserve || reserveChecking}
                   aria-label="Reserve this unit"
                 >
-                  I&apos;ll Reserve
+                  {reserveChecking ? (
+                    <>
+                      <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                      <span>Processing...</span>
+                    </>
+                  ) : (
+                    <>
+                      <span>I&apos;ll Reserve</span>
+                      <ArrowRight className="h-4 w-4" />
+                    </>
+                  )}
                 </button>
               </>
             ) : selectedPreviewRows.length ? (
               <>
-                  <div className="mt-4 space-y-2 text-sm">
+                <div className="space-y-2 rounded-xl border border-slate-100 bg-slate-50/70 p-3 text-xs sm:text-sm">
                   {selectedPreviewRows.map((unit) => (
                     <div key={unit.selectionKey} className="flex justify-between gap-3">
-                      <span>
+                      <span className="font-medium text-slate-800">
                         {unit.name} × {selectedQuantities[unit.selectionKey]}
                       </span>
-                      <span>
+                      <span className="font-semibold text-slate-900">
                         {formatINR(
                           unit.price * (selectedQuantities[unit.selectionKey] ?? 0) * previewNights,
                         )}
@@ -730,40 +985,73 @@ export default function IndividualUnitPicker({
                     </div>
                   ))}
                 </div>
-                  <p className="mt-3 text-sm text-[var(--color-muted-text)]">
+
+                <div className="space-y-0.5">
+                  <p className="text-xs text-slate-500">
                     {selectedPreviewCount} {selectedPreviewCount === 1 ? "Cottage" : "Cottages"} for
                   </p>
-                  <p className="mt-1 text-xs font-semibold text-[var(--color-muted-text)]">Total price</p>
-                  <p className="mt-1 text-2xl font-semibold">{formatINR(selectedPreviewTotal)}</p>
-                  <div className="mt-3 border-t border-[var(--color-border)] pt-3 text-xs text-[var(--color-muted-text)]">
-                    <p>Check-in: {formatStayDate(checkIn)}</p>
-                    <p className="mt-1">Check-out: {formatStayDate(checkOut)}</p>
+                  <p className="text-2xl font-bold tracking-tight text-slate-900">
+                    {formatINR(selectedPreviewTotal)}
+                  </p>
+                  <p className="text-xs font-semibold text-slate-500">Total price</p>
+                </div>
+
+                <div className="rounded-xl border border-slate-100 bg-slate-50/70 p-3 text-xs text-slate-600 divide-y divide-slate-200/60">
+                  <div className="flex justify-between py-1.5">
+                    <span className="text-slate-500">Check-in:</span>
+                    <span className="font-semibold text-slate-800">{formatStayDate(checkIn)}</span>
                   </div>
-                <p className="mt-2 text-xs">
+                  <div className="flex justify-between py-1.5">
+                    <span className="text-slate-500">Check-out:</span>
+                    <span className="font-semibold text-slate-800">{formatStayDate(checkOut)}</span>
+                  </div>
+                </div>
+
+                <p className="text-xs font-medium text-slate-700">
                   Capacity {selectedPreviewCapacity} of {guests} guests · {selectedPreviewCount}{" "}
-                  cottage{selectedPreviewCount === 1 ? "" : "s"}
+                  {selectedPreviewCount === 1 ? "cottage" : "cottages"}
                 </p>
-                  <div className="mt-4 border-t border-[var(--color-border)] pt-3 text-xs leading-5">
-                    <p className="font-semibold text-[var(--color-navy)]">Let&apos;s go to the next step</p>
-                    <p className="mt-1">You won&apos;t be charged yet.</p>
-                    <p className="mt-3 font-semibold text-[var(--color-navy)]">Your package:</p>
-                    <p className="mt-1">Guests: {guests}</p>
+
+                <div className="rounded-xl border border-slate-100 bg-slate-50/50 p-3 text-xs leading-relaxed text-slate-600">
+                  <p className="font-semibold text-slate-900">Let&apos;s go to the next step</p>
+                  <p className="mt-0.5 text-slate-500">You won&apos;t be charged yet.</p>
+                  <div className="mt-2.5 border-t border-slate-200/60 pt-2 text-[11px] text-slate-500 space-y-0.5">
+                    <p><strong className="text-slate-700">Your package:</strong></p>
+                    <p>Guests: {guests}</p>
                     <p>Capacity: {selectedPreviewCapacity} guests</p>
                     <p>Review availability and reservation terms before payment.</p>
                   </div>
+                </div>
+
+                {!selectedPreviewCanAccommodate && selectedPreviewRows.length > 0 && (
+                  <p className="rounded-lg bg-amber-50 p-2 text-xs font-medium text-amber-800 border border-amber-200/60">
+                    Select capacity for {guests - selectedPreviewCapacity} more {guests - selectedPreviewCapacity === 1 ? "guest" : "guests"}.
+                  </p>
+                )}
+
                 <button
                   type="button"
                   onClick={() => void requestReservation()}
                   disabled={!canReserve || reserveChecking}
                   aria-label="Reserve this unit"
-                  className="focus-ring mt-5 h-11 w-full rounded-xl bg-[var(--color-navy)] px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-[var(--color-navy)] disabled:cursor-not-allowed disabled:bg-[#98a2b3] disabled:opacity-100"
+                  className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#1b2e4b] px-6 text-sm font-semibold text-white shadow-md shadow-slate-900/10 transition hover:bg-[#243d64] outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:shadow-none disabled:text-slate-500"
                 >
-                    I&apos;ll Reserve
+                  {reserveChecking ? (
+                    <>
+                      <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                      <span>Processing...</span>
+                    </>
+                  ) : (
+                    <>
+                      <span>I&apos;ll Reserve</span>
+                      <ArrowRight className="h-4 w-4" />
+                    </>
+                  )}
                 </button>
               </>
             ) : (
               <>
-                <p className="mt-4 text-sm text-[var(--color-muted-text)]">
+                <p className="text-xs sm:text-sm text-slate-500 leading-relaxed">
                   {selectedPreviewRows.length
                     ? `${selectedPreviewCount} unit${selectedPreviewCount === 1 ? "" : "s"} selected. ${bookingEnabled ? "Review availability and reservation terms before payment." : "Reservations are not open yet."}`
                     : "Select one or more unit types to continue."}
@@ -772,19 +1060,23 @@ export default function IndividualUnitPicker({
                   type="button"
                   disabled={!canReserve || busy || reserveChecking}
                   onClick={() => void requestReservation()}
-                  className="focus-ring mt-5 h-11 w-full rounded-xl bg-[var(--color-navy)] px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-[var(--color-navy)] disabled:cursor-not-allowed disabled:bg-[#98a2b3] disabled:opacity-100"
+                  aria-label="Reserve this unit"
+                  className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#1b2e4b] px-6 text-sm font-semibold text-white shadow-md shadow-slate-900/10 transition hover:bg-[#243d64] outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:shadow-none disabled:text-slate-500"
                 >
-                  {busy || reserveChecking ? "Checking availability..." : "Reserve this unit"}
+                  <span>
+                    {busy || reserveChecking ? "Checking availability..." : "Reserve this unit"}
+                  </span>
                 </button>
               </>
             )}
           </div>
         </aside>
       </div>
+
       {(units?.length === 0 || (!bookingEnabled && matching.length === 0)) && (
-        <p className="py-1.5 text-xs">
+        <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4 text-center text-xs text-slate-500">
           No units match this selection. Try different dates or fewer guests.
-        </p>
+        </div>
       )}
     </section>
   );

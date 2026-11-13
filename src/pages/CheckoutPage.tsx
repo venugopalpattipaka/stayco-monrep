@@ -19,6 +19,7 @@ import { validateCoupon } from "@/services/couponService";
 import type { Property } from "@/types/property";
 import { formatINR } from "@/utils/format";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { toast } from "sonner";
 
 export function CheckoutPage({ propertyIdOverride }: { propertyIdOverride?: string } = {}) {
   const { propertyId: routePropertyId = "" } = useParams();
@@ -95,10 +96,13 @@ export function CheckoutPage({ propertyIdOverride }: { propertyIdOverride?: stri
       .then((result) => {
         setCouponPercent(result.discountPercent);
         setCouponMessage(`${result.discountPercent}% discount will be applied.`);
+        toast.success(`${result.discountPercent}% discount applied!`);
       })
       .catch((reason) => {
         setCouponPercent(null);
-        setCouponMessage(reason instanceof Error ? reason.message : "Coupon is not valid.");
+        const msg = reason instanceof Error ? reason.message : "Coupon is not valid.";
+        setCouponMessage(msg);
+        toast.error(msg);
       })
       .finally(() => setCouponBusy(false));
   }

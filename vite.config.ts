@@ -4,7 +4,7 @@ import tailwindcss from "@tailwindcss/vite";
 import fs from "node:fs";
 import path from "node:path";
 
-const siteConfigurationPath = path.resolve(__dirname, ".figma/make/site.json");
+const siteConfigurationPath = path.resolve(import.meta.dirname ?? ".", ".figma/make/site.json");
 const siteConfiguration = fs.existsSync(siteConfigurationPath)
   ? JSON.parse(fs.readFileSync(siteConfigurationPath, "utf8"))
   : {};
@@ -32,6 +32,20 @@ export default defineConfig(({ mode }) => {
     build: {
       sourcemap: emitSourcemaps ? "inline" : false,
       minify: !emitSourcemaps,
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (id.includes("node_modules/firebase/auth")) return "firebase-auth";
+            if (id.includes("node_modules/firebase/firestore")) return "firebase-firestore";
+            if (
+              id.includes("node_modules/firebase/storage") ||
+              id.includes("node_modules/firebase/functions")
+            )
+              return "firebase-cloud";
+            if (id.includes("node_modules/leaflet")) return "leaflet-vendor";
+          },
+        },
+      },
     },
     plugins: [
       react(),
@@ -43,7 +57,7 @@ export default defineConfig(({ mode }) => {
     ],
     resolve: {
       alias: {
-        "@": path.resolve(__dirname, "./src"),
+        "@": path.resolve(import.meta.dirname ?? ".", "./src"),
       },
     },
     server: {

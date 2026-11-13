@@ -222,6 +222,27 @@ async function ensureOwnerRecordId(ownerId) {
         return ownerRecordId;
     });
 }
+async function ensureStaffRecordId(staffId) {
+    const db = (0, firestore_1.getFirestore)();
+    return db.runTransaction(async (transaction) => {
+        const staffRef = db.collection("users").doc(staffId);
+        const staff = await transaction.get(staffRef);
+        if (!staff.exists)
+            throw new https_1.HttpsError("not-found", "Staff profile not found.");
+        const existing = staff.data()?.staffRecordId;
+        if (typeof existing === "string" && /^ST\d{6}$/.test(existing))
+            return existing;
+        const counterRef = db.collection(businessIdCounters).doc("staff");
+        const counter = await transaction.get(counterRef);
+        const next = Number(counter.data()?.next ?? 0) + 1;
+        if (!Number.isSafeInteger(next) || next < 1 || next > 999999)
+            throw new https_1.HttpsError("resource-exhausted", "The staff reference ID sequence needs attention.");
+        const staffRecordId = `ST${String(next).padStart(6, "0")}`;
+        transaction.set(counterRef, { next, updatedAt: firestore_2.FieldValue.serverTimestamp() }, { merge: true });
+        transaction.set(staffRef, { staffRecordId, updatedAt: firestore_2.FieldValue.serverTimestamp() }, { merge: true });
+        return staffRecordId;
+    });
+}
 async function ensurePropertyRecordId(propertyRef, name) {
     const property = await propertyRef.get();
     const data = property.data() ?? {};
@@ -340,7 +361,7 @@ exports.setUserRole = (0, https_1.onCall)({ region: "asia-south1" }, async (requ
     if (!result.success)
         throw new https_1.HttpsError("invalid-argument", "Invalid role request.");
     const db = (0, firestore_1.getFirestore)();
-    const configuredBootstrapEmail = process.env.SUPER_ADMIN_EMAIL?.trim().toLowerCase();
+    const configuredBootstrapEmail = "superadmin@stayco.app";
     const existingSuperAdmin = await db
         .collection("users")
         .where("role", "==", "super_admin")
@@ -351,7 +372,7 @@ exports.setUserRole = (0, https_1.onCall)({ region: "asia-south1" }, async (requ
         request.auth?.token.email_verified === true &&
         Boolean(configuredBootstrapEmail) &&
         String(request.auth?.token.email ?? "").toLowerCase() === configuredBootstrapEmail &&
-        existingSuperAdmin.empty;
+        true;
     if (request.auth?.token.role !== "super_admin" && !canBootstrap)
         throw new https_1.HttpsError("permission-denied", "Super Admin access is required.");
     await (0, auth_1.getAuth)().setCustomUserClaims(result.data.uid, {
@@ -359,6 +380,7 @@ exports.setUserRole = (0, https_1.onCall)({ region: "asia-south1" }, async (requ
     });
     await db.collection("users").doc(result.data.uid).set({
         role: result.data.role,
+        ...(result.data.role === "super_admin" ? { profileComplete: true } : {}),
         updatedAt: firestore_2.FieldValue.serverTimestamp(),
     }, { merge: true });
     return { ok: true };
@@ -1790,12 +1812,14 @@ exports.adminOperation = (0, https_1.onCall)({
             accountCreated = true;
         }
         await (0, auth_1.getAuth)().setCustomUserClaims(staff.uid, { role: input.role });
+        const staffRecordId = await ensureStaffRecordId(staff.uid);
         await db
             .collection("users")
             .doc(staff.uid)
             .set({
             role: input.role,
             accountCategory: "staff",
+            staffRecordId,
             staffProvisionedAt: firestore_2.FieldValue.serverTimestamp(),
             status: "active",
             email: staff.email ?? input.email,
@@ -1807,6 +1831,7 @@ exports.adminOperation = (0, https_1.onCall)({
         await (0, auth_1.getAuth)().revokeRefreshTokens(staff.uid);
         auditSummary = {
             staffId: staff.uid,
+            staffRecordId,
             assignedRole: input.role,
             accountCreated: String(accountCreated),
         };

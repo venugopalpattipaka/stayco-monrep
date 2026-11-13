@@ -14,8 +14,8 @@ afterEach(cleanup);
 it("rejects identical check-in and check-out before submitting", () => {
   const onSearch = vi.fn();
   render(<SearchBar onSearch={onSearch} />);
-  fireEvent.change(screen.getByLabelText("Check-in"), { target: { value: "2026-10-15" } });
-  fireEvent.change(screen.getByLabelText("Check-out"), { target: { value: "2026-10-15" } });
+  fireEvent.change(screen.getByLabelText("Check-in"), { target: { value: "2027-10-15" } });
+  fireEvent.change(screen.getByLabelText("Check-out"), { target: { value: "2027-10-15" } });
   fireEvent.submit(screen.getByRole("button", { name: "Search" }).closest("form")!);
   expect(onSearch).not.toHaveBeenCalled();
   expect(screen.getByRole("alert").textContent).toContain("after check-in");

@@ -304,20 +304,20 @@ export function OwnerPropertyForm({
     }
   };
   if (loading)
-    return <p className="p-8 text-sm text-[var(--color-muted-text)]">Loading draft...</p>;
+    return <p className="p-8 text-sm text-slate-500">Loading draft...</p>;
   const current = draft.currentStep;
   return (
     <div>
       <div>
         <div className="mb-5 flex items-center justify-between">
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--color-amber)]">
+          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-amber-600">
             All property details
           </p>
           <button
             type="button"
             onClick={() => void persist()}
             disabled={saving}
-            className="focus-ring text-sm font-semibold text-[var(--color-navy)] underline underline-offset-4"
+            className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] text-sm font-semibold text-slate-900 underline underline-offset-4"
           >
             {saving ? "Saving..." : adminMode ? "Save changes" : "Save draft"}
           </button>
@@ -326,21 +326,21 @@ export function OwnerPropertyForm({
           {steps.map((label, index) => (
             <section
               key={label}
-              className="rounded-2xl border border-[var(--color-border)] bg-white p-5 shadow-[0_8px_24px_rgba(27,46,75,0.04)]"
+              className="rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_8px_24px_rgba(27,46,75,0.04)]"
             >
-              <div className="mb-4 flex items-center justify-between gap-3 border-b border-[var(--color-border)] pb-3">
+              <div className="mb-4 flex items-center justify-between gap-3 border-b border-slate-200 pb-3">
                 <div>
-                  <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--color-amber)]">
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-amber-600">
                     Section {index + 1} of {steps.length}
                   </p>
-                  <h2 className="mt-1 text-base font-semibold text-[var(--color-navy)]">{label}</h2>
+                  <h2 className="mt-1 text-base font-semibold text-slate-900">{label}</h2>
                 </div>
                 {index === 6 ? (
                   <button
                     type="button"
                     onClick={() => void persist()}
                     disabled={saving}
-                    className="focus-ring rounded-full bg-[var(--color-navy)] px-4 py-2 text-xs font-semibold text-white"
+                    className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded-full bg-[#1b2e4b] px-4 py-2 text-xs font-semibold text-white"
                   >
                     {saving ? "Updating..." : "Update"}
                   </button>
@@ -352,7 +352,7 @@ export function OwnerPropertyForm({
                       setEditingSection(null);
                     }}
                     disabled={saving}
-                    className="focus-ring rounded-full bg-[var(--color-navy)] px-4 py-2 text-xs font-semibold text-white"
+                    className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded-full bg-[#1b2e4b] px-4 py-2 text-xs font-semibold text-white"
                   >
                     {saving ? "Updating..." : "Update"}
                   </button>
@@ -360,7 +360,7 @@ export function OwnerPropertyForm({
                   <button
                     type="button"
                     onClick={() => setEditingSection(index)}
-                    className="focus-ring rounded-full border border-[var(--color-navy)] px-4 py-2 text-xs font-semibold text-[var(--color-navy)]"
+                    className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded-full border border-[#1b2e4b] px-4 py-2 text-xs font-semibold text-slate-900"
                   >
                     Edit
                   </button>
@@ -384,7 +384,7 @@ export function OwnerPropertyForm({
                         adminMode,
                       )}
                     </div>
-                    <div className="mt-5 border-t border-[var(--color-border)] pt-5">
+                    <div className="mt-5 border-t border-slate-200 pt-5">
                       {renderCompactStep(
                         6,
                         draft,
@@ -414,7 +414,7 @@ export function OwnerPropertyForm({
           ))}
         </div>
         {false && adminMode && current === 4 && draft.hasMultipleUnits ? (
-          <section className="mt-6 rounded-2xl border border-[var(--color-border)] bg-white p-5">
+          <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5">
             <h2 className="font-display text-2xl">Individual units</h2>
             <p className="my-3 text-sm">
               Submitted unit details. This does not enable or change booking inventory.
@@ -502,12 +502,12 @@ export function OwnerPropertyForm({
           </section>
         ) : null}
         {error ? (
-          <p role="alert" className="mt-5 rounded-xl bg-[var(--color-error-bg)] p-3 text-sm">
+          <p role="alert" className="mt-5 rounded-xl bg-rose-50 p-3 text-sm">
             {error}
           </p>
         ) : null}
         {message ? (
-          <p role="status" className="mt-5 rounded-xl bg-[var(--color-surface)] p-3 text-sm">
+          <p role="status" className="mt-5 rounded-xl bg-slate-50 p-3 text-sm">
             {message}
           </p>
         ) : null}
@@ -517,7 +517,7 @@ export function OwnerPropertyForm({
               type="button"
               disabled={current === 0}
               onClick={() => update("currentStep", current - 1)}
-              className="focus-ring rounded-full border border-[var(--color-border-strong)] px-5 py-3 text-sm font-semibold text-[var(--color-navy)] disabled:opacity-40"
+              className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded-full border border-slate-300 px-5 py-3 text-sm font-semibold text-slate-900 disabled:opacity-40"
             >
               Back
             </button>
@@ -525,7 +525,7 @@ export function OwnerPropertyForm({
               <button
                 type="button"
                 onClick={() => update("currentStep", current + 1)}
-                className="focus-ring rounded-full bg-[var(--color-navy)] px-5 py-3 text-sm font-semibold text-white"
+                className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded-full bg-[#1b2e4b] px-5 py-3 text-sm font-semibold text-white"
               >
                 Continue
               </button>
@@ -534,7 +534,7 @@ export function OwnerPropertyForm({
                 type="button"
                 onClick={() => void persist().then(() => navigate("/admin/properties"))}
                 disabled={saving}
-                className="focus-ring rounded-full bg-[var(--color-navy)] px-5 py-3 text-sm font-semibold text-white"
+                className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded-full bg-[#1b2e4b] px-5 py-3 text-sm font-semibold text-white"
               >
                 Save property
               </button>
@@ -552,7 +552,7 @@ export function OwnerPropertyForm({
                   })
                 }
                 disabled={saving}
-                className="focus-ring rounded-full bg-[var(--color-amber)] px-5 py-3 text-sm font-semibold text-white"
+                className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded-full bg-amber-500 px-5 py-3 text-sm font-semibold text-white"
               >
                 Submit for review
               </button>
@@ -564,7 +564,7 @@ export function OwnerPropertyForm({
             type="button"
             onClick={() => void persist()}
             disabled={saving}
-            className="focus-ring rounded-full border border-[var(--color-navy)] px-5 py-3 text-sm font-semibold text-[var(--color-navy)]"
+            className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded-full border border-[#1b2e4b] px-5 py-3 text-sm font-semibold text-slate-900"
           >
             {saving ? "Saving..." : adminMode ? "Save all changes" : "Save draft"}
           </button>
@@ -581,7 +581,7 @@ export function OwnerPropertyForm({
                 })
               }
               disabled={saving}
-              className="focus-ring rounded-full bg-[var(--color-amber)] px-5 py-3 text-sm font-semibold text-white"
+              className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded-full bg-amber-500 px-5 py-3 text-sm font-semibold text-white"
             >
               {saving ? "Submitting..." : "Submit for review"}
             </button>
@@ -604,16 +604,16 @@ function Toggle({
   onChange: (checked: boolean) => void;
 }) {
   return (
-    <label className="flex items-center justify-between gap-3 rounded-lg border border-[var(--color-border)] p-3 text-sm">
+    <label className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 p-3 text-sm">
       <span>
-        <span className="block font-semibold text-[var(--color-navy)]">{label}</span>
-        <span className="text-xs text-[var(--color-muted-text)]">{detail}</span>
+        <span className="block font-semibold text-slate-900">{label}</span>
+        <span className="text-xs text-slate-500">{detail}</span>
       </span>
       <input
         type="checkbox"
         checked={checked}
         onChange={(event) => onChange(event.target.checked)}
-        className="h-4 w-4 accent-[var(--color-navy)]"
+        className="h-4 w-4 accent-[#1b2e4b]"
       />
     </label>
   );
@@ -638,8 +638,8 @@ function renderCompactAmenities(
 
   return (
     <section>
-      <h2 className="font-display text-2xl text-[var(--color-navy)]">Amenities</h2>
-      <p className="mt-1 text-sm text-[var(--color-muted-text)]">
+      <h2 className="font-display text-2xl text-slate-900">Amenities</h2>
+      <p className="mt-1 text-sm text-slate-500">
         Select built-in amenities or add your own. Existing custom amenities stay attached to this
         listing.
       </p>
@@ -647,7 +647,7 @@ function renderCompactAmenities(
         {amenities.map((amenity) => (
           <label
             key={amenity}
-            className={`cursor-pointer rounded-full border px-3 py-1.5 text-xs ${draft.amenities.includes(amenity) ? "bg-[var(--color-navy)] text-white" : "border-[var(--color-border-strong)] text-[var(--color-navy)]"}`}
+            className={`cursor-pointer rounded-full border px-3 py-1.5 text-xs ${draft.amenities.includes(amenity) ? "bg-[#1b2e4b] text-white" : "border-slate-300 text-slate-900"}`}
           >
             <input
               type="checkbox"
@@ -668,7 +668,7 @@ function renderCompactAmenities(
         {customAmenities.map((amenity) => (
           <label
             key={amenity}
-            className="cursor-pointer rounded-full border border-[var(--color-navy)] bg-[var(--color-navy)] px-3 py-1.5 text-xs text-white"
+            className="cursor-pointer rounded-full border border-[#1b2e4b] bg-[#1b2e4b] px-3 py-1.5 text-xs text-white"
           >
             <input
               type="checkbox"
@@ -698,12 +698,12 @@ function renderCompactAmenities(
           }}
           placeholder="Add another amenity"
           maxLength={60}
-          className="focus-ring min-w-0 flex-1 rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm outline-none"
+          className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] min-w-0 flex-1 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm outline-none"
         />
         <button
           type="button"
           onClick={addCustomAmenity}
-          className="focus-ring rounded-lg border border-[var(--color-navy)] px-4 py-2 text-sm font-semibold text-[var(--color-navy)]"
+          className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded-lg border border-[#1b2e4b] px-4 py-2 text-sm font-semibold text-slate-900"
         >
           Add
         </button>
@@ -729,8 +729,8 @@ function renderCompactImages(
 ) {
   return (
     <section>
-      <h2 className="font-display text-2xl text-[var(--color-navy)]">Photos</h2>
-      <label className="focus-ring mt-4 block cursor-pointer rounded-xl border border-dashed border-[var(--color-border-strong)] p-5 text-center text-sm font-semibold text-[var(--color-navy)]">
+      <h2 className="font-display text-2xl text-slate-900">Photos</h2>
+      <label className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] mt-4 block cursor-pointer rounded-xl border border-dashed border-slate-300 p-5 text-center text-sm font-semibold text-slate-900">
         <input
           type="file"
           accept="image/*"
@@ -744,12 +744,12 @@ function renderCompactImages(
         {draft.images.map((image, index) => (
           <article
             key={image.id}
-            className={`overflow-hidden rounded-xl border ${image.isCover ? "border-[var(--color-navy)] ring-2 ring-[var(--color-navy)]/15" : "border-[var(--color-border)]"}`}
+            className={`overflow-hidden rounded-xl border ${image.isCover ? "border-[#1b2e4b] ring-2 ring-[#1b2e4b]/15" : "border-slate-200"}`}
           >
             <div className="relative">
               <img src={image.url} alt={image.name} className="aspect-[4/3] w-full object-cover" />
               {image.isCover ? (
-                <span className="absolute left-2 top-2 rounded-full bg-[var(--color-navy)] px-2 py-1 text-[10px] font-semibold text-white">
+                <span className="absolute left-2 top-2 rounded-full bg-[#1b2e4b] px-2 py-1 text-[10px] font-semibold text-white">
                   Cover photo
                 </span>
               ) : null}
@@ -766,14 +766,14 @@ function renderCompactImages(
                     })),
                   )
                 }
-                className="focus-ring text-xs font-semibold text-[var(--color-navy)]"
+                className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] text-xs font-semibold text-slate-900"
               >
                 {image.isCover ? "Cover photo" : "Set as cover"}
               </button>
               <button
                 type="button"
                 onClick={() => void removeImage(image.id)}
-                className="focus-ring text-xs font-semibold text-red-700"
+                className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] text-xs font-semibold text-red-700"
               >
                 Remove
               </button>
@@ -810,7 +810,7 @@ function renderCompactStep(
               aria-label={`${label} hour`}
               value={hour}
               onChange={(event) => setTime(event.target.value, minute, period)}
-              className="focus-ring w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm outline-none"
+              className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm outline-none"
             >
               {Array.from({ length: 12 }, (_, index) => (
                 <option key={index + 1} value={String(index + 1)}>
@@ -822,7 +822,7 @@ function renderCompactStep(
               aria-label={`${label} minute`}
               value={minute}
               onChange={(event) => setTime(hour, event.target.value, period)}
-              className="focus-ring w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm outline-none"
+              className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm outline-none"
             >
               {["00", "15", "30", "45"].map((value) => (
                 <option key={value} value={value}>
@@ -834,7 +834,7 @@ function renderCompactStep(
               aria-label={`${label} AM or PM`}
               value={period}
               onChange={(event) => setTime(hour, minute, event.target.value)}
-              className="focus-ring rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm font-semibold outline-none"
+              className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold outline-none"
             >
               <option>AM</option>
               <option>PM</option>
@@ -856,7 +856,7 @@ function renderCompactStep(
               (type === "number" ? Number(event.target.value) : event.target.value) as never,
             )
           }
-          className="focus-ring w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm outline-none read-only:cursor-not-allowed read-only:opacity-70"
+          className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm outline-none read-only:cursor-not-allowed read-only:opacity-70"
         />
       </FormField>
     );
@@ -866,8 +866,8 @@ function renderCompactStep(
     return (
       <section className="space-y-4">
         <div>
-          <h2 className="font-display text-2xl text-[var(--color-navy)]">Name and description</h2>
-          <p className="mt-1 text-sm text-[var(--color-muted-text)]">
+          <h2 className="font-display text-2xl text-slate-900">Name and description</h2>
+          <p className="mt-1 text-sm text-slate-500">
             Choose a category and describe the stay clearly for review.
           </p>
         </div>
@@ -877,7 +877,7 @@ function renderCompactStep(
               key={label}
               type="button"
               onClick={() => update("category", label)}
-              className={`focus-ring flex min-h-16 items-center gap-2 rounded-xl border px-2 py-2 text-left text-xs font-semibold transition ${draft.category === label ? "border-[var(--color-navy)] bg-[var(--color-navy)] !text-white" : "border-[var(--color-border-strong)] bg-white text-[var(--color-navy)]"}`}
+              className={`outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] flex min-h-16 items-center gap-2 rounded-xl border px-2 py-2 text-left text-xs font-semibold transition ${draft.category === label ? "border-[#1b2e4b] bg-[#1b2e4b] !text-white" : "border-slate-300 bg-white text-slate-900"}`}
             >
               <span className="text-base" aria-hidden="true">
                 {icon}
@@ -896,7 +896,7 @@ function renderCompactStep(
             rows={4}
             value={draft.description}
             onChange={(event) => update("description", event.target.value)}
-            className="focus-ring w-full resize-none rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm outline-none"
+            className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] w-full resize-none rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm outline-none"
           />
         </FormField>
       </section>
@@ -904,7 +904,7 @@ function renderCompactStep(
   if (step === 1)
     return (
       <section className="space-y-3">
-        <h2 className="font-display text-2xl text-[var(--color-navy)]">Address</h2>
+        <h2 className="font-display text-2xl text-slate-900">Address</h2>
         <div className="grid gap-3 sm:grid-cols-2">
           {input("city", "City *")}
           {input("state", "State *")}
@@ -933,9 +933,9 @@ function renderCompactStep(
               }
             }}
             placeholder="Paste the Google Maps share link"
-            className="focus-ring w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm outline-none"
+            className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm outline-none"
           />
-          <p className="mt-1 text-xs text-[var(--color-muted-text)]">
+          <p className="mt-1 text-xs text-slate-500">
             Coordinates are filled automatically when the link contains a map pin.
           </p>
         </FormField>
@@ -956,7 +956,7 @@ function renderCompactStep(
               value={draft.publicLocation ?? ""}
               onChange={(event) => update("publicLocation", event.target.value)}
               placeholder="Area or nearby landmark"
-              className="focus-ring w-full resize-none rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm outline-none"
+              className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] w-full resize-none rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm outline-none"
             />
           </FormField>
           <FormField id="compact-transport-details" label="Transport details">
@@ -967,7 +967,7 @@ function renderCompactStep(
               value={draft.transportDetails ?? ""}
               onChange={(event) => update("transportDetails", event.target.value)}
               placeholder="For example: 10 km from the central bus station"
-              className="focus-ring w-full resize-none rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm outline-none"
+              className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] w-full resize-none rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm outline-none"
             />
           </FormField>
         </div>
@@ -976,7 +976,7 @@ function renderCompactStep(
   if (step === 1)
     return (
       <section className="space-y-3">
-        <h2 className="font-display text-2xl text-[var(--color-navy)]">Address</h2>
+        <h2 className="font-display text-2xl text-slate-900">Address</h2>
         <div className="grid gap-3 sm:grid-cols-2">
           {input("city", "City *")}
           {input("state", "State *")}
@@ -996,10 +996,10 @@ function renderCompactStep(
     return (
       <section className="space-y-4">
         <div>
-          <h2 className="font-display text-2xl text-[var(--color-navy)]">
+          <h2 className="font-display text-2xl text-slate-900">
             Capacity, rooms and minimum nights
           </h2>
-          <p className="mt-1 text-sm text-[var(--color-muted-text)]">
+          <p className="mt-1 text-sm text-slate-500">
             For properties with separate cottages or rooms, add each accommodation type below.
           </p>
         </div>
@@ -1014,8 +1014,8 @@ function renderCompactStep(
           <div className="rounded-2xl bg-[#f4f6ff] p-4">
             <div className="flex items-center justify-between gap-3">
               <div>
-                <h3 className="font-semibold text-[var(--color-navy)]">Individual units</h3>
-                <p className="mt-1 text-xs text-[var(--color-muted-text)]">
+                <h3 className="font-semibold text-slate-900">Individual units</h3>
+                <p className="mt-1 text-xs text-slate-500">
                   Quantity is the number of identical cottages guests can select.
                 </p>
               </div>
@@ -1034,7 +1034,7 @@ function renderCompactStep(
                     },
                   ])
                 }
-                className="focus-ring rounded-full border border-[var(--color-navy)] px-3 py-1.5 text-xs font-semibold text-[var(--color-navy)]"
+                className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded-full border border-[#1b2e4b] px-3 py-1.5 text-xs font-semibold text-slate-900"
               >
                 Add unit
               </button>
@@ -1043,7 +1043,7 @@ function renderCompactStep(
               {(draft.units ?? []).map((unit, index) => (
                 <div
                   key={index}
-                  className="grid gap-2 rounded-xl border border-[var(--color-border)] bg-white p-3 sm:grid-cols-2 lg:grid-cols-3"
+                  className="grid gap-2 rounded-xl border border-slate-200 bg-white p-3 sm:grid-cols-2 lg:grid-cols-3"
                 >
                   {(
                     [
@@ -1055,7 +1055,7 @@ function renderCompactStep(
                       ["pricePerNight", "Price per night"],
                     ] as const
                   ).map(([field, label]) => (
-                    <label key={field} className="text-xs font-semibold text-[var(--color-navy)]">
+                    <label key={field} className="text-xs font-semibold text-slate-900">
                       {label}
                       <input
                         type={field === "name" || field === "pricePerNight" ? "text" : "number"}
@@ -1081,7 +1081,7 @@ function renderCompactStep(
                             ),
                           )
                         }
-                        className="mt-1 w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm font-normal outline-none"
+                        className="mt-1 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-normal outline-none"
                       />
                     </label>
                   ))}
@@ -1109,12 +1109,12 @@ function renderCompactStep(
   if (step === 3)
     return (
       <section>
-        <h2 className="font-display text-2xl text-[var(--color-navy)]">Amenities</h2>
+        <h2 className="font-display text-2xl text-slate-900">Amenities</h2>
         <div className="mt-4 flex flex-wrap gap-2">
           {amenities.map((amenity) => (
             <label
               key={amenity}
-              className={`cursor-pointer rounded-full border px-3 py-1.5 text-xs ${draft.amenities.includes(amenity) ? "bg-[var(--color-navy)] text-white" : "border-[var(--color-border-strong)] text-[var(--color-navy)]"}`}
+              className={`cursor-pointer rounded-full border px-3 py-1.5 text-xs ${draft.amenities.includes(amenity) ? "bg-[#1b2e4b] text-white" : "border-slate-300 text-slate-900"}`}
             >
               <input
                 type="checkbox"
@@ -1139,8 +1139,8 @@ function renderCompactStep(
     return (
       <section className="space-y-5">
         <div>
-          <h2 className="font-display text-2xl text-[var(--color-navy)]">Rules and policies</h2>
-          <p className="mt-1 text-sm text-[var(--color-muted-text)]">
+          <h2 className="font-display text-2xl text-slate-900">Rules and policies</h2>
+          <p className="mt-1 text-sm text-slate-500">
             Set the guest rules, arrival times, and cancellation policy together.
           </p>
         </div>
@@ -1152,7 +1152,7 @@ function renderCompactStep(
             onChange={(event) =>
               update("houseRules", event.target.value.split("\n").filter(Boolean))
             }
-            className="focus-ring w-full resize-none rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm outline-none"
+            className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] w-full resize-none rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm outline-none"
           />
         </FormField>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -1165,7 +1165,7 @@ function renderCompactStep(
             rows={4}
             value={draft.cancellationPolicy}
             onChange={(event) => update("cancellationPolicy", event.target.value)}
-            className="focus-ring w-full resize-none rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm outline-none"
+            className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] w-full resize-none rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm outline-none"
           />
         </FormField>
       </section>
@@ -1173,8 +1173,8 @@ function renderCompactStep(
   if (step === 5)
     return (
       <section>
-        <h2 className="font-display text-2xl text-[var(--color-navy)]">Photos</h2>
-        <label className="focus-ring mt-4 block cursor-pointer rounded-xl border border-dashed border-[var(--color-border-strong)] p-5 text-center text-sm font-semibold text-[var(--color-navy)]">
+        <h2 className="font-display text-2xl text-slate-900">Photos</h2>
+        <label className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] mt-4 block cursor-pointer rounded-xl border border-dashed border-slate-300 p-5 text-center text-sm font-semibold text-slate-900">
           <input
             type="file"
             accept="image/*"
@@ -1188,7 +1188,7 @@ function renderCompactStep(
           {draft.images.map((image) => (
             <article
               key={image.id}
-              className="overflow-hidden rounded-xl border border-[var(--color-border)]"
+              className="overflow-hidden rounded-xl border border-slate-200"
             >
               <img src={image.url} alt={image.name} className="aspect-[4/3] w-full object-cover" />
               <button
@@ -1206,7 +1206,7 @@ function renderCompactStep(
   if (step === 6)
     return (
       <section className="space-y-4">
-        <h3 className="text-base font-semibold text-[var(--color-navy)]">Pricing and booking</h3>
+        <h3 className="text-base font-semibold text-slate-900">Pricing and booking</h3>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {input("basePrice", "Base price/night", "number")}
           {input("cleaningFee", "Cleaning fee", "number")}
@@ -1221,7 +1221,7 @@ function renderCompactStep(
               onChange={(event) =>
                 update("bookingMode", event.target.value as "request" | "instant")
               }
-              className="focus-ring w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm outline-none"
+              className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm outline-none"
             >
               <option value="request">Request to book</option>
               <option value="instant">Instant booking</option>
@@ -1240,10 +1240,10 @@ function renderCompactStep(
   if (step === 7)
     return (
       <section>
-        <h2 className="font-display text-2xl text-[var(--color-navy)]">Review</h2>
-        <div className="mt-4 grid gap-2 text-sm text-[var(--color-muted-text)]">
+        <h2 className="font-display text-2xl text-slate-900">Review</h2>
+        <div className="mt-4 grid gap-2 text-sm text-slate-500">
           <p>
-            <strong className="text-[var(--color-navy)]">
+            <strong className="text-slate-900">
               {draft.name || "Untitled property"}
             </strong>{" "}
             · {draft.category || "No category"}
@@ -1262,7 +1262,7 @@ function renderCompactStep(
   if (step === 4)
     return (
       <section>
-        <h2 className="font-display text-2xl text-[var(--color-navy)]">House rules</h2>
+        <h2 className="font-display text-2xl text-slate-900">House rules</h2>
         <FormField id="compact-rules" label="Rules" hint="One rule per line.">
           <textarea
             id="compact-rules"
@@ -1271,7 +1271,7 @@ function renderCompactStep(
             onChange={(event) =>
               update("houseRules", event.target.value.split("\n").filter(Boolean))
             }
-            className="focus-ring w-full resize-none rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm outline-none"
+            className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] w-full resize-none rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm outline-none"
           />
         </FormField>
       </section>
@@ -1279,7 +1279,7 @@ function renderCompactStep(
   if (step === 5)
     return (
       <section>
-        <h2 className="font-display text-2xl text-[var(--color-navy)]">Stay times</h2>
+        <h2 className="font-display text-2xl text-slate-900">Stay times</h2>
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
           {input("checkIn", "Check-in time", "time")}
           {input("checkOut", "Check-out time", "time")}
@@ -1289,14 +1289,14 @@ function renderCompactStep(
   if (step === 6)
     return (
       <section>
-        <h2 className="font-display text-2xl text-[var(--color-navy)]">Cancellation</h2>
+        <h2 className="font-display text-2xl text-slate-900">Cancellation</h2>
         <FormField id="compact-cancellation" label="Cancellation policy">
           <textarea
             id="compact-cancellation"
             rows={5}
             value={draft.cancellationPolicy}
             onChange={(event) => update("cancellationPolicy", event.target.value)}
-            className="focus-ring w-full resize-none rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm outline-none"
+            className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] w-full resize-none rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm outline-none"
           />
         </FormField>
       </section>
@@ -1304,8 +1304,8 @@ function renderCompactStep(
   if (step === 7)
     return (
       <section>
-        <h2 className="font-display text-2xl text-[var(--color-navy)]">Photos</h2>
-        <label className="focus-ring mt-4 block cursor-pointer rounded-xl border border-dashed border-[var(--color-border-strong)] p-5 text-center text-sm font-semibold text-[var(--color-navy)]">
+        <h2 className="font-display text-2xl text-slate-900">Photos</h2>
+        <label className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] mt-4 block cursor-pointer rounded-xl border border-dashed border-slate-300 p-5 text-center text-sm font-semibold text-slate-900">
           <input
             type="file"
             accept="image/*"
@@ -1319,7 +1319,7 @@ function renderCompactStep(
           {draft.images.map((image) => (
             <article
               key={image.id}
-              className="overflow-hidden rounded-xl border border-[var(--color-border)]"
+              className="overflow-hidden rounded-xl border border-slate-200"
             >
               <img src={image.url} alt={image.name} className="aspect-[4/3] w-full object-cover" />
               <button
@@ -1337,7 +1337,7 @@ function renderCompactStep(
   if (step === 8)
     return (
       <section className="space-y-4">
-        <h2 className="font-display text-2xl text-[var(--color-navy)]">Pricing and booking</h2>
+        <h2 className="font-display text-2xl text-slate-900">Pricing and booking</h2>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {input("basePrice", "Base price/night", "number")}
           {input("cleaningFee", "Cleaning fee", "number")}
@@ -1352,7 +1352,7 @@ function renderCompactStep(
               onChange={(event) =>
                 update("bookingMode", event.target.value as "request" | "instant")
               }
-              className="focus-ring w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm outline-none"
+              className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm outline-none"
             >
               <option value="request">Request to book</option>
               <option value="instant">Instant booking</option>
@@ -1372,10 +1372,10 @@ function renderCompactStep(
     );
   return (
     <section>
-      <h2 className="font-display text-2xl text-[var(--color-navy)]">Review</h2>
-      <div className="mt-4 grid gap-2 text-sm text-[var(--color-muted-text)]">
+      <h2 className="font-display text-2xl text-slate-900">Review</h2>
+      <div className="mt-4 grid gap-2 text-sm text-slate-500">
         <p>
-          <strong className="text-[var(--color-navy)]">{draft.name || "Untitled property"}</strong>{" "}
+          <strong className="text-slate-900">{draft.name || "Untitled property"}</strong>{" "}
           · {draft.category || "No category"}
         </p>
         <p>
@@ -1412,7 +1412,7 @@ function renderStep(
           const value = type === "number" ? Number(event.target.value) : event.target.value;
           updateField(key, value);
         }}
-        className="focus-ring w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 text-sm outline-none"
+        className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm outline-none"
       />
     </FormField>
   );
@@ -1420,8 +1420,8 @@ function renderStep(
     return (
       <section className="space-y-6">
         <div>
-          <h2 className="font-display text-3xl text-[var(--color-navy)]">Property type</h2>
-          <p className="mt-1 text-sm text-[var(--color-muted-text)]">
+          <h2 className="font-display text-3xl text-slate-900">Property type</h2>
+          <p className="mt-1 text-sm text-slate-500">
             Choose what best describes your property.
           </p>
         </div>
@@ -1431,10 +1431,10 @@ function renderStep(
               key={label}
               type="button"
               onClick={() => update("category", label)}
-              className={`focus-ring min-h-28 rounded-2xl border p-3 text-center text-sm font-semibold transition ${
+              className={`outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] min-h-28 rounded-2xl border p-3 text-center text-sm font-semibold transition ${
                 draft.category === label
-                  ? "border-[var(--color-navy)] bg-[var(--color-navy)] !text-white"
-                  : "border-[var(--color-border-strong)] bg-white text-[var(--color-navy)] hover:border-[var(--color-navy)]"
+                  ? "border-[#1b2e4b] bg-[#1b2e4b] !text-white"
+                  : "border-slate-300 bg-white text-slate-900 hover:border-[#1b2e4b]"
               }`}
             >
               <span className="block text-2xl" aria-hidden="true">
@@ -1459,7 +1459,7 @@ function renderStep(
             rows={7}
             value={draft.description}
             onChange={(event) => update("description", event.target.value)}
-            className="focus-ring w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 text-sm outline-none"
+            className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm outline-none"
           />
         </FormField>
       </div>
@@ -1477,7 +1477,7 @@ function renderStep(
         <div className="grid gap-4 sm:grid-cols-2">
           {input("latitude", "Latitude", "number")} {input("longitude", "Longitude", "number")}
         </div>
-        <div className="rounded-2xl border border-dashed border-[var(--color-border-strong)] bg-[var(--color-surface)] px-5 py-10 text-center text-sm text-[var(--color-muted-text)]">
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 px-5 py-10 text-center text-sm text-slate-500">
           <span className="mb-2 block text-3xl" aria-hidden="true">
             ⌖
           </span>
@@ -1501,8 +1501,8 @@ function renderStep(
             key={amenity}
             className={`cursor-pointer rounded-full border px-4 py-2 text-sm ${
               draft.amenities.includes(amenity)
-                ? "bg-[var(--color-navy)] text-white"
-                : "border-[var(--color-border-strong)] text-[var(--color-navy)]"
+                ? "bg-[#1b2e4b] text-white"
+                : "border-slate-300 text-slate-900"
             }`}
           >
             <input
@@ -1531,7 +1531,7 @@ function renderStep(
           rows={7}
           value={draft.houseRules.join("\n")}
           onChange={(event) => update("houseRules", event.target.value.split("\n").filter(Boolean))}
-          className="focus-ring w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 text-sm outline-none"
+          className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm outline-none"
         />
       </FormField>
     );
@@ -1549,14 +1549,14 @@ function renderStep(
           rows={7}
           value={draft.cancellationPolicy}
           onChange={(event) => update("cancellationPolicy", event.target.value)}
-          className="focus-ring w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 text-sm outline-none"
+          className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm outline-none"
         />
       </FormField>
     );
   if (step === 9)
     return (
       <div>
-        <label className="focus-ring block cursor-pointer rounded-2xl border border-dashed border-[var(--color-border-strong)] p-6 text-center text-sm font-semibold text-[var(--color-navy)]">
+        <label className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] block cursor-pointer rounded-2xl border border-dashed border-slate-300 p-6 text-center text-sm font-semibold text-slate-900">
           <input
             type="file"
             accept="image/*"
@@ -1570,7 +1570,7 @@ function renderStep(
           {draft.images.map((image, index) => (
             <article
               key={image.id}
-              className="overflow-hidden rounded-2xl border border-[var(--color-border)]"
+              className="overflow-hidden rounded-2xl border border-slate-200"
             >
               <img src={image.url} alt={image.name} className="aspect-[4/3] w-full object-cover" />
               <div className="flex flex-wrap gap-2 p-3">
@@ -1585,14 +1585,14 @@ function renderStep(
                       })),
                     )
                   }
-                  className="focus-ring text-xs font-semibold text-[var(--color-navy)]"
+                  className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] text-xs font-semibold text-slate-900"
                 >
                   {image.isCover ? "Cover image" : "Set cover"}
                 </button>
                 <button
                   type="button"
                   onClick={() => void removeImage(image.id)}
-                  className="focus-ring text-xs font-semibold text-[var(--color-navy)]"
+                  className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] text-xs font-semibold text-slate-900"
                 >
                   Remove
                 </button>
@@ -1604,7 +1604,7 @@ function renderStep(
                     [next[index - 1], next[index]] = [next[index], next[index - 1]];
                     update("images", next);
                   }}
-                  className="focus-ring text-xs font-semibold text-[var(--color-navy)] disabled:opacity-40"
+                  className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] text-xs font-semibold text-slate-900 disabled:opacity-40"
                 >
                   Move up
                 </button>
@@ -1631,7 +1631,7 @@ function renderStep(
           id="mode"
           value={draft.bookingMode}
           onChange={(event) => update("bookingMode", event.target.value as "request" | "instant")}
-          className="focus-ring w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 text-sm outline-none"
+          className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm outline-none"
         >
           <option value="request">Request to book</option>
           <option value="instant">Instant booking (subject to approval)</option>
@@ -1639,9 +1639,9 @@ function renderStep(
       </FormField>
     );
   return (
-    <div className="space-y-3 rounded-2xl bg-[var(--color-surface)] p-5 text-sm text-[var(--color-muted-text)]">
+    <div className="space-y-3 rounded-2xl bg-slate-50 p-5 text-sm text-slate-500">
       <p>
-        <strong className="text-[var(--color-navy)]">{draft.name || "Untitled property"}</strong> ·{" "}
+        <strong className="text-slate-900">{draft.name || "Untitled property"}</strong> ·{" "}
         {draft.category || "No category"}
       </p>
       <p>

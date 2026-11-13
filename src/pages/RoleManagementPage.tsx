@@ -12,9 +12,25 @@ import type { CustomStaffRole, StaffRole, UserRole } from "@/types/firestore";
 import { collection, getDocs } from "firebase/firestore";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import {
+  AlertCircle,
+  Check,
+  CheckCircle2,
+  ChevronRight,
+  ExternalLink,
+  Plus,
+  RotateCcw,
+  Save,
+  Shield,
+  ShieldAlert,
+  ShieldCheck,
+  User,
+  Users,
+} from "lucide-react";
 
 const roles: UserRole[] = [...staffRoles, "owner", "guest"];
 type ConfigurableRole = StaffRole | CustomStaffRole;
+
 const permissionGroups: Array<{ label: string; permissions: StaffPermission[] }> = [
   {
     label: "Properties",
@@ -90,6 +106,7 @@ function roleOperationError(reason: unknown, action: "create" | "save") {
 export function RoleManagementPage() {
   const [users, setUsers] = useState<UserRow[]>([]);
   const [error, setError] = useState("");
+  const [success, setSuccess] = useState("");
   const [saving, setSaving] = useState<string | null>(null);
   const [selectedRole, setSelectedRole] = useState<ConfigurableRole>("operations_admin");
   const [customRoles, setCustomRoles] = useState<CustomStaffRole[]>([]);
@@ -122,12 +139,13 @@ export function RoleManagementPage() {
                 (defaultPermissions.super_admin as readonly string[]).includes(permission),
             ),
           );
-        } else
+        } else {
           setRolePermissions(
             staffRoles.includes(selectedRole as StaffRole)
               ? [...defaultPermissions[selectedRole as StaffRole]]
               : [],
           );
+        }
         const staffUsers = usersSnapshot.docs
           .map((item) => {
             const value = item.data();
@@ -149,11 +167,13 @@ export function RoleManagementPage() {
   async function updateRole(user: UserRow, role: UserRole) {
     setSaving(user.id);
     setError("");
+    setSuccess("");
     try {
       await setUserRole(user.id, role);
       setUsers((current) =>
         current.map((item) => (item.id === user.id ? { ...item, role } : item)),
       );
+      setSuccess(`Updated role for ${user.displayName || user.email} to ${roleLabel(role)}.`);
     } catch (reason) {
       setError(readableAuthError(reason));
     } finally {
@@ -172,12 +192,14 @@ export function RoleManagementPage() {
   async function savePermissions() {
     setSavingPermissions(true);
     setError("");
+    setSuccess("");
     try {
       await adminOperation({
         action: "role_permissions",
         permissionRole: selectedRole,
         permissions: rolePermissions,
       });
+      setSuccess(`Permissions saved for ${roleLabel(selectedRole)}.`);
     } catch (reason) {
       setError(roleOperationError(reason, "save"));
     } finally {
@@ -211,6 +233,7 @@ export function RoleManagementPage() {
       setRolePermissions(inheritedPermissions);
       setNewRoleName("");
       setShowCreateRole(false);
+      setSuccess(`Custom role ${newRoleName.trim()} created successfully.`);
     } catch (reason) {
       setError(roleOperationError(reason, "create"));
     } finally {
@@ -219,41 +242,66 @@ export function RoleManagementPage() {
   }
 
   return (
-    <section className="mx-auto max-w-6xl px-4 py-6">
-      <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[var(--color-amber)]">
-        Access control
-      </p>
-      <h1 className="mt-3 font-display text-4xl text-[var(--color-navy)]">Roles and permissions</h1>
-      <p className="mt-3 max-w-3xl text-sm leading-6 text-[var(--color-muted-text)]">
-        Super Admin assigns server-enforced roles. Users must sign out and back in before a newly
-        assigned role takes effect in their browser.
-      </p>
-      {error ? (
-        <p role="alert" className="mt-5 text-sm text-red-700">
-          {error}
+    <div className="mx-auto max-w-6xl space-y-6">
+      {/* Header */}
+      <div>
+        <div className="flex items-center gap-2">
+          <span className="inline-flex items-center rounded-md bg-amber-50 px-2 py-0.5 text-xs font-semibold uppercase tracking-wider text-amber-800 border border-amber-200/80">
+            Access Control
+          </span>
+          <span className="text-xs text-slate-400">·</span>
+          <span className="text-xs font-medium text-slate-500">Security & Roles</span>
+        </div>
+        <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+          Roles and Permissions
+        </h1>
+        <p className="mt-1 text-xs text-slate-500 max-w-3xl">
+          Super Admin assigns server-enforced roles. Users must sign out and back in before a newly
+          assigned role takes effect in their browser.
         </p>
-      ) : null}
-      <section className="mt-8 rounded-2xl border border-[var(--color-border)] bg-white p-5 sm:p-4">
-        <div className="flex flex-wrap items-end justify-between gap-4">
+      </div>
+
+      {error && (
+        <div
+          role="alert"
+          className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 p-4 text-xs font-medium text-red-700"
+        >
+          <AlertCircle className="h-4 w-4 shrink-0 text-red-600" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      {success && (
+        <div
+          role="status"
+          className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-xs font-medium text-emerald-800"
+        >
+          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
+          <span>{success}</span>
+        </div>
+      )}
+
+      {/* Permission Matrix Card */}
+      <section className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs sm:p-6 space-y-6">
+        <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[var(--color-amber)]">
-              Role permission matrix
-            </p>
-            <h2 className="mt-2 font-display text-2xl text-[var(--color-navy)]">
-              Configure staff access
-            </h2>
-            <p className="mt-2 max-w-2xl text-sm leading-6 text-[var(--color-muted-text)]">
-              Toggle each capability to control staff access from the UI. Changes are saved with an
-              audit record and apply after the user refreshes their session.
+            <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800 bg-amber-50 px-2 py-0.5 rounded border border-amber-200">
+              Role Matrix
+            </span>
+            <h2 className="mt-1.5 text-base font-bold text-slate-900">Configure Staff Access</h2>
+            <p className="mt-0.5 text-xs text-slate-500 max-w-xl">
+              Toggle capabilities to control access. Changes are saved with an audit record and apply
+              after the user refreshes their session.
             </p>
           </div>
-          <div className="flex flex-wrap items-end gap-3">
-            <label className="text-sm font-semibold text-[var(--color-navy)]">
-              Staff role
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <label className="text-xs font-semibold text-slate-700">
+              <span className="block mb-1 text-[11px] text-slate-500">Selected role:</span>
               <select
                 value={selectedRole}
                 onChange={(event) => setSelectedRole(event.target.value as ConfigurableRole)}
-                className="focus-ring mt-2 block rounded-xl border border-[var(--color-border)] bg-white px-3 py-2 text-sm outline-none"
+                className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-semibold text-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
               >
                 {staffRoles
                   .filter((role) => role !== "super_admin")
@@ -269,72 +317,90 @@ export function RoleManagementPage() {
                 ))}
               </select>
             </label>
+
             <button
               type="button"
               onClick={() => setShowCreateRole((open) => !open)}
-              className="focus-ring rounded-full border border-[var(--color-navy)] px-4 py-2 text-sm font-semibold text-[var(--color-navy)]"
+              className="inline-flex items-center gap-1.5 self-end rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-[#1b2e4b] shadow-xs hover:bg-slate-50"
             >
-              Create new role
+              <Plus className="h-3.5 w-3.5" />
+              <span>Create new role</span>
             </button>
           </div>
         </div>
-        {showCreateRole ? (
-          <div className="mt-5 grid gap-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4 sm:grid-cols-[1fr_220px_auto] sm:items-end">
-            <label className="text-sm font-semibold text-[var(--color-navy)]">
-              Role name
-              <input
-                value={newRoleName}
-                onChange={(event) => setNewRoleName(event.target.value)}
-                placeholder="e.g. Regional reviewer"
-                className="focus-ring mt-2 w-full rounded-xl border border-[var(--color-border)] bg-white px-3 py-2 text-sm outline-none"
-              />
-            </label>
-            <label className="text-sm font-semibold text-[var(--color-navy)]">
-              Start with
-              <select
-                value={templateRole}
-                onChange={(event) => setTemplateRole(event.target.value as StaffRole)}
-                className="focus-ring mt-2 w-full rounded-xl border border-[var(--color-border)] bg-white px-3 py-2 text-sm outline-none"
+
+        {/* Create Role Sub-panel */}
+        {showCreateRole && (
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+            <h3 className="text-xs font-bold text-slate-900">Define New Custom Role</h3>
+            <div className="grid gap-3 sm:grid-cols-[1fr_200px_auto] sm:items-end">
+              <label className="block text-xs font-semibold text-slate-700">
+                Role name
+                <input
+                  value={newRoleName}
+                  onChange={(event) => setNewRoleName(event.target.value)}
+                  placeholder="e.g. Regional Manager"
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2 text-xs"
+                />
+              </label>
+
+              <label className="block text-xs font-semibold text-slate-700">
+                Inherit base permissions
+                <select
+                  value={templateRole}
+                  onChange={(event) => setTemplateRole(event.target.value as StaffRole)}
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-white p-2 text-xs"
+                >
+                  {staffRoles
+                    .filter((role) => role !== "super_admin")
+                    .map((role) => (
+                      <option key={role} value={role}>
+                        {roleLabel(role)}
+                      </option>
+                    ))}
+                </select>
+              </label>
+
+              <button
+                type="button"
+                onClick={() => void createRole()}
+                disabled={savingPermissions}
+                className="rounded-xl bg-[#1b2e4b] px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#243d64] disabled:opacity-50"
               >
-                {staffRoles
-                  .filter((role) => role !== "super_admin")
-                  .map((role) => (
-                    <option key={role} value={role}>
-                      {roleLabel(role)}
-                    </option>
-                  ))}
-              </select>
-            </label>
-            <button
-              type="button"
-              onClick={() => void createRole()}
-              disabled={savingPermissions}
-              className="focus-ring rounded-full bg-[var(--color-navy)] px-5 py-3 text-sm font-semibold !text-white disabled:opacity-60"
-            >
-              Create role
-            </button>
+                Create role
+              </button>
+            </div>
           </div>
-        ) : null}
-        <div className="mt-6 grid gap-5 lg:grid-cols-2">
+        )}
+
+        {/* Permission Groups Checkbox Grid */}
+        <div className="grid gap-4 lg:grid-cols-2">
           {permissionGroups.map((group) => (
-            <fieldset key={group.label} className="rounded-xl bg-[var(--color-surface)] p-4">
-              <legend className="px-1 text-sm font-semibold text-[var(--color-navy)]">
+            <fieldset
+              key={group.label}
+              className="rounded-xl border border-slate-200/80 bg-slate-50/40 p-4"
+            >
+              <legend className="px-1 text-xs font-bold uppercase tracking-wider text-slate-700">
                 {group.label}
               </legend>
-              <div className="mt-2 grid gap-2 sm:grid-cols-2">
+              <div className="mt-2.5 grid gap-2 sm:grid-cols-2">
                 {group.permissions.map((permission) => {
                   const checked = rolePermissions.includes(permission);
                   return (
                     <label
                       key={permission}
-                      className={`flex cursor-pointer items-center justify-between gap-3 rounded-lg border px-3 py-2 text-sm ${checked ? "border-[var(--color-navy)] bg-white text-[var(--color-navy)]" : "border-transparent text-[var(--color-muted-text)]"}`}
+                      className={`flex cursor-pointer items-center justify-between gap-2.5 rounded-xl border p-2.5 text-xs font-medium transition ${
+                        checked
+                          ? "border-[#1b2e4b] bg-white text-slate-900 shadow-xs"
+                          : "border-slate-200 bg-white/60 text-slate-500 hover:border-slate-300"
+                      }`}
                     >
-                      {permissionLabel(permission)}
+                      <span className="truncate">{permissionLabel(permission)}</span>
                       <input
                         type="checkbox"
                         checked={checked}
                         onChange={() => togglePermission(permission)}
-                        className="h-4 w-4 accent-[var(--color-navy)]"
+                        className="h-4 w-4 rounded text-[#1b2e4b] focus:ring-0"
                       />
                     </label>
                   );
@@ -343,15 +409,19 @@ export function RoleManagementPage() {
             </fieldset>
           ))}
         </div>
-        <div className="mt-6 flex flex-wrap gap-3">
+
+        {/* Action Controls */}
+        <div className="flex flex-wrap items-center gap-2.5 pt-2 border-t border-slate-100">
           <button
             type="button"
             onClick={() => void savePermissions()}
             disabled={savingPermissions}
-            className="focus-ring rounded-full bg-[var(--color-navy)] px-5 py-3 text-sm font-semibold !text-white disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#243d64] disabled:opacity-50"
           >
-            {savingPermissions ? "Saving permissions..." : "Save permissions"}
+            <Save className="h-3.5 w-3.5" />
+            <span>{savingPermissions ? "Saving permissions..." : "Save permissions"}</span>
           </button>
+
           <button
             type="button"
             onClick={() =>
@@ -362,53 +432,67 @@ export function RoleManagementPage() {
               )
             }
             disabled={savingPermissions}
-            className="focus-ring rounded-full border border-[var(--color-border-strong)] px-5 py-3 text-sm font-semibold text-[var(--color-navy)]"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
           >
-            Restore default access
+            <RotateCcw className="h-3.5 w-3.5 text-slate-400" />
+            <span>Restore default access</span>
           </button>
         </div>
       </section>
-      <div className="mt-8 overflow-x-auto rounded-2xl border border-[var(--color-border)] bg-white">
-        <table className="min-w-full text-left text-sm">
-          <thead className="bg-[var(--color-surface)] text-[var(--color-navy)]">
-            <tr>
-              <th className="p-4">User</th>
-              <th className="p-4">Email</th>
-              <th className="p-4">Role</th>
-            </tr>
-          </thead>
-          <tbody>
-            {users.map((user) => (
-              <tr key={user.id} className="border-t border-[var(--color-border)]">
-                <td className="p-4 font-medium text-[var(--color-navy)]">
-                  <Link
-                    to={`/admin/staff/${user.id}`}
-                    className="focus-ring rounded underline-offset-4 hover:underline"
-                  >
-                    {user.displayName}
-                  </Link>
-                </td>
-                <td className="p-4 text-[var(--color-muted-text)]">{user.email}</td>
-                <td className="p-4">
-                  <select
-                    aria-label={`Role for ${user.email}`}
-                    disabled={saving === user.id}
-                    value={user.role}
-                    onChange={(event) => void updateRole(user, event.target.value as UserRole)}
-                    className="focus-ring rounded-lg border border-[var(--color-border)] bg-white px-3 py-2 capitalize outline-none disabled:opacity-60"
-                  >
-                    {[...staffRoles, ...customRoles].map((role) => (
-                      <option key={role} value={role}>
-                        {roleLabel(role)}
-                      </option>
-                    ))}
-                  </select>
-                </td>
+
+      {/* Staff Assignments Table */}
+      <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs">
+        <div className="border-b border-slate-100 bg-slate-50/60 p-4">
+          <h2 className="text-sm font-bold text-slate-900">Assigned Staff Members</h2>
+          <p className="text-xs text-slate-500">
+            Active staff profiles and their assigned server-enforced roles.
+          </p>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
+            <thead className="bg-slate-50/80 font-semibold uppercase tracking-wider text-slate-600">
+              <tr>
+                <th className="px-4 py-3.5">User</th>
+                <th className="px-4 py-3.5">Email</th>
+                <th className="px-4 py-3.5">Role</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody className="divide-y divide-slate-100 bg-white">
+              {users.map((user) => (
+                <tr key={user.id} className="hover:bg-slate-50/70 transition-colors">
+                  <td className="px-4 py-3.5 font-bold text-slate-900">
+                    <Link
+                      to={`/admin/staff/${user.id}`}
+                      className="inline-flex items-center gap-1.5 text-[#1b2e4b] hover:underline"
+                    >
+                      <span>{user.displayName}</span>
+                      <ExternalLink className="h-3 w-3 text-slate-400" />
+                    </Link>
+                  </td>
+                  <td className="px-4 py-3.5 font-mono text-slate-500">{user.email}</td>
+                  <td className="px-4 py-3.5">
+                    <select
+                      aria-label={`Role for ${user.email}`}
+                      disabled={saving === user.id}
+                      value={user.role}
+                      onChange={(event) => void updateRole(user, event.target.value as UserRole)}
+                      className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs capitalize text-slate-800 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
+                    >
+                      {[...staffRoles, ...customRoles].map((role) => (
+                        <option key={role} value={role}>
+                          {roleLabel(role)}
+                        </option>
+                      ))}
+                    </select>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       </div>
-    </section>
+    </div>
   );
 }
+
+export default RoleManagementPage;

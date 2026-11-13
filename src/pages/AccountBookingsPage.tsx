@@ -1,4 +1,5 @@
 import { AccountShell } from "@/pages/AccountProfilePage";
+import { TableSkeleton } from "@/components/ui/TableSkeleton";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { firestore } from "@/lib/firebase";
 import { formatINR } from "@/utils/format";
@@ -20,10 +21,14 @@ type GuestBooking = {
 export function AccountBookingsPage() {
   const { user } = useAuth();
   const [bookings, setBookings] = useState<GuestBooking[]>([]);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!firestore || !user) return;
+    if (!firestore || !user) {
+      setLoading(false);
+      return;
+    }
     return onSnapshot(
       query(
         collection(firestore, "bookings"),
@@ -32,9 +37,13 @@ export function AccountBookingsPage() {
       ),
       (snapshot) => {
         setBookings(snapshot.docs.map((item) => ({ id: item.id, ...item.data() }) as GuestBooking));
+        setLoading(false);
         setError(null);
       },
-      (reason) => setError(reason.message),
+      (reason) => {
+        setError(reason.message);
+        setLoading(false);
+      },
     );
   }, [user]);
 
@@ -48,7 +57,11 @@ export function AccountBookingsPage() {
           {error}
         </p>
       ) : null}
-      {bookings.length ? (
+      {loading ? (
+        <div className="mt-7">
+          <TableSkeleton rows={3} columns={3} />
+        </div>
+      ) : bookings.length ? (
         <div className="mt-7 grid gap-4">
           {bookings.map((booking) => (
             <Link

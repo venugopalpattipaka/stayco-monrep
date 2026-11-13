@@ -1,11 +1,28 @@
-import { FormField } from "@/components/FormField";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { isGoogleAuthEnabled, isPhoneAuthEnabled } from "@/lib/firebase";
-import { isStaffRole } from "@/lib/roles";
+import { isStaffRole, staffRoles, isCustomStaffRole } from "@/lib/roles";
 import { loginDestination } from "@/lib/loginDestination";
-import { confirmPhoneSignUp, readableAuthError, sendEmailOtp, sendPhoneSignUpCode, signInWithGoogle, verifyEmailOtp } from "@/services/authService";
+import {
+  confirmPhoneSignUp,
+  readableAuthError,
+  sendEmailOtp,
+  sendPhoneSignUpCode,
+  signInWithGoogle,
+  verifyEmailOtp,
+} from "@/services/authService";
+import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
+  Edit3,
+  KeyRound,
+  Loader2,
+  Mail,
+  Phone,
+} from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { toast } from "sonner";
 
 function looksLikePhone(value: string) {
   return !value.includes("@") && /^[+\d][\d\s().-]{6,}$/.test(value.trim());
@@ -27,6 +44,29 @@ function addDefaultIndianPrefix(value: string) {
   return /^\d{10}$/.test(compact) ? `+91 ${compact.slice(0, 5)} ${compact.slice(5)}` : value;
 }
 
+function GoogleIcon({ className = "h-4 w-4" }: { className?: string }) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        fill="#4285F4"
+        d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.8-2.4 3.65v3h3.88c2.27-2.09 3.66-5.17 3.66-9.09z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.1-6.72-4.93H1.27v3.09C3.25 21.32 7.31 24 12 24z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.28 14.32c-.25-.72-.38-1.49-.38-2.32s.13-1.6.38-2.32V6.59H1.27C.46 8.21 0 10.05 0 12s.46 3.79 1.27 5.41l4.01-3.09z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.25 2.68 1.27 6.59l4.01 3.09c.95-2.83 3.6-4.93 6.72-4.93z"
+      />
+    </svg>
+  );
+}
+
 export function LoginPage() {
   const { isConfigured, isLoading, roles, user } = useAuth();
   const navigate = useNavigate();
@@ -34,10 +74,15 @@ export function LoginPage() {
   const [identifier, setIdentifier] = useState("");
   const [code, setCode] = useState("");
   const [step, setStep] = useState<"identifier" | "code">("identifier");
+  const [authMethod, setAuthMethod] = useState<"email" | "phone">("email");
   const [phoneMode, setPhoneMode] = useState(false);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const destination = loginDestination(params.get("redirect"), roles.some(isStaffRole), roles.includes("owner"));
+  const destination = loginDestination(
+    params.get("redirect"),
+    roles.some(isStaffRole),
+    roles.includes("owner"),
+  );
 
   useEffect(() => {
     if (user && !isLoading) navigate(destination, { replace: true });
@@ -45,20 +90,33 @@ export function LoginPage() {
 
   if (user) return null;
 
+  const handleIdentifierChange = (value: string) => {
+    setIdentifier(value);
+    if (value.includes("@") && authMethod !== "email") {
+      setAuthMethod("email");
+    } else if (looksLikePhone(value) && authMethod !== "phone") {
+      setAuthMethod("phone");
+    }
+  };
+
   const submit = async () => {
     setError("");
     const value = identifier.trim();
     if (!value) {
-      setError("Enter your email address or mobile number.");
+      setError(
+        authMethod === "phone"
+          ? "Please enter your mobile phone number."
+          : "Please enter your email address.",
+      );
       return;
     }
     if (step === "code" && !/^\d{6}$/.test(code.trim())) {
-      setError("Enter the 6-digit verification code.");
+      setError("Please enter the complete 6-digit verification code.");
       return;
     }
-    const usingPhone = phoneMode || looksLikePhone(value);
+    const usingPhone = authMethod === "phone" || looksLikePhone(value);
     if (usingPhone && !isValidInternationalPhone(value)) {
-      setError("Enter a valid mobile number with its country code, for example +91 79937 56362.");
+      setError("Enter a valid mobile number with country code, e.g. +91 79937 56362.");
       return;
     }
     setSubmitting(true);
@@ -73,99 +131,438 @@ export function LoginPage() {
           setPhoneMode(false);
         }
         setStep("code");
+        toast.success(
+          usingPhone
+            ? "Verification code sent to your mobile phone."
+            : "Verification code sent to your email inbox.",
+        );
       } else if (usingPhone) {
         await confirmPhoneSignUp(code);
-        navigate(destination, { replace: true });
+        toast.success("Welcome back! Signed in successfully.");
+        const isStaff = roles.some(isStaffRole);
+        const isHost = roles.includes("owner");
+        navigate(loginDestination(params.get("redirect"), isStaff, isHost), { replace: true });
       } else {
-        await verifyEmailOtp(value, code);
-        navigate(destination, { replace: true });
+        const res = await verifyEmailOtp(value, code);
+        toast.success("Welcome back! Signed in successfully.");
+        const role = res?.role;
+        const isStaff = role
+          ? staffRoles.includes(role as never) || isCustomStaffRole(role)
+          : roles.some(isStaffRole);
+        const isHost = role === "owner" || roles.includes("owner");
+        navigate(loginDestination(params.get("redirect"), isStaff, isHost), { replace: true });
       }
     } catch (reason) {
-      setError(readableAuthError(reason));
+      const msg = readableAuthError(reason);
+      setError(msg);
+      toast.error(msg);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleResendCode = async () => {
+    if (submitting) return;
+    setError("");
+    setSubmitting(true);
+    const value = identifier.trim();
+    const usingPhone = phoneMode || looksLikePhone(value);
+    try {
+      if (usingPhone) {
+        await sendPhoneSignUpCode(normalizePhoneNumber(value), "phone-recaptcha");
+        toast.success("New verification code sent to your phone.");
+      } else {
+        await sendEmailOtp(value);
+        toast.success("New verification code sent to your email.");
+      }
+    } catch (reason) {
+      const msg = readableAuthError(reason);
+      setError(msg);
+      toast.error(msg);
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <AuthShell
-      title={step === "identifier" ? "Sign in or create an account" : "Enter your verification code"}
-      intro={step === "identifier" ? "Sign in or create an account with your email address or mobile number." : `We sent a verification code to ${identifier.trim()}.`}
-    >
-      <form className="space-y-5" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
-        <div id="phone-recaptcha" />
-        {step === "identifier" ? (
-          <FormField id="login-identifier" label="Email address or Mobile number">
-            <input id="login-identifier" type="text" inputMode="email" autoComplete="email tel" placeholder="you@example.com or 98765 43210" value={identifier} onChange={(event) => setIdentifier(event.target.value)} onBlur={() => setIdentifier((value) => addDefaultIndianPrefix(value))} className="focus-ring w-full rounded-md border border-slate-400 bg-white px-4 py-3 text-sm outline-none transition focus:border-[var(--color-navy)]" required />
-          </FormField>
-        ) : (
-          <>
-            <FormField id="login-code" label="Verification code">
-              <input id="login-code" type="text" inputMode="numeric" autoComplete="one-time-code" placeholder="Enter 6-digit code" maxLength={6} value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, ""))} className="focus-ring w-full rounded-md border border-slate-400 bg-white px-4 py-3 text-sm tracking-[0.3em] outline-none transition focus:border-[var(--color-navy)]" required />
-            </FormField>
-          </>
-        )}
-        {error ? <p role="alert" className="rounded-md border border-red-200 bg-red-50 p-3 text-sm text-red-800">{error}</p> : null}
-        <button type="submit" disabled={!isConfigured || isLoading || submitting} className="focus-ring w-full rounded-md bg-[var(--color-navy)] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[var(--color-navy-light)] disabled:cursor-not-allowed disabled:opacity-50">
-          {submitting ? "Please wait..." : step === "identifier" ? "Continue with Email / Mobile" : "Verify and continue"}
-        </button>
-      </form>
-      {isConfigured ? (
-        <>
-          {step === "code" ? <button type="button" onClick={() => { setStep("identifier"); setCode(""); setError(""); }} className="focus-ring mt-3 w-full rounded-md border border-[var(--color-border-strong)] px-5 py-3 text-sm font-semibold text-[var(--color-navy)] transition hover:bg-[var(--color-surface)]">Use a different email or mobile number</button> : null}
-          {step === "identifier" && isGoogleAuthEnabled ? (
-            <div className="mt-6">
-              <div className="flex items-center gap-3 text-xs text-[var(--color-muted-text)]"><span className="h-px flex-1 bg-[var(--color-border-strong)]" /><span>or use one of these options</span><span className="h-px flex-1 bg-[var(--color-border-strong)]" /></div>
-              <button type="button" onClick={() => void signInWithGoogle().catch((reason) => setError(readableAuthError(reason)))} className="focus-ring mt-4 w-full rounded-md border border-[var(--color-border-strong)] px-5 py-3 text-sm font-semibold text-[var(--color-navy)] transition hover:bg-[var(--color-surface)]">Continue with Google</button>
+    <section className="relative flex min-h-[calc(100vh-4rem)] items-center justify-center overflow-hidden bg-gradient-to-b from-slate-50 via-slate-100/70 to-slate-200/60 p-4 sm:p-6">
+      {/* Luminous ambient subtle backgrounds */}
+      <div className="pointer-events-none absolute -top-40 left-1/2 h-[450px] w-[700px] -translate-x-1/2 rounded-full bg-[radial-gradient(ellipse_at_center,rgba(27,46,75,0.07)_0%,transparent_70%)] blur-3xl" />
+      <div className="pointer-events-none absolute -right-20 top-1/4 h-[350px] w-[350px] rounded-full bg-[radial-gradient(circle,rgba(232,162,74,0.1)_0%,transparent_70%)] blur-3xl" />
+      <div className="pointer-events-none absolute -bottom-20 -left-20 h-[350px] w-[350px] rounded-full bg-[radial-gradient(circle,rgba(59,130,246,0.06)_0%,transparent_70%)] blur-3xl" />
+
+      <div className="relative z-10 w-full max-w-[390px] sm:max-w-[420px]">
+        {/* Compact, Scroll-Free Login Card */}
+        <div className="relative overflow-hidden rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xl shadow-slate-900/5 sm:p-6">
+          {/* Subtle top brand hairline accent */}
+          <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-amber-400 via-[#1b2e4b] to-amber-400 opacity-90" />
+
+          {/* Header with Logo and Stays Link */}
+          <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3 pt-0.5">
+            <Link
+              to="/"
+              className="inline-block rounded-lg outline-none transition-transform hover:opacity-90 focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
+              aria-label="StayCo Home"
+            >
+              <img
+                src="/brand/StayCo-transparent.png"
+                alt="StayCo"
+                className="h-8 w-auto object-contain"
+              />
+            </Link>
+            <Link
+              to="/search"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 transition hover:text-[#1b2e4b]"
+            >
+              <span>Explore Stays</span>
+              <ArrowRight className="h-3 w-3" />
+            </Link>
+          </div>
+
+          {/* Title & Subtitle */}
+          <div className="mb-4">
+            <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
+              {step === "identifier" ? "Sign in or register" : "Verification code"}
+            </h1>
+            <p className="mt-1 text-xs leading-relaxed text-slate-500 sm:text-sm">
+              {step === "identifier"
+                ? "Enter your email or phone to receive an instant code."
+                : `Enter the 6-digit code sent to ${identifier.trim()}.`}
+            </p>
+          </div>
+
+          {/* Auth Form */}
+          <form
+            className="space-y-3.5"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void submit();
+            }}
+          >
+            <div id="phone-recaptcha" className="my-0.5 flex justify-center" />
+
+            {step === "identifier" ? (
+              <>
+                {/* Method Selector Segmented Tabs */}
+                <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthMethod("email");
+                      setError("");
+                    }}
+                    className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold outline-none transition ${
+                      authMethod === "email"
+                        ? "bg-white text-[#1b2e4b] shadow-xs"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    <Mail className="h-3.5 w-3.5 shrink-0" />
+                    <span>Email</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAuthMethod("phone");
+                      setError("");
+                    }}
+                    className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold outline-none transition ${
+                      authMethod === "phone"
+                        ? "bg-white text-[#1b2e4b] shadow-xs"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    <Phone className="h-3.5 w-3.5 shrink-0" />
+                    <span>Mobile</span>
+                  </button>
+                </div>
+
+                {/* Input Field with Contextual Icon */}
+                {authMethod === "email" ? (
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="login-identifier"
+                      className="block text-xs font-bold uppercase tracking-wider text-slate-600"
+                    >
+                      Email Address
+                    </label>
+                    <div className="relative flex items-center rounded-xl border border-slate-200 bg-slate-50/60 transition hover:border-slate-300 focus-within:border-[#1b2e4b] focus-within:bg-white focus-within:ring-2 focus-within:ring-[#1b2e4b]/15">
+                      <Mail className="pointer-events-none absolute left-3 h-4 w-4 text-slate-400" />
+                      <input
+                        id="login-identifier"
+                        type="email"
+                        inputMode="email"
+                        autoComplete="email"
+                        placeholder="name@example.com"
+                        value={identifier}
+                        onChange={(event) => handleIdentifierChange(event.target.value)}
+                        className="w-full bg-transparent py-2.5 pl-9.5 pr-3 text-sm text-slate-900 outline-none placeholder:text-slate-400"
+                        required
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="login-identifier"
+                      className="block text-xs font-bold uppercase tracking-wider text-slate-600"
+                    >
+                      Mobile Phone
+                    </label>
+                    <div className="relative flex items-center overflow-hidden rounded-xl border border-slate-200 bg-slate-50/60 transition hover:border-slate-300 focus-within:border-[#1b2e4b] focus-within:bg-white focus-within:ring-2 focus-within:ring-[#1b2e4b]/15">
+                      <div className="flex select-none items-center gap-1 border-r border-slate-200 bg-slate-100/80 px-2.5 py-2.5 text-xs font-semibold text-slate-700">
+                        <span>🇮🇳</span>
+                        <span>+91</span>
+                      </div>
+                      <input
+                        id="login-identifier"
+                        type="tel"
+                        inputMode="tel"
+                        autoComplete="tel"
+                        placeholder="98765 43210"
+                        value={identifier}
+                        onChange={(event) => handleIdentifierChange(event.target.value)}
+                        onBlur={() => setIdentifier((value) => addDefaultIndianPrefix(value))}
+                        className="w-full bg-transparent px-3 py-2.5 text-sm text-slate-900 outline-none placeholder:text-slate-400"
+                        required
+                      />
+                    </div>
+                  </div>
+                )}
+                <p className="text-[11px] text-slate-500">
+                  Instant 6-digit login code. No password required.
+                </p>
+              </>
+            ) : (
+              <>
+                {/* Destination Banner in Code Step */}
+                <div className="flex items-center justify-between gap-2.5 rounded-xl border border-amber-200 bg-amber-50/60 p-2.5">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-100 text-amber-800">
+                      {phoneMode ? (
+                        <Phone className="h-3.5 w-3.5" />
+                      ) : (
+                        <Mail className="h-3.5 w-3.5" />
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-[11px] font-medium text-amber-900">Code sent to</p>
+                      <p className="truncate text-xs font-bold text-slate-900">
+                        {identifier.trim()}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStep("identifier");
+                      setCode("");
+                      setError("");
+                    }}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-amber-300 bg-white px-2 py-1 text-[11px] font-semibold text-[#1b2e4b] shadow-2xs outline-none transition hover:bg-amber-50 focus-visible:ring-1 focus-visible:ring-amber-500"
+                  >
+                    <Edit3 className="h-3 w-3" />
+                    <span>Change</span>
+                  </button>
+                </div>
+
+                {/* 6-Digit OTP Code Input */}
+                <div className="space-y-1">
+                  <label
+                    htmlFor="login-code"
+                    className="block text-xs font-bold uppercase tracking-wider text-slate-600"
+                  >
+                    6-Digit Code
+                  </label>
+                  <input
+                    id="login-code"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    placeholder="••••••"
+                    maxLength={6}
+                    value={code}
+                    onChange={(event) => setCode(event.target.value.replace(/\D/g, ""))}
+                    className="block w-full rounded-xl border-2 border-slate-300 bg-slate-50/50 py-2.5 text-center font-mono text-xl font-bold tracking-[0.4em] text-slate-900 outline-none transition placeholder:text-slate-300 hover:border-slate-400 focus:border-[#1b2e4b] focus:bg-white focus:ring-2 focus:ring-[#1b2e4b]/15 sm:tracking-[0.5em]"
+                    required
+                  />
+                  <div className="flex items-center justify-between pt-0.5 text-[11px] text-slate-500">
+                    <span>Numbers only</span>
+                    <button
+                      type="button"
+                      onClick={() => void handleResendCode()}
+                      disabled={submitting}
+                      className="font-medium text-[#1b2e4b] outline-none hover:underline focus-visible:ring-1 focus-visible:ring-[#1b2e4b] disabled:opacity-50"
+                    >
+                      Didn't receive code? Resend
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
+
+            {/* Error Alert Box */}
+            {error ? (
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-2.5 text-xs text-red-800"
+              >
+                <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-red-600" />
+                <span className="flex-1">{error}</span>
+              </div>
+            ) : null}
+
+            {/* Primary Action Button */}
+            <button
+              type="submit"
+              disabled={!isConfigured || isLoading || submitting}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#1b2e4b] px-4 py-2.5 text-xs font-semibold text-white shadow-xs outline-none transition duration-150 hover:bg-[#243d64] hover:shadow-sm active:scale-[0.99] focus-visible:ring-2 focus-visible:ring-[#1b2e4b] focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm"
+            >
+              {submitting ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>Verifying...</span>
+                </>
+              ) : step === "identifier" ? (
+                <>
+                  <span>Continue with {authMethod === "phone" ? "Mobile" : "Email"}</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </>
+              ) : (
+                <>
+                  <KeyRound className="h-3.5 w-3.5" />
+                  <span>Verify & Continue</span>
+                </>
+              )}
+            </button>
+          </form>
+
+          {/* Step 2 Back Option */}
+          {step === "code" ? (
+            <button
+              type="button"
+              onClick={() => {
+                setStep("identifier");
+                setCode("");
+                setError("");
+              }}
+              className="mt-2.5 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 py-2 text-xs font-semibold text-slate-700 outline-none transition hover:border-slate-300 hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-slate-400"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>Use different email or mobile</span>
+            </button>
+          ) : null}
+
+          {/* Google Sign-in Option */}
+          {isConfigured && step === "identifier" && isGoogleAuthEnabled ? (
+            <div className="mt-3.5">
+              <div className="relative flex items-center justify-center">
+                <div className="absolute inset-0 flex items-center">
+                  <div className="w-full border-t border-slate-200" />
+                </div>
+                <div className="relative bg-white px-2.5 text-[11px] font-medium uppercase tracking-wider text-slate-400">
+                  or
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() =>
+                  void signInWithGoogle().catch((reason) => setError(readableAuthError(reason)))
+                }
+                className="mt-3 flex w-full items-center justify-center gap-2.5 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 shadow-2xs outline-none transition hover:border-slate-300 hover:bg-slate-50 active:scale-[0.99] focus-visible:ring-2 focus-visible:ring-slate-400 sm:text-sm"
+              >
+                <GoogleIcon className="h-4 w-4 shrink-0" />
+                <span>Continue with Google</span>
+              </button>
             </div>
           ) : null}
-        </>
-      ) : <FirebaseNotice />}
-      <SignInFooter />
-    </AuthShell>
+
+          {!isConfigured ? <FirebaseNotice /> : null}
+
+          {/* Footer Links */}
+          <SignInFooter />
+        </div>
+      </div>
+    </section>
   );
 }
 
 function SignInFooter() {
   return (
-    <div className="mt-8 text-center text-xs leading-5 text-[var(--color-muted-text)]">
-      <p>
-        Lost access to your email?{" "}
-        <Link
-          to="/forgot-password"
-          className="focus-ring rounded text-[var(--color-navy)] underline underline-offset-2 hover:no-underline"
-        >
-          Recover your account
-        </Link>
-      </p>
-      <div className="my-7 h-px bg-[var(--color-border)]" />
-      <p>
-        By signing in or creating an account, you agree to our{" "}
-        <Link
-          to="/terms-and-conditions"
-          className="focus-ring rounded text-[var(--color-navy)] underline underline-offset-2 hover:no-underline"
-        >
-          Terms and Conditions
-        </Link>{" "}
-        and{" "}
-        <Link
-          to="/privacy-policies"
-          className="focus-ring rounded text-[var(--color-navy)] underline underline-offset-2 hover:no-underline"
-        >
-          Privacy Policy
-        </Link>
-        .
-      </p>
-      <p className="mt-3">All rights reserved.</p>
-      <p>Copyright ({new Date().getFullYear()}) - StayCo</p>
+    <div className="mt-4 text-center text-xs text-slate-500">
+      <span>Lost access to your email? </span>
+      <Link
+        to="/forgot-password"
+        className="font-semibold text-[#1b2e4b] underline underline-offset-2 outline-none hover:no-underline focus-visible:ring-1 focus-visible:ring-[#1b2e4b]"
+      >
+        Recover account
+      </Link>
     </div>
   );
 }
 
-export function AuthShell({ title, intro, children }: { title: string; intro: string; children: React.ReactNode }) {
-  return <section className="min-h-[calc(100vh-4rem)] bg-white px-4 py-12 sm:py-16"><div className="mx-auto max-w-[620px]"><p className="text-xs font-semibold uppercase tracking-[0.2em] text-[var(--color-amber)]">StayCo account</p><h1 className="mt-4 font-body text-3xl font-bold tracking-tight text-slate-950 sm:text-4xl">{title}</h1><p className="mt-4 max-w-[560px] text-base leading-7 text-slate-700">{intro}</p><div className="mt-8">{children}</div></div></section>;
+export function AuthShell({
+  title,
+  intro,
+  children,
+}: {
+  title: string;
+  intro: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="relative flex min-h-[calc(100vh-4rem)] items-center justify-center overflow-hidden bg-gradient-to-b from-slate-50 via-slate-100/70 to-slate-200/60 p-4 sm:p-6">
+      <div className="pointer-events-none absolute -top-40 left-1/2 h-[450px] w-[700px] -translate-x-1/2 rounded-full bg-[radial-gradient(ellipse_at_center,rgba(27,46,75,0.07)_0%,transparent_70%)] blur-3xl" />
+      <div className="pointer-events-none absolute -right-20 top-1/4 h-[350px] w-[350px] rounded-full bg-[radial-gradient(circle,rgba(232,162,74,0.1)_0%,transparent_70%)] blur-3xl" />
+      <div className="pointer-events-none absolute -bottom-20 -left-20 h-[350px] w-[350px] rounded-full bg-[radial-gradient(circle,rgba(59,130,246,0.06)_0%,transparent_70%)] blur-3xl" />
+
+      <div className="relative z-10 w-full max-w-[390px] sm:max-w-[420px]">
+        <div className="relative overflow-hidden rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xl shadow-slate-900/5 sm:p-6">
+          <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-amber-400 via-[#1b2e4b] to-amber-400 opacity-90" />
+
+          <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3 pt-0.5">
+            <Link
+              to="/"
+              className="inline-block rounded-lg outline-none transition-transform hover:opacity-90 focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
+              aria-label="StayCo Home"
+            >
+              <img
+                src="/brand/StayCo-transparent.png"
+                alt="StayCo"
+                className="h-8 w-auto object-contain"
+              />
+            </Link>
+            <Link
+              to="/login"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 transition hover:text-[#1b2e4b]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>Back to Sign In</span>
+            </Link>
+          </div>
+
+          <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">{title}</h1>
+          <p className="mt-1 text-xs leading-relaxed text-slate-500 sm:text-sm">{intro}</p>
+          <div className="mt-4">{children}</div>
+        </div>
+      </div>
+    </section>
+  );
 }
 
 export function FirebaseNotice() {
-  return <p role="status" className="mt-5 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] p-4 text-sm leading-6 text-[var(--color-muted-text)]">Firebase is not configured in this environment, so sign-in is unavailable. Add the public values in `.env.local` based on `.env.example`.</p>;
+  return (
+    <div
+      role="status"
+      className="mt-4 flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900"
+    >
+      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" />
+      <div>
+        <p className="font-semibold text-amber-950">Development Mode</p>
+        <p className="mt-0.5">Firebase authentication is not configured in this environment.</p>
+      </div>
+    </div>
+  );
 }
+
+export default LoginPage;

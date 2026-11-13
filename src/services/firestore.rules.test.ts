@@ -7,9 +7,12 @@ import {
 import { doc, getDoc, setDoc, updateDoc, serverTimestamp } from "firebase/firestore";
 import { readFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, it } from "vitest";
 
-const emulatorHost = process.env.FIRESTORE_EMULATOR_HOST;
+const emulatorPort = process.env.VITE_FIRESTORE_EMULATOR_PORT ?? "8080";
+const defaultHost = `127.0.0.1:${emulatorPort}`;
+const isRulesCommand = process.env.npm_lifecycle_event?.includes("rules");
+const emulatorHost = process.env.FIRESTORE_EMULATOR_HOST ?? (isRulesCommand ? defaultHost : undefined);
 const emulatorTest = emulatorHost ? it : it.skip;
 let testEnv: RulesTestEnvironment;
 
@@ -24,6 +27,9 @@ beforeAll(async () => {
       rules: await readFile("firestore.rules", "utf8"),
     },
   });
+});
+beforeEach(async () => {
+  if (emulatorHost && testEnv) await testEnv.clearFirestore();
 });
 afterAll(async () => {
   if (emulatorHost && testEnv) await testEnv.cleanup();

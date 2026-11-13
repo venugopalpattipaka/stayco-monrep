@@ -1,4 +1,37 @@
-type IconProps = {
+import {
+  ArrowRight,
+  Bath,
+  Bed,
+  Calendar,
+  Check,
+  ChevronDown as LucideChevronDown,
+  ChevronLeft as LucideChevronLeft,
+  ChevronRight as LucideChevronRight,
+  ChevronUp as LucideChevronUp,
+  Clock,
+  Heart,
+  Info,
+  LayoutGrid,
+  List,
+  Mail,
+  MapPin,
+  Minus,
+  Phone,
+  Plus,
+  Search,
+  Share2,
+  ShieldCheck,
+  SlidersHorizontal,
+  Sparkles,
+  Star,
+  User,
+  Users,
+  X,
+  type LucideProps,
+} from "lucide-react";
+import { cn } from "@/lib/utils";
+
+type IconProps = LucideProps & {
   className?: string;
 };
 
@@ -17,82 +50,114 @@ export function LogoMark() {
   );
 }
 
-export function SearchIcon({ className = "h-4 w-4" }: IconProps) {
-  return (
-    <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden="true">
-      <circle cx="11" cy="11" r="6" stroke="currentColor" strokeWidth="1.8" />
-      <path d="M16 16L21 21" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-    </svg>
-  );
+export function SearchIcon({ className = "h-4 w-4", ...props }: IconProps) {
+  return <Search className={cn("h-4 w-4", className)} aria-hidden="true" {...props} />;
 }
 
-export function BedIcon({ className = "h-4 w-4" }: IconProps) {
-  return (
-    <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden="true">
-      <path d="M3 12H21V18H3V12Z" stroke="currentColor" strokeWidth="1.8" />
-      <path
-        d="M3 12V9.5C3 8.67 3.67 8 4.5 8H9.5C10.33 8 11 8.67 11 9.5V12"
-        stroke="currentColor"
-        strokeWidth="1.8"
-      />
-      <path
-        d="M11 12V10.5C11 9.67 11.67 9 12.5 9H18C19.1 9 20 9.9 20 11V12"
-        stroke="currentColor"
-        strokeWidth="1.8"
-      />
-      <path d="M5 18V20M19 18V20" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-    </svg>
-  );
+export function BedIcon({ className = "h-4 w-4", ...props }: IconProps) {
+  return <Bed className={cn("h-4 w-4", className)} aria-hidden="true" {...props} />;
 }
 
-export function BathIcon({ className = "h-4 w-4" }: IconProps) {
-  return (
-    <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden="true">
-      <path
-        d="M4 13H20V15C20 17.21 18.21 19 16 19H8C5.79 19 4 17.21 4 15V13Z"
-        stroke="currentColor"
-        strokeWidth="1.8"
-      />
-      <path
-        d="M8 13V7.5C8 6.12 9.12 5 10.5 5C11.88 5 13 6.12 13 7.5V8"
-        stroke="currentColor"
-        strokeWidth="1.8"
-      />
-      <path d="M13 8H15.5C16.33 8 17 8.67 17 9.5V10" stroke="currentColor" strokeWidth="1.8" />
-    </svg>
-  );
+export function BathIcon({ className = "h-4 w-4", ...props }: IconProps) {
+  return <Bath className={cn("h-4 w-4", className)} aria-hidden="true" {...props} />;
 }
 
-export function GuestsIcon({ className = "h-4 w-4" }: IconProps) {
-  return (
-    <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden="true">
-      <circle cx="9" cy="8" r="3" stroke="currentColor" strokeWidth="1.8" />
-      <circle cx="17" cy="10" r="2" stroke="currentColor" strokeWidth="1.8" />
-      <path
-        d="M4 19C4 16.79 6.24 15 9 15C11.76 15 14 16.79 14 19"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-      />
-      <path
-        d="M14.5 18.5C14.7 17.1 16.11 16 17.8 16C19.48 16 20.9 17.1 21 18.5"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
+export function GuestsIcon({ className = "h-4 w-4", ...props }: IconProps) {
+  return <Users className={cn("h-4 w-4", className)} aria-hidden="true" {...props} />;
 }
 
-export function CloseIcon({ className = "h-5 w-5" }: IconProps) {
-  return (
-    <svg viewBox="0 0 24 24" className={className} fill="none" aria-hidden="true">
-      <path
-        d="M6 6L18 18M18 6L6 18"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
+export function CloseIcon({ className = "h-5 w-5", ...props }: IconProps) {
+  return <X className={cn("h-5 w-5", className)} aria-hidden="true" {...props} />;
+}
+
+export function ChevronDown({ className = "h-4 w-4", ...props }: IconProps) {
+  return <LucideChevronDown className={cn("h-4 w-4", className)} aria-hidden="true" {...props} />;
+}
+
+export function ChevronLeft({ className = "h-4 w-4", ...props }: IconProps) {
+  return <LucideChevronLeft className={cn("h-4 w-4", className)} aria-hidden="true" {...props} />;
+}
+
+export function ChevronRight({ className = "h-4 w-4", ...props }: IconProps) {
+  return <LucideChevronRight className={cn("h-4 w-4", className)} aria-hidden="true" {...props} />;
+}
+
+export function ChevronUp({ className = "h-4 w-4", ...props }: IconProps) {
+  return <LucideChevronUp className={cn("h-4 w-4", className)} aria-hidden="true" {...props} />;
+}
+
+export function HeartIcon({ className = "h-4 w-4", ...props }: IconProps) {
+  return <Heart className={cn("h-4 w-4", className)} aria-hidden="true" {...props} />;
+}
+
+export function StarIcon({ className = "h-4 w-4", ...props }: IconProps) {
+  return <Star className={cn("h-4 w-4", className)} aria-hidden="true" {...props} />;
+}
+
+export function CalendarIcon({ className = "h-4 w-4", ...props }: IconProps) {
+  return <Calendar className={cn("h-4 w-4", className)} aria-hidden="true" {...props} />;
+}
+
+export function MapPinIcon({ className = "h-4 w-4", ...props }: IconProps) {
+  return <MapPin className={cn("h-4 w-4", className)} aria-hidden="true" {...props} />;
+}
+
+export function ShareIcon({ className = "h-4 w-4", ...props }: IconProps) {
+  return <Share2 className={cn("h-4 w-4", className)} aria-hidden="true" {...props} />;
+}
+
+export function CheckIcon({ className = "h-4 w-4", ...props }: IconProps) {
+  return <Check className={cn("h-4 w-4", className)} aria-hidden="true" {...props} />;
+}
+
+export function FilterIcon({ className = "h-4 w-4", ...props }: IconProps) {
+  return <SlidersHorizontal className={cn("h-4 w-4", className)} aria-hidden="true" {...props} />;
+}
+
+export function SparklesIcon({ className = "h-4 w-4", ...props }: IconProps) {
+  return <Sparkles className={cn("h-4 w-4", className)} aria-hidden="true" {...props} />;
+}
+
+export function ShieldCheckIcon({ className = "h-4 w-4", ...props }: IconProps) {
+  return <ShieldCheck className={cn("h-4 w-4", className)} aria-hidden="true" {...props} />;
+}
+
+export function ClockIcon({ className = "h-4 w-4", ...props }: IconProps) {
+  return <Clock className={cn("h-4 w-4", className)} aria-hidden="true" {...props} />;
+}
+
+export function ArrowRightIcon({ className = "h-4 w-4", ...props }: IconProps) {
+  return <ArrowRight className={cn("h-4 w-4", className)} aria-hidden="true" {...props} />;
+}
+
+export function PlusIcon({ className = "h-4 w-4", ...props }: IconProps) {
+  return <Plus className={cn("h-4 w-4", className)} aria-hidden="true" {...props} />;
+}
+
+export function MinusIcon({ className = "h-4 w-4", ...props }: IconProps) {
+  return <Minus className={cn("h-4 w-4", className)} aria-hidden="true" {...props} />;
+}
+
+export function PhoneIcon({ className = "h-4 w-4", ...props }: IconProps) {
+  return <Phone className={cn("h-4 w-4", className)} aria-hidden="true" {...props} />;
+}
+
+export function MailIcon({ className = "h-4 w-4", ...props }: IconProps) {
+  return <Mail className={cn("h-4 w-4", className)} aria-hidden="true" {...props} />;
+}
+
+export function UserIcon({ className = "h-4 w-4", ...props }: IconProps) {
+  return <User className={cn("h-4 w-4", className)} aria-hidden="true" {...props} />;
+}
+
+export function GridIcon({ className = "h-4 w-4", ...props }: IconProps) {
+  return <LayoutGrid className={cn("h-4 w-4", className)} aria-hidden="true" {...props} />;
+}
+
+export function ListIcon({ className = "h-4 w-4", ...props }: IconProps) {
+  return <List className={cn("h-4 w-4", className)} aria-hidden="true" {...props} />;
+}
+
+export function InfoIcon({ className = "h-4 w-4", ...props }: IconProps) {
+  return <Info className={cn("h-4 w-4", className)} aria-hidden="true" {...props} />;
 }

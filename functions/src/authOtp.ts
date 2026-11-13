@@ -204,13 +204,20 @@ export const verifyEmailOtp = onCall(
       },
       { merge: true },
     );
+    const userRole = shouldBootstrapSuperAdmin
+      ? "super_admin"
+      : (account.customClaims?.role as string | undefined) ?? profile.data()?.role ?? "guest";
+    const userRoles = shouldBootstrapSuperAdmin
+      ? ["super_admin"]
+      : (account.customClaims?.roles as string[] | undefined) ?? [userRole];
+
     return {
       token: await auth.createCustomToken(
         account.uid,
-        shouldBootstrapSuperAdmin ? { role: "super_admin", roles: ["super_admin"] } : {},
+        { role: userRole, roles: userRoles },
       ),
       isNewUser,
-      role: shouldBootstrapSuperAdmin ? "super_admin" : "guest",
+      role: userRole,
     };
   },
 );

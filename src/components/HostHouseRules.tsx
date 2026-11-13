@@ -2,6 +2,7 @@ import { useState } from "react";
 import { doc, serverTimestamp, updateDoc } from "firebase/firestore";
 import { firestore } from "@/lib/firebase";
 import { Modal } from "./Modal";
+import { Plus, Trash2, CheckCircle2, AlertCircle, Loader2 } from "lucide-react";
 
 export default function HostHouseRules({
   propertyId,
@@ -15,11 +16,12 @@ export default function HostHouseRules({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
+
   return (
     <>
       <button
         type="button"
-        className="focus-ring rounded-full border border-[var(--color-border-strong)] px-4 py-2 text-sm font-semibold"
+        className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 shadow-xs hover:bg-slate-50 outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
         onClick={() => {
           setDraft([...rules]);
           setError("");
@@ -30,7 +32,8 @@ export default function HostHouseRules({
         Manage house rules
       </button>
       {saved && (
-        <span role="status" className="text-sm text-green-700">
+        <span role="status" className="ml-2 inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
+          <CheckCircle2 className="h-3.5 w-3.5" />
           House rules saved
         </span>
       )}
@@ -62,13 +65,15 @@ export default function HostHouseRules({
               }
             }}
           >
-            <fieldset disabled={busy} className="space-y-3">
+            <fieldset disabled={busy} className="space-y-4">
               {!draft.length && (
-                <p className="text-sm text-[var(--color-muted-text)]">No house rules added yet.</p>
+                <p className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-4 text-center text-xs text-slate-500">
+                  No house rules added yet. Click &quot;Add rule&quot; below to add clear policies for your guests.
+                </p>
               )}
               {draft.map((rule, index) => (
                 <div key={index} className="flex items-start gap-2">
-                  <label className="flex-1 text-sm">
+                  <label className="flex-1 text-xs font-semibold text-slate-700">
                     Rule {index + 1}
                     <textarea
                       maxLength={500}
@@ -81,7 +86,8 @@ export default function HostHouseRules({
                           ),
                         )
                       }
-                      className="focus-ring mt-1 w-full rounded-lg border border-[var(--color-border)] p-2"
+                      placeholder="e.g. Quiet hours from 10:00 PM to 7:00 AM."
+                      className="mt-1 w-full rounded-xl border border-slate-300 p-2.5 text-xs text-slate-900 placeholder-slate-400 outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
                     />
                   </label>
                   <button
@@ -90,40 +96,46 @@ export default function HostHouseRules({
                     onClick={() =>
                       setDraft((current) => current.filter((_, position) => position !== index))
                     }
-                    className="focus-ring mt-6 rounded-lg border px-3 py-2 text-sm text-red-700"
+                    className="mt-6 inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100 outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
                   >
-                    Remove
+                    <Trash2 className="h-4 w-4" />
                   </button>
                 </div>
               ))}
-              <button
-                type="button"
-                disabled={draft.length >= 50}
-                className="focus-ring rounded-lg border px-4 py-2 text-sm disabled:opacity-50"
-                onClick={() => setDraft((current) => [...current, ""])}
-              >
-                Add rule
-              </button>
-              <div className="flex justify-end gap-3">
+              <div>
+                <button
+                  type="button"
+                  disabled={draft.length >= 50}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-xs hover:bg-slate-50 disabled:opacity-50 outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
+                  onClick={() => setDraft((current) => [...current, ""])}
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  <span>Add rule</span>
+                </button>
+              </div>
+              <div className="flex justify-end gap-2.5 pt-3 border-t border-slate-100">
                 <button
                   type="button"
                   onClick={() => setOpen(false)}
-                  className="rounded-full border px-4 py-2"
+                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="rounded-full bg-[var(--color-navy)] px-4 py-2 text-white"
+                  disabled={busy}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#243d64] disabled:opacity-50"
                 >
-                  {busy ? "Saving..." : "Save house rules"}
+                  {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                  <span>{busy ? "Saving..." : "Save house rules"}</span>
                 </button>
               </div>
             </fieldset>
             {error && (
-              <p role="alert" className="mt-3 text-sm text-red-700">
-                {error}
-              </p>
+              <div className="mt-3 flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800">
+                <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
+                <span>{error}</span>
+              </div>
             )}
           </form>
         </Modal>

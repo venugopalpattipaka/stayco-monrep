@@ -1,6 +1,7 @@
 import { Modal } from "@/components/Modal";
 import { adminOperation } from "@/services/operationsService";
 import { useState } from "react";
+import { AlertCircle } from "lucide-react";
 
 export function AdminPropertyEditModal({
   property,
@@ -17,9 +18,10 @@ export function AdminPropertyEditModal({
   const [basePrice, setBasePrice] = useState(String(property.data.basePrice ?? ""));
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+
   return (
     <Modal
-      title="Edit property"
+      title="Edit Property"
       description="Update the published property details. Changes are recorded for the platform team."
       onClose={onClose}
     >
@@ -28,6 +30,7 @@ export function AdminPropertyEditModal({
         onSubmit={(event) => {
           event.preventDefault();
           setSaving(true);
+          setError("");
           void adminOperation({
             action: "property_update",
             targetId: property.id,
@@ -46,36 +49,38 @@ export function AdminPropertyEditModal({
             .finally(() => setSaving(false));
         }}
       >
-        <label className="block text-sm font-semibold text-[var(--color-navy)]">
+        <label className="block text-xs font-bold text-slate-700">
           Property name
           <input
             required
             value={title}
             onChange={(event) => setTitle(event.target.value)}
-            className="focus-ring mt-2 w-full rounded-xl border border-[var(--color-border)] px-4 py-3 text-[var(--color-charcoal)] outline-none"
+            className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50/50 p-2.5 text-xs text-slate-900 focus:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
           />
         </label>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <label className="block text-sm font-semibold text-[var(--color-navy)]">
+
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="block text-xs font-bold text-slate-700">
             City
             <input
               required
               value={city}
               onChange={(event) => setCity(event.target.value)}
-              className="focus-ring mt-2 w-full rounded-xl border border-[var(--color-border)] px-4 py-3 text-[var(--color-charcoal)] outline-none"
+              className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50/50 p-2.5 text-xs text-slate-900 focus:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
             />
           </label>
-          <label className="block text-sm font-semibold text-[var(--color-navy)]">
+          <label className="block text-xs font-bold text-slate-700">
             State
             <input
               required
               value={state}
               onChange={(event) => setState(event.target.value)}
-              className="focus-ring mt-2 w-full rounded-xl border border-[var(--color-border)] px-4 py-3 text-[var(--color-charcoal)] outline-none"
+              className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50/50 p-2.5 text-xs text-slate-900 focus:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
             />
           </label>
         </div>
-        <label className="block text-sm font-semibold text-[var(--color-navy)]">
+
+        <label className="block text-xs font-bold text-slate-700">
           Base price per night (INR)
           <input
             required
@@ -83,29 +88,32 @@ export function AdminPropertyEditModal({
             type="number"
             value={basePrice}
             onChange={(event) => setBasePrice(event.target.value)}
-            className="focus-ring mt-2 w-full rounded-xl border border-[var(--color-border)] px-4 py-3 text-[var(--color-charcoal)] outline-none"
+            className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50/50 p-2.5 text-xs text-slate-900 focus:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
           />
         </label>
-        {error ? (
-          <p
+
+        {error && (
+          <div
             role="alert"
-            className="rounded-xl bg-[var(--color-error-bg)] p-3 text-sm text-[var(--color-error)]"
+            className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 p-3 text-xs font-medium text-red-700"
           >
-            {error}
-          </p>
-        ) : null}
-        <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+            <AlertCircle className="h-4 w-4 shrink-0 text-red-600" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end pt-2">
           <button
             type="button"
             onClick={onClose}
-            className="focus-ring rounded-full border border-[var(--color-border-strong)] px-5 py-3 text-sm font-semibold text-[var(--color-navy)]"
+            className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
           >
             Cancel
           </button>
           <button
             disabled={saving}
             type="submit"
-            className="focus-ring rounded-full bg-[var(--color-navy)] px-5 py-3 text-sm font-semibold !text-white disabled:opacity-60"
+            className="rounded-xl bg-[#1b2e4b] px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#243d64] disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
           >
             {saving ? "Saving..." : "Save changes"}
           </button>
@@ -114,3 +122,5 @@ export function AdminPropertyEditModal({
     </Modal>
   );
 }
+
+export default AdminPropertyEditModal;

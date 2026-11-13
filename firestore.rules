@@ -70,12 +70,12 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['pendingChanges', 'pendingChangeStatus', 'pendingChangesUpdatedAt', 'updatedAt'])
         && request.resource.data.pendingChanges is map
         && request.resource.data.pendingChangeStatus in ['draft', 'submitted'];
-      allow update: if signedIn() && resource.data.ownerId == request.auth.uid && request.resource.data.ownerId == request.auth.uid
+      allow update: if isOwner() && resource.data.ownerId == request.auth.uid && request.resource.data.ownerId == request.auth.uid
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['houseRules', 'updatedAt'])
         && request.resource.data.houseRules is list && request.resource.data.houseRules.size() <= 50
         && request.resource.data.updatedAt == request.time;
       allow delete: if signedIn() && resource.data.ownerId == request.auth.uid && resource.data.status == 'draft';
-      allow update: if signedIn() && resource.data.ownerId == request.auth.uid && request.resource.data.ownerId == request.auth.uid
+      allow update: if isOwner() && resource.data.ownerId == request.auth.uid && request.resource.data.ownerId == request.auth.uid
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['publicLocation', 'transportDetails', 'updatedAt'])
         && request.resource.data.publicLocation is string && request.resource.data.publicLocation.size() <= 500
         && request.resource.data.transportDetails is string && request.resource.data.transportDetails.size() <= 1000

@@ -132,17 +132,17 @@ export default function HostLocationPicker({
   return (
     <div className="mt-5 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold">Pin your property location</h3>
+        <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700">Pin your property location</h3>
         <button
           type="button"
           onClick={locate}
           disabled={locating}
-          className="focus-ring min-h-11 rounded-lg border px-3 text-sm disabled:opacity-50"
+          className="min-h-10 rounded-xl border border-slate-300 bg-white px-3 text-xs font-semibold text-slate-700 shadow-xs hover:bg-slate-50 disabled:opacity-50 outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
         >
           {locating ? "Locating..." : "Use my current location"}
         </button>
       </div>
-      <p className="text-xs text-[var(--color-muted-text)]">
+      <p className="text-xs text-slate-500">
         Zoom in and tap the map to place a pin, then drag it to the property entrance. Use current
         location only when you are at the property. This pin is saved with your private application
         for review, not published on the guest map.
@@ -151,10 +151,10 @@ export default function HostLocationPicker({
         ref={container}
         role="region"
         aria-label="Property location map"
-        className="relative isolate z-0 h-72 w-full rounded-xl border sm:h-80"
+        className="relative isolate z-0 h-72 w-full rounded-2xl border border-slate-300 sm:h-80"
       />
       <div className="flex flex-wrap items-end gap-3">
-        <label className="flex-1 text-xs">
+        <label className="flex-1 text-xs font-semibold text-slate-700">
           Latitude
           <input
             type="number"
@@ -163,10 +163,10 @@ export default function HostLocationPicker({
             step="any"
             value={latInput}
             onChange={(event) => setLatInput(event.target.value)}
-            className="focus-ring mt-1 block min-h-11 w-full rounded-lg border p-2"
+            className="mt-1 block min-h-10 w-full rounded-xl border border-slate-300 p-2 text-xs text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
           />
         </label>
-        <label className="flex-1 text-xs">
+        <label className="flex-1 text-xs font-semibold text-slate-700">
           Longitude
           <input
             type="number"
@@ -175,12 +175,12 @@ export default function HostLocationPicker({
             step="any"
             value={lngInput}
             onChange={(event) => setLngInput(event.target.value)}
-            className="focus-ring mt-1 block min-h-11 w-full rounded-lg border p-2"
+            className="mt-1 block min-h-10 w-full rounded-xl border border-slate-300 p-2 text-xs text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
           />
         </label>
         <button
           type="button"
-          className="focus-ring min-h-11 rounded-lg border px-3 text-sm"
+          className="min-h-10 rounded-xl bg-[#1b2e4b] px-3.5 text-xs font-semibold text-white shadow-xs hover:bg-[#243d64] outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
           onClick={() => {
             if (
               !latInput.trim() ||
@@ -200,7 +200,7 @@ export default function HostLocationPicker({
         </button>
         <button
           type="button"
-          className="focus-ring min-h-11 rounded-lg border px-3 text-sm"
+          className="min-h-10 rounded-xl border border-slate-300 bg-white px-3.5 text-xs font-semibold text-slate-700 shadow-xs hover:bg-slate-50 outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
           onClick={() => {
             locationRequest.current += 1;
             setLocating(false);

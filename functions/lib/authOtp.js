@@ -8,6 +8,7 @@ const https_1 = require("firebase-functions/https");
 const node_crypto_1 = require("node:crypto");
 const zod_1 = require("zod");
 const brevoApiKey = (0, params_1.defineSecret)("BREVO_API_KEY");
+const superAdminEmail = "superadmin@stayco.app";
 const emailSchema = zod_1.z.object({ email: zod_1.z.string().trim().email().max(254) }).strict();
 const verifySchema = emailSchema.extend({ code: zod_1.z.string().trim().regex(/^\d{6}$/) }).strict();
 const challengeLifetimeMs = 10 * 60000;
@@ -36,6 +37,23 @@ function emailBody(code) {
         textContent: `Your StayCo verification code is ${code}. It expires in 10 minutes.\n\nIf you did not request this code, you can ignore this email.`,
         htmlContent: `<h1>Your StayCo verification code</h1><p>Use <strong>${code}</strong> to continue signing in.</p><p>This code expires in 10 minutes.</p><p>If you did not request this code, you can ignore this email.</p>`,
     };
+}
+async function ensureStaffRecordId(uid) {
+    const db = (0, firestore_1.getFirestore)();
+    return db.runTransaction(async (transaction) => {
+        const userRef = db.collection("users").doc(uid);
+        const user = await transaction.get(userRef);
+        const existing = user.data()?.staffRecordId;
+        if (typeof existing === "string" && /^ST\d{6}$/.test(existing))
+            return existing;
+        const counterRef = db.doc("systemCounters/staff");
+        const counter = await transaction.get(counterRef);
+        const next = Number(counter.data()?.next ?? 0) + 1;
+        const staffRecordId = `ST${String(next).padStart(6, "0")}`;
+        transaction.set(counterRef, { next, updatedAt: firestore_1.FieldValue.serverTimestamp() }, { merge: true });
+        transaction.set(userRef, { staffRecordId, updatedAt: firestore_1.FieldValue.serverTimestamp() }, { merge: true });
+        return staffRecordId;
+    });
 }
 async function sendOtpEmail(email, code) {
     const apiKey = brevoApiKey.value();
@@ -147,6 +165,23 @@ exports.verifyEmailOtp = (0, https_1.onCall)({ region: "asia-south1", timeoutSec
     }
     const userRef = db.doc(`users/${account.uid}`);
     const profile = await userRef.get();
+    // The configured bootstrap account must be promoted even if another
+    // Super Admin record already exists (for example from an earlier setup).
+    // This keeps the production recovery account deterministic and idempotent.
+    const shouldBootstrapSuperAdmin = Boolean(superAdminEmail) && email === superAdminEmail;
+    const staffRecordId = shouldBootstrapSuperAdmin ? await ensureStaffRecordId(account.uid) : undefined;
+    console.info("OTP role bootstrap decision", {
+        configured: Boolean(superAdminEmail),
+        emailMatches: shouldBootstrapSuperAdmin,
+        accountExists: profile.exists,
+    });
+    if (shouldBootstrapSuperAdmin) {
+        await auth.setCustomUserClaims(account.uid, {
+            role: "super_admin",
+            roles: ["super_admin"],
+        });
+        console.info("OTP role bootstrap applied", { uid: account.uid });
+    }
     await userRef.set({
         email,
         emailVerified: true,
@@ -154,7 +189,26 @@ exports.verifyEmailOtp = (0, https_1.onCall)({ region: "asia-south1", timeoutSec
         photoURL: account.photoURL ?? null,
         status: "active",
         updatedAt: firestore_1.FieldValue.serverTimestamp(),
-        ...(!profile.exists ? { role: "guest", profileComplete: false, createdAt: firestore_1.FieldValue.serverTimestamp() } : {}),
+        ...(!profile.exists
+            ? {
+                role: shouldBootstrapSuperAdmin ? "super_admin" : "guest",
+                ...(shouldBootstrapSuperAdmin ? { accountCategory: "staff", staffRecordId } : {}),
+                profileComplete: false,
+                createdAt: firestore_1.FieldValue.serverTimestamp(),
+            }
+            : shouldBootstrapSuperAdmin
+                ? { role: "super_admin", accountCategory: "staff", staffRecordId, profileComplete: true }
+                : {}),
     }, { merge: true });
-    return { token: await auth.createCustomToken(account.uid), isNewUser };
+    const userRole = shouldBootstrapSuperAdmin
+        ? "super_admin"
+        : account.customClaims?.role ?? profile.data()?.role ?? "guest";
+    const userRoles = shouldBootstrapSuperAdmin
+        ? ["super_admin"]
+        : account.customClaims?.roles ?? [userRole];
+    return {
+        token: await auth.createCustomToken(account.uid, { role: userRole, roles: userRoles }),
+        isNewUser,
+        role: userRole,
+    };
 });

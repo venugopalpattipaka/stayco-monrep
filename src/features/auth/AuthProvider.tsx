@@ -75,11 +75,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let unsubscribe: Unsubscribe = () => undefined;
     void setPersistence(auth, browserLocalPersistence).finally(() => {
       unsubscribe = onIdTokenChanged(auth, async (user) => {
-        const claims = user
-          ? // Claims change server-side. Refresh once when the app restores a session
-            // so newly assigned staff access is available without a manual re-login.
-            await user.getIdTokenResult(true).catch(() => null)
-          : null;
+        if (!user) {
+          setState({
+            user: null,
+            role: null,
+            roles: [],
+            permissions: [],
+            profileComplete: true,
+            isLoading: false,
+            isConfigured: true,
+          });
+          return;
+        }
+
+        const cachedClaims = await user.getIdTokenResult(false).catch(() => null);
+        // Only force network token refresh if restoring a stale session (> 5 minutes old)
+        const isFreshToken =
+          cachedClaims && Date.now() - Date.parse(cachedClaims.issuedAtTime) < 300_000;
+        const claims =
+          isFreshToken || !cachedClaims
+            ? cachedClaims
+            : await user.getIdTokenResult(true).catch(() => cachedClaims);
+
         const claimedRoles = Array.isArray(claims?.claims.roles)
           ? claims!.claims.roles
           : [claims?.claims.role];
@@ -91,27 +108,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               (staffRoles.includes(role as never) || isCustomStaffRole(role))),
         );
         const staffRole = roles.find(isStaffRole);
-        const profile =
-          user && firestore
-            ? await getDoc(doc(firestore, "users", user.uid)).catch(() => null)
-            : null;
+
+        // Fetch user profile and staff role definitions in parallel
+        const [profile, definition] = await Promise.all([
+          firestore ? getDoc(doc(firestore, "users", user.uid)).catch(() => null) : Promise.resolve(null),
+          staffRole && firestore
+            ? getDoc(doc(firestore, "roleDefinitions", staffRole)).catch(() => null)
+            : Promise.resolve(null),
+        ]);
+
         let configuredPermissions: StaffPermission[] =
           staffRole && staffRoles.includes(staffRole as (typeof staffRoles)[number])
             ? [...defaultPermissions[staffRole as (typeof staffRoles)[number]]]
             : [];
-        if (staffRole && firestore) {
-          const definition = await getDoc(doc(firestore, "roleDefinitions", staffRole)).catch(
-            () => null,
+
+        const savedPermissions = definition?.data()?.permissions;
+        if (Array.isArray(savedPermissions)) {
+          configuredPermissions = savedPermissions.filter(
+            (permission): permission is StaffPermission =>
+              typeof permission === "string" &&
+              (defaultPermissions.super_admin as readonly string[]).includes(permission),
           );
-          const savedPermissions = definition?.data()?.permissions;
-          if (Array.isArray(savedPermissions)) {
-            configuredPermissions = savedPermissions.filter(
-              (permission): permission is StaffPermission =>
-                typeof permission === "string" &&
-                (defaultPermissions.super_admin as readonly string[]).includes(permission),
-            );
-          }
         }
+
         setState({
           user,
           roles: roles.length ? roles : ["guest"],

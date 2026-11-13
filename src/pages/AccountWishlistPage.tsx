@@ -1,5 +1,5 @@
 import { EmptyState } from "@/components/EmptyState";
-import { LoadingSkeleton } from "@/components/LoadingSkeleton";
+import { PropertyCardSkeleton } from "@/components/ui/PropertyCardSkeleton";
 import { PropertyCard } from "@/components/PropertyCard";
 import { AccountShell } from "@/pages/AccountProfilePage";
 import { useAuth } from "@/features/auth/AuthProvider";
@@ -33,7 +33,10 @@ export function AccountWishlistPage() {
           {error}
         </p>
       ) : items === null ? (
-        <LoadingSkeleton className="h-64" />
+        <div className="grid gap-5 md:grid-cols-2">
+          <PropertyCardSkeleton />
+          <PropertyCardSkeleton />
+        </div>
       ) : saved.length ? (
         <div className="grid gap-5 md:grid-cols-2">
           {saved.map((property) => (

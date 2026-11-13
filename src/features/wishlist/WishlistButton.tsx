@@ -2,6 +2,7 @@ import { useAuth } from "@/features/auth/AuthProvider";
 import { addWishlistItem } from "@/services/wishlistService";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { toast } from "sonner";
 
 type Props = {
   propertyId: string;
@@ -31,8 +32,10 @@ export function WishlistButton({ propertyId, propertySlug, iconOnly = false }: P
         try {
           await addWishlistItem(user.uid, propertyId, propertySlug);
           setStatus("saved");
+          toast.success("Saved to your wishlist!");
         } catch {
           setStatus("error");
+          toast.error("Could not save to wishlist. Please try again.");
         }
       }}
       className={

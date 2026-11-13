@@ -1,5 +1,7 @@
 {
   "projects": {
+    "default": "demo-stayco-local",
+    "local": "demo-stayco-local",
     "production": "stayco-37344",
     "staging": "stayo-staging"
   },
@@ -15,6 +17,16 @@
       "hosting": {
         "production": [
           "stayco-37344"
+        ]
+      }
+    },
+    "demo-stayco-local": {
+      "hosting": {
+        "staging": [
+          "demo-stayco-local"
+        ],
+        "production": [
+          "demo-stayco-local"
         ]
       }
     }

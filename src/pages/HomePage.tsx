@@ -1,6 +1,6 @@
 import { SearchBar } from "@/components/SearchBar";
 import { FeaturedProperties } from "@/features/home/components/FeaturedProperties";
-import { publicPropertyRepository } from "@/services/propertyService";
+import { useFeaturedProperties } from "@/hooks/useProperties";
 import { useStayTypes } from "@/services/stayTypes";
 import { defaultSearchFilters, filtersToSearchParams } from "@/utils/searchParams";
 import { useEffect, useState } from "react";
@@ -43,16 +43,14 @@ const faqs = [
 ];
 export function HomePage() {
   const navigate = useNavigate();
-  const [featured, setFeatured] = useState<Property[]>([]);
+  const { data: featuredData, isLoading: featuredLoading } = useFeaturedProperties(4);
+  const featured = featuredData ?? [];
   const { items: categories } = useStayTypes();
   const [categoryStart, setCategoryStart] = useState(0);
   const visibleCategories = [
     ...categories.slice(categoryStart),
     ...categories.slice(0, categoryStart),
   ];
-  useEffect(() => {
-    publicPropertyRepository.featured(4).then(setFeatured);
-  }, []);
   function search(next: {
     destination: string;
     checkIn: string;
@@ -192,7 +190,7 @@ export function HomePage() {
 
       <section className="px-4 py-20 sm:px-6 lg:py-28">
         <div className="mx-auto max-w-7xl">
-          <FeaturedProperties properties={featured} />
+          <FeaturedProperties properties={featured} loading={featuredLoading} />
         </div>
       </section>
 

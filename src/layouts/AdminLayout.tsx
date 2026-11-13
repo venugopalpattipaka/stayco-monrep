@@ -1,10 +1,28 @@
 import { hasStaffPermission, roleLabel } from "@/lib/roles";
-import { adminNavigation } from "@/lib/adminNavigation";
+import { adminNavigation, type AdminNavigationItem, type AdminSection } from "@/lib/adminNavigation";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { signOutUser } from "@/services/authService";
 import { NotificationCenter } from "@/components/NotificationCenter";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
+import {
+  ChevronRight,
+  ExternalLink,
+  LogOut,
+  Menu,
+  Search,
+  ShieldCheck,
+  User,
+  X,
+} from "lucide-react";
+
+const SECTIONS: AdminSection[] = [
+  "Overview",
+  "Inventory & Bookings",
+  "Finance & Revenue",
+  "People & Support",
+  "System & Config",
+];
 
 export function AdminLayout({ children }: { children: ReactNode }) {
   const { user, role, roles, permissions } = useAuth();
@@ -13,8 +31,12 @@ export function AdminLayout({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const [idleWarning, setIdleWarning] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
   const accountMenuRef = useRef<HTMLDivElement>(null);
+  const searchContainerRef = useRef<HTMLDivElement>(null);
 
+  // Inactivity timeout warning
   useEffect(() => {
     let timeout = window.setTimeout(() => setIdleWarning(true), 25 * 60_000);
     const reset = () => {
@@ -31,161 +53,386 @@ export function AdminLayout({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  // Close menus on outside click
   useEffect(() => {
-    const closeOnOutsidePress = (event: MouseEvent) => {
-      if (!accountMenuRef.current?.contains(event.target as Node)) setAccountMenuOpen(false);
+    const handleOutsideClick = (event: MouseEvent) => {
+      if (!accountMenuRef.current?.contains(event.target as Node)) {
+        setAccountMenuOpen(false);
+      }
+      if (!searchContainerRef.current?.contains(event.target as Node)) {
+        setSearchOpen(false);
+      }
     };
-    document.addEventListener("mousedown", closeOnOutsidePress);
-    return () => document.removeEventListener("mousedown", closeOnOutsidePress);
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
   }, []);
 
-  const visibleNavigation = adminNavigation.filter(
-    (item) => !item.permission || hasStaffPermission(roles, item.permission, permissions),
-  );
+  // Filter navigation items by staff permission
+  const visibleNavigation = useMemo(() => {
+    return adminNavigation.filter(
+      (item) => !item.permission || hasStaffPermission(roles, item.permission, permissions),
+    );
+  }, [roles, permissions]);
+
+  // Grouped items by section
+  const groupedNavigation = useMemo(() => {
+    const map = new Map<AdminSection, AdminNavigationItem[]>();
+    for (const section of SECTIONS) {
+      map.set(section, []);
+    }
+    for (const item of visibleNavigation) {
+      const list = map.get(item.section);
+      if (list) {
+        list.push(item);
+      }
+    }
+    return map;
+  }, [visibleNavigation]);
+
+  // Search filter matches
+  const searchResults = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    if (!query) return [];
+    return visibleNavigation.filter((item) =>
+      item.label.toLowerCase().includes(query) || item.section.toLowerCase().includes(query),
+    );
+  }, [searchQuery, visibleNavigation]);
+
   const breadcrumbs = location.pathname.split("/").filter(Boolean);
+
+  const userInitial = (user?.displayName || user?.email || "A").charAt(0).toUpperCase();
+
   return (
-    <div className="admin-layout min-h-screen bg-[#f4f1eb] text-[var(--color-charcoal)]">
-      <header className="sticky top-0 z-40 flex h-16 items-center gap-3 border-b border-slate-200 bg-white px-4 lg:px-6">
-        <button
-          type="button"
-          onClick={() => setOpen(true)}
-          className="focus-ring rounded-lg border border-slate-200 px-3 py-2 text-sm lg:hidden"
-        >
-          Menu
-        </button>
-        <Link to="/admin" className="font-display text-2xl text-[var(--color-navy)]">
-          StayCo Control
-        </Link>
-        <div className="ml-auto hidden min-w-0 flex-1 px-8 md:block">
-          <input
-            aria-label="Global admin search"
-            placeholder="Search records and navigation"
-            className="focus-ring w-full max-w-xl rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 text-sm outline-none"
-          />
-        </div>
-        <Link
-          to="/"
-          className="focus-ring shrink-0 rounded-full border border-slate-300 px-3 py-1.5 text-sm font-semibold text-[var(--color-navy)] hover:bg-slate-50"
-        >
-          Home
-        </Link>
-        <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-emerald-700">
-          Production
-        </span>
-        <NotificationCenter admin />
-        <div ref={accountMenuRef} className="relative hidden sm:block">
+    <div className="min-h-screen bg-slate-50 text-slate-900 antialiased">
+      {/* Top Navigation Bar */}
+      <header className="sticky top-0 z-40 flex h-16 w-full items-center justify-between border-b border-slate-200 bg-white/95 px-4 backdrop-blur-md lg:px-6">
+        <div className="flex items-center gap-3">
+          {/* Mobile menu trigger */}
           <button
             type="button"
-            onClick={() => setAccountMenuOpen((visible) => !visible)}
-            aria-expanded={accountMenuOpen}
-            aria-haspopup="menu"
-            className="focus-ring rounded-lg px-2 py-1 text-right text-xs hover:bg-slate-50"
+            onClick={() => setOpen(true)}
+            aria-label="Open administration sidebar"
+            className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] lg:hidden"
           >
-            <p className="font-semibold text-[var(--color-navy)]">
-              {user?.displayName || user?.email}
-            </p>
-            <p className="capitalize text-slate-500">{role ? roleLabel(role) : "Staff"}</p>
+            <Menu className="h-5 w-5" />
           </button>
-          {accountMenuOpen ? (
-            <div
-              role="menu"
-              aria-label="Account menu"
-              className="absolute right-0 top-[calc(100%+0.5rem)] z-50 w-48 rounded-xl border border-slate-200 bg-white p-2 shadow-xl"
-            >
-              {[
-                ["Home", "/"],
-                ["Profile", "/account/profile"],
-                ["Bookings", "/account/bookings"],
-                ["Wishlist", "/account/wishlist"],
-              ].map(([label, to]) => (
-                <Link
-                  key={to}
-                  to={to}
-                  role="menuitem"
-                  onClick={() => setAccountMenuOpen(false)}
-                  className="focus-ring block rounded-lg px-3 py-2 text-sm font-medium text-[var(--color-navy)] hover:bg-slate-50"
-                >
-                  {label}
-                </Link>
-              ))}
-              <div className="my-1 border-t border-slate-100" />
+
+          {/* Logo */}
+          <Link
+            to="/admin"
+            className="flex items-center gap-2.5 transition hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded-lg p-1"
+          >
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#1b2e4b] font-display text-lg font-bold text-white shadow-sm shadow-[#1b2e4b]/20">
+              S
+            </span>
+            <div className="hidden sm:block">
+              <span className="block text-sm font-bold tracking-tight text-[#1b2e4b]">
+                StayCo Control
+              </span>
+              <span className="block -mt-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                Staff Operations
+              </span>
+            </div>
+          </Link>
+        </div>
+
+        {/* Global Admin Search / Quick Jump */}
+        <div ref={searchContainerRef} className="relative mx-4 hidden max-w-md flex-1 md:block">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              aria-label="Global admin search"
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setSearchOpen(true);
+              }}
+              onFocus={() => setSearchOpen(true)}
+              placeholder="Search administration sections..."
+              className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2 pl-10 pr-4 text-xs font-medium text-slate-800 placeholder:text-slate-400 transition hover:bg-slate-100/70 focus:border-[#1b2e4b] focus:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]/20"
+            />
+            {searchQuery && (
               <button
                 type="button"
-                role="menuitem"
-                onClick={() =>
-                  void signOutUser().then(() => {
-                    setAccountMenuOpen(false);
-                    navigate("/");
-                  })
-                }
-                className="focus-ring block w-full rounded-lg px-3 py-2 text-left text-sm font-semibold text-red-700 hover:bg-red-50"
+                onClick={() => setSearchQuery("")}
+                aria-label="Clear search"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
               >
-                Sign out
+                <X className="h-3.5 w-3.5" />
               </button>
+            )}
+          </div>
+
+          {/* Quick Search Dropdown */}
+          {searchOpen && searchQuery.trim() && (
+            <div className="absolute left-0 right-0 top-full z-50 mt-1 max-h-72 overflow-y-auto custom-scrollbar rounded-xl border border-slate-200 bg-white p-2 shadow-xl">
+              {searchResults.length ? (
+                searchResults.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <button
+                      key={item.to}
+                      type="button"
+                      onClick={() => {
+                        navigate(item.to);
+                        setSearchOpen(false);
+                        setSearchQuery("");
+                      }}
+                      className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-xs font-medium text-slate-700 transition hover:bg-slate-50 hover:text-[#1b2e4b]"
+                    >
+                      <Icon className="h-4 w-4 text-slate-400" />
+                      <span className="flex-1 font-semibold">{item.label}</span>
+                      <span className="text-[10px] text-slate-400">{item.section}</span>
+                    </button>
+                  );
+                })
+              ) : (
+                <div className="p-3 text-center text-xs text-slate-500">
+                  No admin section matching &ldquo;{searchQuery}&rdquo;
+                </div>
+              )}
             </div>
-          ) : null}
+          )}
+        </div>
+
+        {/* Right Actions */}
+        <div className="flex items-center gap-2 sm:gap-3">
+          {/* Storefront Link */}
+          <Link
+            to="/"
+            className="hidden items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-xs transition hover:bg-slate-50 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] sm:inline-flex"
+          >
+            <span>Storefront</span>
+            <ExternalLink className="h-3.5 w-3.5 text-slate-400" />
+          </Link>
+
+          {/* Environment Status Badge */}
+          <div className="hidden items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 sm:flex">
+            <span className="relative flex h-2 w-2">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75"></span>
+              <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500"></span>
+            </span>
+            <span>Production</span>
+          </div>
+
+          {/* Notification Center */}
+          <NotificationCenter admin />
+
+          {/* User Profile Pill & Dropdown */}
+          <div ref={accountMenuRef} className="relative">
+            <button
+              type="button"
+              onClick={() => setAccountMenuOpen((prev) => !prev)}
+              aria-expanded={accountMenuOpen}
+              aria-haspopup="menu"
+              className="flex items-center gap-2 rounded-xl border border-slate-200/80 bg-white p-1.5 pr-2.5 transition hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
+            >
+              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-tr from-[#1b2e4b] to-blue-700 text-xs font-bold text-white shadow-xs">
+                {userInitial}
+              </div>
+              <div className="hidden text-left sm:block">
+                <p className="max-w-[120px] truncate text-xs font-semibold text-slate-900">
+                  {user?.displayName || user?.email?.split("@")[0] || "Staff"}
+                </p>
+                <p className="text-[10px] font-medium capitalize text-slate-500">
+                  {role ? roleLabel(role) : "Staff"}
+                </p>
+              </div>
+            </button>
+
+            {accountMenuOpen && (
+              <div
+                role="menu"
+                aria-label="Account menu"
+                className="absolute right-0 top-[calc(100%+0.5rem)] z-50 w-56 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl transition-all"
+              >
+                <div className="border-b border-slate-100 px-3 py-2 sm:hidden">
+                  <p className="truncate text-xs font-semibold text-slate-900">
+                    {user?.displayName || user?.email}
+                  </p>
+                  <p className="text-[10px] capitalize text-slate-500">
+                    {role ? roleLabel(role) : "Staff"}
+                  </p>
+                </div>
+                {[
+                  { label: "Public Storefront", to: "/", icon: ExternalLink },
+                  { label: "My Profile", to: "/account/profile", icon: User },
+                  { label: "Roles & Permissions", to: "/admin/roles", icon: ShieldCheck },
+                ].map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <Link
+                      key={item.to}
+                      to={item.to}
+                      role="menuitem"
+                      onClick={() => setAccountMenuOpen(false)}
+                      className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-100 hover:text-slate-900"
+                    >
+                      <Icon className="h-4 w-4 text-slate-400" />
+                      <span>{item.label}</span>
+                    </Link>
+                  );
+                })}
+                <div className="my-1 border-t border-slate-100" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() =>
+                    void signOutUser().then(() => {
+                      setAccountMenuOpen(false);
+                      navigate("/");
+                    })
+                  }
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold text-red-600 transition hover:bg-red-50"
+                >
+                  <LogOut className="h-4 w-4" />
+                  <span>Sign out</span>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </header>
-      {idleWarning ? (
+
+      {/* Inactive Session Warning */}
+      {idleWarning && (
         <div
           role="status"
-          className="border-b border-amber-200 bg-amber-50 px-4 py-3 text-center text-sm text-amber-900"
+          className="border-b border-amber-200 bg-amber-50 px-4 py-2.5 text-center text-xs font-medium text-amber-900"
         >
-          Your admin session has been inactive. Continue working to keep it active, or sign out when
-          finished.
+          Your admin session has been inactive. Move cursor or press a key to keep it active, or sign out when finished.
         </div>
-      ) : null}
-      <div className="mx-auto flex min-h-[calc(100vh-4rem)] max-w-[1600px]">
+      )}
+
+      {/* Main Container with Sidebar + Content */}
+      <div className="mx-auto flex min-h-[calc(100vh-4rem)] max-w-[1680px]">
+        {/* Mobile Backdrop Overlay */}
+        {open && (
+          <div
+            onClick={() => setOpen(false)}
+            aria-hidden="true"
+            className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-xs transition-opacity lg:hidden"
+          />
+        )}
+
+        {/* Sidebar */}
         <aside
           className={`${
-            open ? "fixed inset-y-0 left-0 z-50 w-72" : "hidden"
-          } border-r border-slate-200 bg-white p-4 shadow-xl lg:sticky lg:top-16 lg:block lg:h-[calc(100vh-4rem)] lg:w-64 lg:shrink-0 lg:overflow-y-auto lg:overscroll-contain lg:shadow-none`}
+            open
+              ? "fixed inset-y-0 left-0 z-50 w-72 transform transition-transform duration-200 ease-in-out"
+              : "hidden"
+          } flex flex-col border-r border-slate-200 bg-white shadow-xl lg:sticky lg:top-16 lg:z-10 lg:block lg:h-[calc(100vh-4rem)] lg:w-64 lg:shrink-0 lg:shadow-none`}
         >
-          <div className="mb-6 flex items-center justify-between lg:hidden">
-            <span className="font-semibold">Navigation</span>
+          {/* Mobile drawer header */}
+          <div className="flex h-16 items-center justify-between border-b border-slate-200 px-4 lg:hidden">
+            <div className="flex items-center gap-2 font-display text-base font-bold text-[#1b2e4b]">
+              <span>StayCo Navigation</span>
+            </div>
             <button
               type="button"
               onClick={() => setOpen(false)}
-              className="focus-ring rounded px-2 py-1"
+              aria-label="Close sidebar"
+              className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800"
             >
-              Close
+              <X className="h-5 w-5" />
             </button>
           </div>
-          <nav aria-label="Admin navigation" className="space-y-1">
-            {visibleNavigation.map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                onClick={() => setOpen(false)}
-                end={item.to === "/admin"}
-                className={({ isActive }) =>
-                  `focus-ring block rounded-xl px-3 py-2.5 text-sm font-medium ${
-                    isActive
-                      ? "bg-[var(--color-navy)] !text-white"
-                      : "text-slate-600 hover:bg-slate-100"
-                  }`
-                }
-              >
-                {item.label}
-              </NavLink>
-            ))}
-          </nav>
-          <div className="mt-8 rounded-xl bg-slate-50 p-3 text-xs leading-5 text-slate-600">
-            Quick actions unlock as their secured workflows are configured.
+
+          {/* Navigation Items List */}
+          <div className="flex-1 overflow-y-auto overscroll-contain px-3 py-4 custom-scrollbar [scrollbar-width:thin] [scrollbar-color:#cbd5e1_transparent] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-slate-300 hover:[&::-webkit-scrollbar-thumb]:bg-slate-400">
+            <nav aria-label="Admin navigation" className="space-y-6">
+              {SECTIONS.map((section) => {
+                const items = groupedNavigation.get(section);
+                if (!items || items.length === 0) return null;
+                return (
+                  <div key={section} className="space-y-1">
+                    <p className="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      {section}
+                    </p>
+                    {items.map((item) => {
+                      const Icon = item.icon;
+                      return (
+                        <NavLink
+                          key={item.to}
+                          to={item.to}
+                          onClick={() => setOpen(false)}
+                          end={item.to === "/admin"}
+                          className={({ isActive }) =>
+                            `group flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium transition ${
+                              isActive
+                                ? "bg-[#1b2e4b] font-semibold text-white shadow-xs"
+                                : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                            }`
+                          }
+                        >
+                          {({ isActive }) => (
+                            <>
+                              <Icon
+                                className={`h-4 w-4 shrink-0 transition ${
+                                  isActive
+                                    ? "text-white"
+                                    : "text-slate-400 group-hover:text-slate-600"
+                                }`}
+                              />
+                              <span className="truncate">{item.label}</span>
+                              {item.badge && (
+                                <span className="ml-auto rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                                  {item.badge}
+                                </span>
+                              )}
+                            </>
+                          )}
+                        </NavLink>
+                      );
+                    })}
+                  </div>
+                );
+              })}
+            </nav>
+          </div>
+
+          {/* Sidebar Footer Info Card */}
+          <div className="border-t border-slate-100 p-3">
+            <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3">
+              <div className="flex items-center gap-2 text-xs font-semibold text-slate-800">
+                <ShieldCheck className="h-4 w-4 text-[#1b2e4b]" />
+                <span>Audited Platform</span>
+              </div>
+              <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
+                All staff operations and state transitions are cryptographically logged.
+              </p>
+            </div>
           </div>
         </aside>
+
+        {/* Main Content Area */}
         <main className="min-w-0 flex-1">
-          <div className="border-b border-slate-200 bg-white/70 px-4 py-3 text-xs text-slate-500 lg:px-8">
-            {breadcrumbs.map((crumb, index) => (
-              <span key={`${crumb}-${index}`}>
-                {index ? " / " : ""}
-                {crumb.replace(/-/g, " ")}
-              </span>
-            ))}
+          {/* Breadcrumbs Header */}
+          <div className="border-b border-slate-200/80 bg-white/70 px-4 py-2.5 backdrop-blur-xs lg:px-8">
+            <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs text-slate-500">
+              <Link
+                to="/admin"
+                className="font-medium hover:text-[#1b2e4b] transition focus:outline-none focus-visible:ring-1 focus-visible:ring-[#1b2e4b] rounded"
+              >
+                Admin
+              </Link>
+              {breadcrumbs.slice(1).map((crumb, index) => (
+                <div key={`${crumb}-${index}`} className="flex items-center gap-1.5">
+                  <ChevronRight className="h-3 w-3 text-slate-300" />
+                  <span className="capitalize text-slate-800 font-semibold">
+                    {crumb.replace(/-/g, " ")}
+                  </span>
+                </div>
+              ))}
+            </nav>
           </div>
-          {children}
+
+          {/* Children View */}
+          <div className="p-4 sm:p-6 lg:p-8">{children}</div>
         </main>
       </div>
     </div>
   );
 }
+
+export default AdminLayout;

@@ -1,7 +1,7 @@
 import { EmptyState } from "@/components/EmptyState";
 import { ErrorState } from "@/components/ErrorState";
-import { LoadingSkeleton } from "@/components/LoadingSkeleton";
 import { PropertyCard } from "@/components/PropertyCard";
+import { PropertyCardSkeleton } from "@/components/ui/PropertyCardSkeleton";
 import type { Property, ViewMode } from "@/types/property";
 
 type PropertyGridProps = {
@@ -23,9 +23,9 @@ export function PropertyGrid({
 }: PropertyGridProps) {
   if (isLoading)
     return (
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className={view === "list" ? "grid gap-6" : "grid gap-6 md:grid-cols-2 xl:grid-cols-3"}>
         {Array.from({ length: 6 }).map((_, index) => (
-          <LoadingSkeleton key={index} />
+          <PropertyCardSkeleton key={`prop-skeleton-${index}`} />
         ))}
       </div>
     );

@@ -33,7 +33,8 @@ if (app && import.meta.env.VITE_USE_FIREBASE_EMULATORS === "true") {
   connectAuthEmulator(firebaseAuth!, `http://${host}:9099`, {
     disableWarnings: true,
   });
-  connectFirestoreEmulator(firestore!, host, 8080);
+  const firestorePort = Number(import.meta.env.VITE_FIRESTORE_EMULATOR_PORT ?? 8080);
+  connectFirestoreEmulator(firestore!, host, firestorePort);
   connectStorageEmulator(firebaseStorage!, host, 9199);
   connectFunctionsEmulator(firebaseFunctions!, host, 5001);
 }

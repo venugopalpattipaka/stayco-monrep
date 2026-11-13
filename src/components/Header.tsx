@@ -175,19 +175,22 @@ export function Header() {
           ) : null}
         </nav>
 
-        <button
-          type="button"
-          aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
-          aria-expanded={mobileMenuOpen}
-          aria-controls="mobile-menu"
-          onClick={() => setMobileMenuOpen((open) => !open)}
-          className="focus-ring grid size-11 place-items-center rounded-full border border-[var(--color-border-strong)] text-[var(--color-navy)] lg:hidden"
-        >
-          <span className="sr-only">Menu</span>
-          <svg viewBox="0 0 24 24" aria-hidden="true" className="h-6 w-6 fill-none stroke-current stroke-2">
-            {mobileMenuOpen ? <path d="m6 6 12 12M18 6 6 18" /> : <path d="M4 7h16M4 12h16M4 17h16" />}
-          </svg>
-        </button>
+        <div className="flex items-center gap-2 lg:hidden">
+          {user ? <NotificationCenter /> : null}
+          <button
+            type="button"
+            aria-label={mobileMenuOpen ? "Close menu" : "Open menu"}
+            aria-expanded={mobileMenuOpen}
+            aria-controls="mobile-menu"
+            onClick={() => setMobileMenuOpen((open) => !open)}
+            className="focus-ring grid size-11 place-items-center rounded-full border border-[var(--color-border-strong)] text-[var(--color-navy)]"
+          >
+            <span className="sr-only">Menu</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true" className="h-6 w-6 fill-none stroke-current stroke-2">
+              {mobileMenuOpen ? <path d="m6 6 12 12M18 6 6 18" /> : <path d="M4 7h16M4 12h16M4 17h16" />}
+            </svg>
+          </button>
+        </div>
       </div>
 
       {mobileMenuOpen ? (

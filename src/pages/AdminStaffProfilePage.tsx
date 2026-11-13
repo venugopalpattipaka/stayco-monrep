@@ -4,6 +4,16 @@ import type { UserRole } from "@/types/firestore";
 import { doc, getDoc } from "firebase/firestore";
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import {
+  AlertCircle,
+  ArrowLeft,
+  Calendar,
+  CheckCircle2,
+  Mail,
+  Phone,
+  Shield,
+  User,
+} from "lucide-react";
 
 type StaffProfile = {
   displayName: string;
@@ -51,53 +61,93 @@ export function AdminStaffProfilePage() {
       .catch(() => setError("Staff profile could not be loaded."));
   }, [id]);
 
+  const initial = (profile?.displayName || profile?.email || "S").charAt(0).toUpperCase();
+
   return (
-    <section className="mx-auto max-w-5xl px-4 py-6 lg:px-8">
+    <div className="mx-auto max-w-4xl space-y-6">
       <Link
         to="/admin/staff"
-        className="focus-ring text-sm font-semibold text-[var(--color-navy)] underline-offset-4 hover:underline"
+        className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1b2e4b] hover:underline"
       >
-        Back to staff
+        <ArrowLeft className="h-3.5 w-3.5" />
+        <span>Back to staff</span>
       </Link>
-      {error ? (
-        <p role="alert" className="mt-6 rounded-xl bg-red-50 p-4 text-sm text-red-700">
-          {error}
-        </p>
-      ) : null}
-      {!error && !profile ? (
-        <p className="mt-6 text-sm text-slate-600">Loading staff profile...</p>
-      ) : null}
-      {profile ? (
-        <>
-          <p className="mt-8 text-xs font-semibold uppercase tracking-[0.2em] text-[var(--color-amber)]">
-            Staff profile
-          </p>
-          <h1 className="mt-3 font-display text-4xl text-[var(--color-navy)]">
-            {profile.displayName}
-          </h1>
-          <div className="mt-8 grid gap-5 rounded-2xl border border-slate-200 bg-white p-4 sm:grid-cols-2">
-            <ProfileField label="Email" value={profile.email} />
-            <ProfileField label="Role" value={roleLabel(profile.role)} />
-            <ProfileField label="Account status" value={profile.status} />
-            <ProfileField label="Mobile number" value={profile.mobileNumber} />
-            <ProfileField label="WhatsApp number" value={profile.whatsappNumber} />
-            <ProfileField label="Date of birth" value={profile.dateOfBirth} />
-            <ProfileField
-              label="Interests"
-              value={profile.interests.length ? profile.interests.join(", ") : "Not provided"}
-            />
-          </div>
-        </>
-      ) : null}
-    </section>
-  );
-}
 
-function ProfileField({ label, value }: { label: string; value: string }) {
-  return (
-    <div>
-      <p className="text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">{label}</p>
-      <p className="mt-2 capitalize text-sm font-medium text-[var(--color-navy)]">{value}</p>
+      {error && (
+        <div
+          role="alert"
+          className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 p-4 text-xs font-medium text-red-700"
+        >
+          <AlertCircle className="h-4 w-4 shrink-0 text-red-600" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      {!error && !profile && (
+        <p className="p-8 text-center text-xs text-slate-500">Loading staff profile...</p>
+      )}
+
+      {profile && (
+        <div className="space-y-6">
+          {/* Header Card */}
+          <div className="flex flex-col gap-4 rounded-3xl border border-slate-200/90 bg-white p-6 shadow-xs sm:flex-row sm:items-center">
+            <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-tr from-[#1b2e4b] to-blue-700 text-2xl font-bold text-white shadow-sm">
+              {initial}
+            </div>
+            <div className="flex-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-xl font-bold text-slate-900">{profile.displayName}</h1>
+                <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700 border border-emerald-200">
+                  {profile.status}
+                </span>
+              </div>
+              <p className="mt-0.5 font-mono text-xs text-slate-500">{profile.email}</p>
+              <p className="mt-1 text-xs font-semibold text-[#1b2e4b]">
+                {roleLabel(profile.role)}
+              </p>
+            </div>
+          </div>
+
+          {/* Details Grid */}
+          <div className="grid gap-3 sm:grid-cols-2">
+            <ProfileField label="Email" value={profile.email} icon={Mail} />
+            <ProfileField label="Role" value={roleLabel(profile.role)} icon={Shield} />
+            <ProfileField label="Account status" value={profile.status} icon={CheckCircle2} />
+            <ProfileField label="Mobile number" value={profile.mobileNumber} icon={Phone} />
+            <ProfileField label="WhatsApp number" value={profile.whatsappNumber} icon={Phone} />
+            <ProfileField label="Date of birth" value={profile.dateOfBirth} icon={Calendar} />
+            <div className="sm:col-span-2">
+              <ProfileField
+                label="Interests"
+                value={profile.interests.length ? profile.interests.join(", ") : "Not provided"}
+                icon={User}
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
+
+function ProfileField({
+  label,
+  value,
+  icon: Icon,
+}: {
+  label: string;
+  value: string;
+  icon?: React.ComponentType<{ className?: string }>;
+}) {
+  return (
+    <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
+      <div className="flex items-center gap-1.5 text-slate-400">
+        {Icon && <Icon className="h-3.5 w-3.5" />}
+        <span className="text-[10px] font-bold uppercase tracking-wider">{label}</span>
+      </div>
+      <p className="mt-1.5 break-words text-xs font-bold text-slate-900 capitalize">{value}</p>
+    </div>
+  );
+}
+
+export default AdminStaffProfilePage;

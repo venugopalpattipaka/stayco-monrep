@@ -4,24 +4,54 @@ import { getDownloadURL, ref, uploadBytes } from "firebase/storage";
 import { firestore, firebaseStorage } from "@/lib/firebase";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { useStayTypes, type StayType } from "@/services/stayTypes";
+import {
+  AlertCircle,
+  CheckCircle2,
+  Home,
+  Image as ImageIcon,
+  Plus,
+  Save,
+  Tag,
+  Upload,
+  X,
+} from "lucide-react";
 
 export default function AdminStayTypesPage() {
   const { roles } = useAuth();
   const { items, error, loading } = useStayTypes();
   const [adding, setAdding] = useState<StayType | null>(null);
-  if (!roles.includes("super_admin"))
-    return <p className="p-5">Only Super Admin can manage stay types.</p>;
+
+  if (!roles.includes("super_admin")) {
+    return (
+      <div className="p-8 text-center text-xs text-slate-500">
+        Only Super Admin can manage stay types.
+      </div>
+    );
+  }
+
   return (
-    <section className="mx-auto max-w-6xl p-4 sm:p-6">
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+    <div className="mx-auto max-w-6xl space-y-6">
+      {/* Header */}
+      <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
         <div>
-          <h1 className="font-display text-3xl">Stay types</h1>
-          <p className="mt-2 text-sm">
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center rounded-md bg-amber-50 px-2 py-0.5 text-xs font-semibold uppercase tracking-wider text-amber-800 border border-amber-200/80">
+              Platform Taxonomy
+            </span>
+            <span className="text-xs text-slate-400">·</span>
+            <span className="text-xs font-medium text-slate-500">Homepage Categories</span>
+          </div>
+          <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+            Stay Types
+          </h1>
+          <p className="mt-1 text-xs text-slate-500 max-w-2xl">
             Manage homepage images and labels. Lower display-order numbers appear first. Disable a
             type to hide it from browsing.
           </p>
         </div>
+
         <button
+          type="button"
           disabled={Boolean(adding)}
           onClick={() =>
             setAdding({
@@ -33,18 +63,25 @@ export default function AdminStayTypesPage() {
               order: items.length ? Math.max(...items.map((item) => item.order)) + 1 : 0,
             })
           }
-          className="rounded-full bg-[var(--color-navy)] px-4 py-2 text-white disabled:opacity-50"
+          className="inline-flex items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#243d64] disabled:opacity-50"
         >
-          Add stay type
+          <Plus className="h-3.5 w-3.5" />
+          <span>Add stay type</span>
         </button>
       </div>
+
       {error && (
-        <p role="alert" className="mb-4 text-red-700">
-          {error}
-        </p>
+        <div
+          role="alert"
+          className="flex items-center gap-2 rounded-xl border border-red-200 bg-red-50 p-4 text-xs font-medium text-red-700"
+        >
+          <AlertCircle className="h-4 w-4 shrink-0 text-red-600" />
+          <span>{error}</span>
+        </div>
       )}
+
       {loading ? (
-        <p>Loading stay types...</p>
+        <div className="p-8 text-center text-xs text-slate-500">Loading stay types...</div>
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
           {adding && (
@@ -61,9 +98,10 @@ export default function AdminStayTypesPage() {
           ))}
         </div>
       )}
-    </section>
+    </div>
   );
 }
+
 function StayTypeEditor({
   item,
   isNew = false,
@@ -79,13 +117,16 @@ function StayTypeEditor({
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+
   return (
     <form
-      className="rounded-xl border border-[var(--color-border)] bg-white p-4"
+      className="flex flex-col justify-between rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs transition-shadow hover:shadow-md"
       onSubmit={async (event) => {
         event.preventDefault();
         setBusy(true);
         setMessage("");
+        setError("");
         try {
           if (!firestore) throw new Error("Stay type service is unavailable.");
           let image = draft.image.trim();
@@ -94,8 +135,9 @@ function StayTypeEditor({
             if (
               !["image/jpeg", "image/png", "image/webp"].includes(file.type) ||
               file.size > 5 * 1024 * 1024
-            )
+            ) {
               throw new Error("Use a JPG, PNG or WebP image under 5 MB.");
+            }
             const target = ref(
               firebaseStorage,
               `stay-type-images/${item.id}/${crypto.randomUUID()}`,
@@ -103,116 +145,147 @@ function StayTypeEditor({
             await uploadBytes(target, file, { contentType: file.type });
             image = await getDownloadURL(target);
           }
-          if (!image.startsWith("https://"))
+          if (!image.startsWith("https://")) {
             throw new Error("Upload an image or enter an HTTPS image URL.");
+          }
           const { id, ...value } = {
             ...draft,
             name: draft.name.trim(),
             type: draft.type.trim(),
             image,
           };
-          if (!value.name || !value.type || !Number.isInteger(value.order) || value.order < 0)
+          if (!value.name || !value.type || !Number.isInteger(value.order) || value.order < 0) {
             throw new Error("Enter a name, property type and a non-negative display order.");
+          }
           await setDoc(doc(firestore, "stayTypes", id), value);
           setDraft({ id, ...value });
           setFile(null);
-          setMessage("Saved");
+          setMessage("Saved successfully");
           onSaved?.();
         } catch (reason) {
-          setMessage(reason instanceof Error ? reason.message : "Could not save stay type.");
+          setError(reason instanceof Error ? reason.message : "Could not save stay type.");
         } finally {
           setBusy(false);
         }
       }}
     >
-      {draft.image && (
-        <img
-          src={draft.image}
-          alt={draft.name}
-          className="mb-3 h-40 w-full rounded-lg object-cover"
-        />
-      )}
-      <fieldset disabled={busy} className="grid gap-3 text-sm">
-        <label>
-          Display name
-          <input
-            required
-            maxLength={80}
-            value={draft.name}
-            onChange={(event) => setDraft({ ...draft, name: event.target.value })}
-            className="mt-1 w-full rounded border p-2"
-          />
-        </label>
-        <label>
-          Property type
-          <input
-            required
-            readOnly={!isNew}
-            maxLength={80}
-            value={draft.type}
-            onChange={(event) => setDraft({ ...draft, type: event.target.value })}
-            className="mt-1 w-full rounded border p-2 read-only:bg-slate-50"
-          />
-          <span className="mt-1 block text-xs text-slate-500">
-            {isNew
-              ? "For example: Resort or Cabin. Hosts can select this type."
-              : "Kept stable so existing listings and search links continue to match."}
-          </span>
-        </label>
-        <label>
-          Upload image
-          <input
-            type="file"
-            accept="image/jpeg,image/png,image/webp"
-            onChange={(event) => setFile(event.target.files?.[0] ?? null)}
-            className="mt-1 block w-full"
-          />
-        </label>
-        <label>
-          Or image URL
-          <input
-            type="url"
-            value={draft.image}
-            onChange={(event) => setDraft({ ...draft, image: event.target.value })}
-            className="mt-1 w-full rounded border p-2"
-          />
-        </label>
-        <label>
-          Display order
-          <input
-            type="number"
-            min={0}
-            max={9999}
-            required
-            value={draft.order}
-            onChange={(event) => setDraft({ ...draft, order: Number(event.target.value) })}
-            className="ml-3 w-24 rounded border p-2"
-          />
-        </label>
-        <label className="flex gap-2">
-          <input
-            type="checkbox"
-            checked={draft.enabled}
-            onChange={(event) => setDraft({ ...draft, enabled: event.target.checked })}
-          />
-          Enabled
-        </label>
-        <div className="flex gap-3">
-          <button className="rounded-full bg-[var(--color-navy)] px-4 py-2 text-white">
+      <div>
+        {draft.image ? (
+          <div className="relative mb-3.5 aspect-video overflow-hidden rounded-xl border border-slate-200 bg-slate-100">
+            <img src={draft.image} alt={draft.name} className="h-full w-full object-cover" />
+            <span
+              className={`absolute top-2 right-2 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                draft.enabled ? "bg-emerald-600 text-white" : "bg-slate-700 text-white"
+              }`}
+            >
+              {draft.enabled ? "Active" : "Hidden"}
+            </span>
+          </div>
+        ) : (
+          <div className="mb-3.5 flex aspect-video items-center justify-center rounded-xl border border-dashed border-slate-300 bg-slate-50 text-slate-400">
+            <ImageIcon className="h-8 w-8 text-slate-300" />
+          </div>
+        )}
+
+        <fieldset disabled={busy} className="space-y-3">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block text-xs font-bold text-slate-700">
+              Display name
+              <input
+                required
+                maxLength={80}
+                value={draft.name}
+                onChange={(event) => setDraft({ ...draft, name: event.target.value })}
+                placeholder="e.g. Villas & Cottages"
+                className="mt-1 w-full rounded-xl border border-slate-200 p-2 text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
+              />
+            </label>
+
+            <label className="block text-xs font-bold text-slate-700">
+              Property type
+              <input
+                required
+                readOnly={!isNew}
+                maxLength={80}
+                value={draft.type}
+                onChange={(event) => setDraft({ ...draft, type: event.target.value })}
+                placeholder="e.g. villa"
+                className="mt-1 w-full rounded-xl border border-slate-200 p-2 text-xs read-only:bg-slate-100 read-only:text-slate-500 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
+              />
+            </label>
+          </div>
+
+          <label className="block text-xs font-bold text-slate-700">
+            Upload thumbnail
+            <input
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+              className="mt-1 block w-full text-xs text-slate-500 file:mr-2 file:rounded-lg file:border-0 file:bg-slate-100 file:px-2.5 file:py-1 file:text-xs file:font-semibold file:text-slate-700 hover:file:bg-slate-200"
+            />
+          </label>
+
+          <label className="block text-xs font-bold text-slate-700">
+            Or image URL
+            <input
+              type="url"
+              value={draft.image}
+              onChange={(event) => setDraft({ ...draft, image: event.target.value })}
+              placeholder="https://..."
+              className="mt-1 w-full rounded-xl border border-slate-200 p-2 text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
+            />
+          </label>
+
+          <div className="flex items-center justify-between pt-1">
+            <label className="flex items-center gap-2 text-xs font-semibold text-slate-700">
+              <span>Display order:</span>
+              <input
+                type="number"
+                min={0}
+                max={9999}
+                required
+                value={draft.order}
+                onChange={(event) => setDraft({ ...draft, order: Number(event.target.value) })}
+                className="w-16 rounded-lg border border-slate-200 p-1 text-xs text-center"
+              />
+            </label>
+
+            <label className="flex items-center gap-2 text-xs font-semibold text-slate-700">
+              <input
+                type="checkbox"
+                checked={draft.enabled}
+                onChange={(event) => setDraft({ ...draft, enabled: event.target.checked })}
+                className="h-4 w-4 rounded text-[#1b2e4b]"
+              />
+              <span>Enabled on storefront</span>
+            </label>
+          </div>
+        </fieldset>
+      </div>
+
+      <div className="mt-4 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <button
+            type="submit"
+            disabled={busy}
+            className="rounded-xl bg-[#1b2e4b] px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#243d64] disabled:opacity-50"
+          >
             {busy ? "Saving..." : "Save stay type"}
           </button>
           {onCancel && (
-            <button type="button" onClick={onCancel}>
+            <button
+              type="button"
+              onClick={onCancel}
+              className="rounded-xl border border-slate-300 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
               Cancel
             </button>
           )}
         </div>
-      </fieldset>
-      {message && (
-        <p role="status" className="mt-3 text-sm">
-          {message}
-        </p>
-      )}
+
+        {message && <p role="status" className="text-xs font-semibold text-emerald-700">{message}</p>}
+        {error && <p role="alert" className="text-xs font-semibold text-red-600">{error}</p>}
+      </div>
     </form>
   );
 }

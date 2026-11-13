@@ -13,7 +13,22 @@ import {
 
 const { api } = vi.hoisted(() => ({ api: vi.fn() }));
 vi.mock("firebase/functions", () => ({ httpsCallable: () => api }));
-vi.mock("@/lib/firebase", () => ({ firebaseFunctions: {} }));
+vi.mock("@/lib/firebase", () => ({
+  firebaseFunctions: {},
+  firebaseAuth: {
+    currentUser: {
+      uid: "admin-user",
+      getIdToken: vi.fn().mockResolvedValue("mock-token"),
+    },
+    onAuthStateChanged: (_auth: unknown, callback: (user: unknown) => void) => {
+      callback({
+        uid: "admin-user",
+        getIdToken: vi.fn().mockResolvedValue("mock-token"),
+      });
+      return () => {};
+    },
+  },
+}));
 beforeEach(() => {
   api.mockReset();
 });

@@ -118,24 +118,24 @@ function CounterRow({
   onChange: (value: number) => void;
 }) {
   return (
-    <div className="flex items-center justify-between border-b border-[var(--color-border)] py-4 last:border-0">
-      <span className="font-medium text-[var(--color-navy)]">{label}</span>
+    <div className="flex items-center justify-between border-b border-slate-200 py-4 last:border-0">
+      <span className="font-medium text-slate-900">{label}</span>
       <div className="flex items-center gap-4">
         <button
           type="button"
           aria-label={`Decrease ${label}`}
           disabled={value <= minimum}
           onClick={() => onChange(value - 1)}
-          className="focus-ring grid h-8 w-8 place-items-center rounded-full border border-[var(--color-border-strong)] text-lg font-semibold text-[var(--color-navy)] disabled:cursor-not-allowed disabled:opacity-40"
+          className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] grid h-8 w-8 place-items-center rounded-full border border-slate-300 text-lg font-semibold text-slate-900 disabled:cursor-not-allowed disabled:opacity-40"
         >
           -
         </button>
-        <span className="w-4 text-center font-semibold text-[var(--color-navy)]">{value}</span>
+        <span className="w-4 text-center font-semibold text-slate-900">{value}</span>
         <button
           type="button"
           aria-label={`Increase ${label}`}
           onClick={() => onChange(value + 1)}
-          className="focus-ring grid h-8 w-8 place-items-center rounded-full bg-[var(--color-navy)] text-lg font-semibold !text-white"
+          className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] grid h-8 w-8 place-items-center rounded-full bg-[#1b2e4b] text-lg font-semibold !text-white"
         >
           +
         </button>
@@ -156,10 +156,10 @@ function Toggle({
   onChange: (checked: boolean) => void;
 }) {
   return (
-    <div className="flex items-center justify-between gap-4 border-b border-[var(--color-border)] py-4 last:border-0">
+    <div className="flex items-center justify-between gap-4 border-b border-slate-200 py-4 last:border-0">
       <div>
-        <p className="font-medium text-[var(--color-navy)]">{label}</p>
-        <p className="text-xs text-[var(--color-muted-text)]">{detail}</p>
+        <p className="font-medium text-slate-900">{label}</p>
+        <p className="text-xs text-slate-500">{detail}</p>
       </div>
       <button
         type="button"
@@ -167,7 +167,7 @@ function Toggle({
         aria-checked={checked}
         aria-label={label}
         onClick={() => onChange(!checked)}
-        className={`focus-ring relative h-7 w-12 rounded-full transition ${checked ? "bg-[var(--color-navy)]" : "bg-slate-200"}`}
+        className={`outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] relative h-7 w-12 rounded-full transition ${checked ? "bg-[#1b2e4b]" : "bg-slate-200"}`}
       >
         <span
           className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition ${checked ? "left-6" : "left-1"}`}
@@ -329,13 +329,13 @@ export function OwnerOnboardingPage() {
   if (roles.includes("owner")) {
     return (
       <section className="px-4 py-8 sm:px-6">
-        <div className="mx-auto max-w-3xl rounded-[28px] bg-[var(--color-surface)] p-5">
-          <h1 className="font-display text-4xl text-[var(--color-navy)]">Host access is active</h1>
-          <p className="mt-3 text-sm text-[var(--color-muted-text)]">
+        <div className="mx-auto max-w-3xl rounded-[28px] bg-slate-50 p-5">
+          <h1 className="font-display text-4xl text-slate-900">Host access is active</h1>
+          <p className="mt-3 text-sm text-slate-500">
             Manage your listings, availability, and hosting details from your workspace.
           </p>
           <a
-            className="focus-ring mt-5 inline-flex rounded-full bg-[var(--color-navy)] px-5 py-3 text-sm font-semibold !text-white"
+            className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] mt-5 inline-flex rounded-full bg-[#1b2e4b] px-5 py-3 text-sm font-semibold !text-white"
             href="/host/dashboard"
           >
             Open dashboard
@@ -433,10 +433,10 @@ export function OwnerOnboardingPage() {
           <p className="text-xs font-semibold uppercase tracking-[0.22em] text-[#9a5b16]">
             Host with StayCo
           </p>
-          <h1 className="mt-3 font-display text-4xl text-[var(--color-navy)] sm:text-5xl">
+          <h1 className="mt-3 font-display text-4xl text-slate-900 sm:text-5xl">
             {editingId ? "Edit your property" : "Tell us about your place"}
           </h1>
-          <p className="mt-3 text-sm leading-6 text-[var(--color-muted-text)]">
+          <p className="mt-3 text-sm leading-6 text-slate-500">
             Submit one complete property application. Your listing stays private while our platform
             team verifies and approves it.
           </p>
@@ -444,8 +444,8 @@ export function OwnerOnboardingPage() {
 
         <form onSubmit={submit} className="space-y-6">
           <section className="rounded-[28px] bg-white p-5 shadow-[0_10px_30px_rgba(27,46,75,0.07)] sm:p-5">
-            <h2 className="text-xl font-semibold text-[var(--color-navy)]">Property type</h2>
-            <p className="mt-1 text-sm text-[var(--color-muted-text)]">
+            <h2 className="text-xl font-semibold text-slate-900">Property type</h2>
+            <p className="mt-1 text-sm text-slate-500">
               Choose what best describes your property.
             </p>
             <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -454,7 +454,7 @@ export function OwnerOnboardingPage() {
                   key={value}
                   type="button"
                   onClick={() => update({ category: value })}
-                  className={`focus-ring min-h-28 rounded-2xl border p-3 text-center transition ${property.category === value ? "border-[var(--color-navy)] bg-[var(--color-navy)] !text-white" : "border-[var(--color-border)] bg-white text-[var(--color-navy)] hover:border-[var(--color-navy)]"}`}
+                  className={`outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] min-h-28 rounded-2xl border p-3 text-center transition ${property.category === value ? "border-[#1b2e4b] bg-[#1b2e4b] !text-white" : "border-slate-200 bg-white text-slate-900 hover:border-[#1b2e4b]"}`}
                 >
                   <span className="block text-2xl" aria-hidden="true">
                     {icon}
@@ -471,7 +471,7 @@ export function OwnerOnboardingPage() {
                   value={property.name}
                   placeholder="e.g. Green Valley Farmstay"
                   onChange={(event) => update({ name: event.target.value })}
-                  className="focus-ring w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 text-sm text-[var(--color-charcoal)] outline-none placeholder:text-[var(--color-muted-text)]"
+                  className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700 outline-none placeholder:text-slate-500"
                 />
               </FormField>
               <FormField id="property-tagline" label="Tagline">
@@ -480,14 +480,14 @@ export function OwnerOnboardingPage() {
                   value={property.tagline}
                   placeholder="e.g. Your escape amidst the hills"
                   onChange={(event) => update({ tagline: event.target.value })}
-                  className="focus-ring w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 text-sm text-[var(--color-charcoal)] outline-none placeholder:text-[var(--color-muted-text)]"
+                  className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700 outline-none placeholder:text-slate-500"
                 />
               </FormField>
             </div>
           </section>
 
           <section className="rounded-[28px] bg-white p-5 shadow-[0_10px_30px_rgba(27,46,75,0.07)] sm:p-5">
-            <h2 className="text-xl font-semibold text-[var(--color-navy)]">Where is it located?</h2>
+            <h2 className="text-xl font-semibold text-slate-900">Where is it located?</h2>
             <div className="mt-5 grid gap-4 sm:grid-cols-2">
               <HostLocationFields city={property.city} state={property.state} onChange={update} />
             </div>
@@ -500,7 +500,7 @@ export function OwnerOnboardingPage() {
                   value={property.address}
                   placeholder="House/Survey No., Village, Taluk..."
                   onChange={(event) => update({ address: event.target.value })}
-                  className="focus-ring w-full resize-none rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 text-sm text-[var(--color-charcoal)] outline-none placeholder:text-[var(--color-muted-text)]"
+                  className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] w-full resize-none rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700 outline-none placeholder:text-slate-500"
                 />
               </FormField>
             </div>
@@ -516,7 +516,7 @@ export function OwnerOnboardingPage() {
                   onChange={(event) =>
                     update({ postcode: event.target.value.replace(/[^0-9]/g, "").slice(0, 10) })
                   }
-                  className="focus-ring w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 text-sm text-[var(--color-charcoal)] outline-none placeholder:text-[var(--color-muted-text)]"
+                  className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700 outline-none placeholder:text-slate-500"
                 />
               </FormField>
             </div>
@@ -527,7 +527,7 @@ export function OwnerOnboardingPage() {
                   value={property.landmark}
                   placeholder="e.g. 2 km from Madikeri Fort"
                   onChange={(event) => update({ landmark: event.target.value })}
-                  className="focus-ring w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 text-sm text-[var(--color-charcoal)] outline-none placeholder:text-[var(--color-muted-text)]"
+                  className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700 outline-none placeholder:text-slate-500"
                 />
               </FormField>
             </div>
@@ -547,7 +547,7 @@ export function OwnerOnboardingPage() {
           </section>
 
           <section className="rounded-[28px] bg-white p-5 shadow-[0_10px_30px_rgba(27,46,75,0.07)] sm:p-5">
-            <h2 className="text-xl font-semibold text-[var(--color-navy)]">
+            <h2 className="text-xl font-semibold text-slate-900">
               House rules and cancellation
             </h2>
             <div className="mt-5 grid gap-5 sm:grid-cols-2">
@@ -565,7 +565,7 @@ export function OwnerOnboardingPage() {
                         .filter(Boolean),
                     })
                   }
-                  className="focus-ring w-full resize-none rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 text-sm outline-none"
+                  className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] w-full resize-none rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm outline-none"
                 />
               </FormField>
               <FormField id="cancellation-policy" label="Cancellation policy">
@@ -578,7 +578,7 @@ export function OwnerOnboardingPage() {
                         .value as PropertyApplication["cancellationPolicy"],
                     })
                   }
-                  className="focus-ring w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 text-sm outline-none"
+                  className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm outline-none"
                 >
                   <option value="">Choose a policy</option>
                   <option value="flexible">
@@ -594,7 +594,7 @@ export function OwnerOnboardingPage() {
           </section>
 
           <section className="rounded-[28px] bg-white p-5 shadow-[0_10px_30px_rgba(27,46,75,0.07)] sm:p-5">
-            <h2 className="text-xl font-semibold text-[var(--color-navy)]">
+            <h2 className="text-xl font-semibold text-slate-900">
               Tell guests about your place
             </h2>
             <div className="mt-5">
@@ -606,20 +606,20 @@ export function OwnerOnboardingPage() {
                   value={property.description}
                   placeholder="Describe the property, surroundings, and unique experiences..."
                   onChange={(event) => update({ description: event.target.value })}
-                  className="focus-ring w-full resize-none rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 text-sm text-[var(--color-charcoal)] outline-none placeholder:text-[var(--color-muted-text)]"
+                  className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] w-full resize-none rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700 outline-none placeholder:text-slate-500"
                 />
               </FormField>
             </div>
 
             <div className="mt-6">
-              <h3 className="font-semibold text-[var(--color-navy)]">Amenities</h3>
+              <h3 className="font-semibold text-slate-900">Amenities</h3>
               <div className="mt-3 flex flex-wrap gap-2">
                 {amenities.map((amenity) => (
                   <button
                     key={amenity}
                     type="button"
                     onClick={() => toggleAmenity(amenity)}
-                    className={`focus-ring rounded-full border px-4 py-2 text-sm transition ${property.amenities.includes(amenity) ? "border-[var(--color-navy)] bg-[var(--color-navy)] !text-white" : "border-[var(--color-border-strong)] bg-white text-[var(--color-navy)]"}`}
+                    className={`outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded-full border px-4 py-2 text-sm transition ${property.amenities.includes(amenity) ? "border-[#1b2e4b] bg-[#1b2e4b] !text-white" : "border-slate-300 bg-white text-slate-900"}`}
                   >
                     {amenity}
                   </button>
@@ -631,7 +631,7 @@ export function OwnerOnboardingPage() {
                       key={amenity}
                       type="button"
                       onClick={() => toggleAmenity(amenity)}
-                      className="focus-ring rounded-full border border-[var(--color-navy)] bg-[var(--color-navy)] px-4 py-2 text-sm !text-white"
+                      className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded-full border border-[#1b2e4b] bg-[#1b2e4b] px-4 py-2 text-sm !text-white"
                     >
                       {amenity} <span aria-hidden="true">×</span>
                     </button>
@@ -650,17 +650,17 @@ export function OwnerOnboardingPage() {
                   }}
                   placeholder="Add another amenity"
                   maxLength={60}
-                  className="focus-ring min-w-0 flex-1 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2 text-sm outline-none"
+                  className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm outline-none"
                 />
                 <button
                   type="button"
                   onClick={addCustomAmenity}
-                  className="focus-ring rounded-xl border border-[var(--color-navy)] px-4 py-2 text-sm font-semibold text-[var(--color-navy)]"
+                  className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded-xl border border-[#1b2e4b] px-4 py-2 text-sm font-semibold text-slate-900"
                 >
                   Add
                 </button>
               </div>
-              <p className="mt-2 text-xs text-[var(--color-muted-text)]">
+              <p className="mt-2 text-xs text-slate-500">
                 Custom amenities are saved with your listing and become searchable after approval.
               </p>
             </div>
@@ -670,13 +670,13 @@ export function OwnerOnboardingPage() {
             aria-label="Units, capacity and pricing"
             className="rounded-[28px] bg-white p-5 shadow-[0_10px_30px_rgba(27,46,75,0.07)] sm:p-5"
           >
-            <h2 className="text-xl font-semibold text-[var(--color-navy)]">
+            <h2 className="text-xl font-semibold text-slate-900">
               Units, capacity and pricing
             </h2>
-            <h3 className="mt-5 font-semibold text-[var(--color-navy)]">
+            <h3 className="mt-5 font-semibold text-slate-900">
               Does this property have multiple bookable units?
             </h3>
-            <p className="mt-1 text-sm leading-6 text-[var(--color-muted-text)]">
+            <p className="mt-1 text-sm leading-6 text-slate-500">
               For example, cottages, rooms, villas, or cabins that guests can reserve separately.
             </p>
             <div className="mt-5 grid gap-3 sm:grid-cols-2">
@@ -703,13 +703,13 @@ export function OwnerOnboardingPage() {
                           : property.units,
                     })
                   }
-                  className={`focus-ring rounded-2xl border p-4 text-left transition ${property.hasMultipleUnits === value ? "border-[var(--color-navy)] bg-[var(--color-navy)] text-white" : "border-[var(--color-border)] bg-white text-[var(--color-navy)] hover:border-[var(--color-navy)]"}`}
+                  className={`outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded-2xl border p-4 text-left transition ${property.hasMultipleUnits === value ? "border-[#1b2e4b] bg-[#1b2e4b] text-white" : "border-slate-200 bg-white text-slate-900 hover:border-[#1b2e4b]"}`}
                 >
                   <span className="block font-semibold">
                     {value ? "Yes, add separate units" : "No, one property booking"}
                   </span>
                   <span
-                    className={`mt-1 block text-sm ${property.hasMultipleUnits === value ? "text-white/75" : "text-[var(--color-muted-text)]"}`}
+                    className={`mt-1 block text-sm ${property.hasMultipleUnits === value ? "text-white/75" : "text-slate-500"}`}
                   >
                     {value
                       ? "Set up named individual units for review."
@@ -722,20 +722,20 @@ export function OwnerOnboardingPage() {
               <div className="mt-6 rounded-2xl bg-[#f4f6ff] p-4 sm:p-5">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div>
-                    <h3 className="font-semibold text-[var(--color-navy)]">Individual units</h3>
-                    <p className="mt-1 text-sm text-[var(--color-muted-text)]">
+                    <h3 className="font-semibold text-slate-900">Individual units</h3>
+                    <p className="mt-1 text-sm text-slate-500">
                       Enter capacity and nightly price for each separately bookable space.
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={addUnit}
-                    className="focus-ring rounded-full border border-[var(--color-navy)] px-4 py-2 text-sm font-semibold text-[var(--color-navy)]"
+                    className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded-full border border-[#1b2e4b] px-4 py-2 text-sm font-semibold text-slate-900"
                   >
                     Add unit
                   </button>
                 </div>
-                <p className="mt-1 text-xs text-[var(--color-muted-text)]">
+                <p className="mt-1 text-xs text-slate-500">
                   Add one row for each accommodation type. Quantity is the number of identical
                   cottages guests can select.
                 </p>
@@ -743,7 +743,7 @@ export function OwnerOnboardingPage() {
                   {property.units.map((unit, index) => (
                     <div
                       key={index}
-                      className="grid gap-3 rounded-2xl border border-[var(--color-border)] bg-white p-4 sm:grid-cols-2 lg:grid-cols-3 sm:items-end"
+                      className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:grid-cols-2 lg:grid-cols-3 sm:items-end"
                     >
                       <FormField id={`unit-name-${index}`} label={`Unit ${index + 1} name *`}>
                         <input
@@ -752,7 +752,7 @@ export function OwnerOnboardingPage() {
                           value={unit.name}
                           placeholder="e.g. 2 BHK Cottage"
                           onChange={(event) => updateUnit(index, { name: event.target.value })}
-                          className="focus-ring w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2.5 text-sm outline-none"
+                          className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm outline-none"
                         />
                       </FormField>
                       <FormField id={`unit-quantity-${index}`} label="Quantity">
@@ -768,7 +768,7 @@ export function OwnerOnboardingPage() {
                               quantity: event.target.value === "" ? "" : Number(event.target.value),
                             })
                           }
-                          className="focus-ring w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2.5 text-sm outline-none"
+                          className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm outline-none"
                         />
                       </FormField>
                       <FormField id={`unit-bedrooms-${index}`} label="Bedrooms">
@@ -784,7 +784,7 @@ export function OwnerOnboardingPage() {
                               bedrooms: event.target.value === "" ? "" : Number(event.target.value),
                             })
                           }
-                          className="focus-ring w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2.5 text-sm outline-none"
+                          className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm outline-none"
                         />
                       </FormField>
                       <FormField id={`unit-bathrooms-${index}`} label="Bathrooms">
@@ -801,7 +801,7 @@ export function OwnerOnboardingPage() {
                                 event.target.value === "" ? "" : Number(event.target.value),
                             })
                           }
-                          className="focus-ring w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2.5 text-sm outline-none"
+                          className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm outline-none"
                         />
                       </FormField>
                       <FormField id={`unit-guests-${index}`} label="Max guests">
@@ -817,7 +817,7 @@ export function OwnerOnboardingPage() {
                                 event.target.value === "" ? "" : Number(event.target.value),
                             })
                           }
-                          className="focus-ring w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2.5 text-sm outline-none"
+                          className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm outline-none"
                         />
                       </FormField>
                       <FormField id={`unit-price-${index}`} label="Price per night">
@@ -831,7 +831,7 @@ export function OwnerOnboardingPage() {
                           onChange={(event) =>
                             updateUnit(index, { pricePerNight: event.target.value })
                           }
-                          className="focus-ring w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-3 py-2.5 text-sm outline-none"
+                          className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm outline-none"
                         />
                       </FormField>
                       <button
@@ -842,7 +842,7 @@ export function OwnerOnboardingPage() {
                             units: property.units.filter((_, unitIndex) => unitIndex !== index),
                           })
                         }
-                        className="focus-ring rounded-full border border-[var(--color-border-strong)] px-3 py-2.5 text-sm font-semibold text-[var(--color-error)] disabled:cursor-not-allowed disabled:opacity-40"
+                        className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded-full border border-slate-300 px-3 py-2.5 text-sm font-semibold text-rose-700 disabled:cursor-not-allowed disabled:opacity-40"
                       >
                         Remove
                       </button>
@@ -854,7 +854,7 @@ export function OwnerOnboardingPage() {
             {!property.hasMultipleUnits ? (
               <>
                 <div className="mt-6 rounded-2xl bg-[#f4f6ff] p-4 sm:p-5">
-                  <h3 className="font-semibold text-[var(--color-navy)]">Capacity</h3>
+                  <h3 className="font-semibold text-slate-900">Capacity</h3>
                   <CounterRow
                     label="Bedrooms"
                     value={property.bedrooms}
@@ -876,8 +876,8 @@ export function OwnerOnboardingPage() {
                 </div>
                 <div className="mt-5">
                   <FormField id="base-price" label="Base price per night (INR) *">
-                    <div className="flex overflow-hidden rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)]">
-                      <span className="grid w-14 place-items-center border-r border-[var(--color-border)] font-semibold text-[var(--color-navy)]">
+                    <div className="flex overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
+                      <span className="grid w-14 place-items-center border-r border-slate-200 font-semibold text-slate-900">
                         INR
                       </span>
                       <input
@@ -889,9 +889,9 @@ export function OwnerOnboardingPage() {
                         value={property.basePrice}
                         placeholder="3500"
                         onChange={(event) => update({ basePrice: event.target.value })}
-                        className="focus-ring min-w-0 flex-1 bg-transparent px-4 py-3 text-sm text-[var(--color-charcoal)] outline-none placeholder:text-[var(--color-muted-text)]"
+                        className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] min-w-0 flex-1 bg-transparent px-4 py-3 text-sm text-slate-700 outline-none placeholder:text-slate-500"
                       />
-                      <span className="grid w-16 place-items-center text-xs text-[var(--color-muted-text)]">
+                      <span className="grid w-16 place-items-center text-xs text-slate-500">
                         /night
                       </span>
                     </div>
@@ -899,19 +899,19 @@ export function OwnerOnboardingPage() {
                 </div>
               </>
             ) : null}
-            <div className="mt-6 border-t border-[var(--color-border)] pt-5">
-              <h3 className="font-semibold text-[var(--color-navy)]">
+            <div className="mt-6 border-t border-slate-200 pt-5">
+              <h3 className="font-semibold text-slate-900">
                 Booking settings{property.hasMultipleUnits ? " for all units" : ""}
               </h3>
               <div className="mt-5">
                 <div className="flex items-center justify-between">
                   <label
                     htmlFor="weekend-premium"
-                    className="text-sm font-medium text-[var(--color-navy)]"
+                    className="text-sm font-medium text-slate-900"
                   >
                     Weekend premium
                   </label>
-                  <span className="font-semibold text-[var(--color-navy)]">
+                  <span className="font-semibold text-slate-900">
                     {property.weekendPremium}%
                   </span>
                 </div>
@@ -922,9 +922,9 @@ export function OwnerOnboardingPage() {
                   max="100"
                   value={property.weekendPremium}
                   onChange={(event) => update({ weekendPremium: Number(event.target.value) })}
-                  className="mt-3 w-full accent-[var(--color-navy)]"
+                  className="mt-3 w-full accent-[#1b2e4b]"
                 />
-                <div className="flex justify-between text-xs text-[var(--color-muted-text)]">
+                <div className="flex justify-between text-xs text-slate-500">
                   <span>0%</span>
                   <span>100%</span>
                 </div>
@@ -955,13 +955,13 @@ export function OwnerOnboardingPage() {
           <section className="rounded-[28px] bg-white p-5 shadow-[0_10px_30px_rgba(27,46,75,0.07)] sm:p-5">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <div>
-                <h2 className="text-xl font-semibold text-[var(--color-navy)]">Add photos</h2>
-                <p className="mt-1 text-sm text-[var(--color-muted-text)]">
+                <h2 className="text-xl font-semibold text-slate-900">Add photos</h2>
+                <p className="mt-1 text-sm text-slate-500">
                   Choose up to four photos for the review team. Each photo must be smaller than 5
                   MB.
                 </p>
               </div>
-              <span className="text-xs text-[var(--color-muted-text)]">
+              <span className="text-xs text-slate-500">
                 {property.selectedPhotoCount}/4 selected
               </span>
             </div>
@@ -985,7 +985,7 @@ export function OwnerOnboardingPage() {
                     type="button"
                     disabled={isUploading || property.images.length >= 4}
                     onClick={() => fileInput.current?.click()}
-                    className={`focus-ring relative grid aspect-square place-items-center overflow-hidden rounded-2xl border-2 border-dashed p-3 text-center ${index === 0 ? "border-[var(--color-navy)] bg-[#f4f6ff]" : "border-[var(--color-border)] bg-white"}`}
+                    className={`outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] relative grid aspect-square place-items-center overflow-hidden rounded-2xl border-2 border-dashed p-3 text-center ${index === 0 ? "border-[#1b2e4b] bg-[#f4f6ff]" : "border-slate-200 bg-white"}`}
                   >
                     {image ? (
                       <img
@@ -996,12 +996,12 @@ export function OwnerOnboardingPage() {
                     ) : (
                       <span>
                         <span
-                          className="block text-2xl text-[var(--color-navy)]"
+                          className="block text-2xl text-slate-900"
                           aria-hidden="true"
                         >
                           &#128247;
                         </span>
-                        <span className="mt-2 block text-xs font-medium text-[var(--color-navy)]">
+                        <span className="mt-2 block text-xs font-medium text-slate-900">
                           {index === 0 ? "Cover photo" : "Add photo"}
                         </span>
                       </span>
@@ -1010,49 +1010,49 @@ export function OwnerOnboardingPage() {
                 );
               })}
             </div>
-            <p className="mt-3 text-xs text-[var(--color-muted-text)]">
+            <p className="mt-3 text-xs text-slate-500">
               Photos are selected for review; uploads are completed after host approval.
             </p>
           </section>
 
           <section className="rounded-[28px] bg-white p-5 shadow-[0_10px_30px_rgba(27,46,75,0.07)] sm:p-5">
-            <h2 className="text-xl font-semibold text-[var(--color-navy)]">Review summary</h2>
-            <dl className="mt-4 divide-y divide-[var(--color-border)] text-sm">
+            <h2 className="text-xl font-semibold text-slate-900">Review summary</h2>
+            <dl className="mt-4 divide-y divide-slate-200 text-sm">
               <div className="flex justify-between gap-4 py-3">
-                <dt className="text-[var(--color-muted-text)]">Name</dt>
-                <dd className="font-medium text-[var(--color-navy)]">
+                <dt className="text-slate-500">Name</dt>
+                <dd className="font-medium text-slate-900">
                   {property.name || "Not added"}
                 </dd>
               </div>
               <div className="flex justify-between gap-4 py-3">
-                <dt className="text-[var(--color-muted-text)]">Type</dt>
-                <dd className="font-medium text-[var(--color-navy)]">{property.category}</dd>
+                <dt className="text-slate-500">Type</dt>
+                <dd className="font-medium text-slate-900">{property.category}</dd>
               </div>
               <div className="flex justify-between gap-4 py-3">
-                <dt className="text-[var(--color-muted-text)]">Location</dt>
-                <dd className="font-medium text-[var(--color-navy)]">
+                <dt className="text-slate-500">Location</dt>
+                <dd className="font-medium text-slate-900">
                   {property.city && property.state
                     ? `${property.city}, ${property.state}`
                     : "Not added"}
                 </dd>
               </div>
               <div className="flex justify-between gap-4 py-3">
-                <dt className="text-[var(--color-muted-text)]">Price</dt>
-                <dd className="font-medium text-[var(--color-navy)]">
+                <dt className="text-slate-500">Price</dt>
+                <dd className="font-medium text-slate-900">
                   {applicationProfile.basePrice
                     ? `${property.hasMultipleUnits ? "From " : ""}INR ${applicationProfile.basePrice}/night${property.hasMultipleUnits ? " per unit" : ""}`
                     : "Not added"}
                 </dd>
               </div>
               <div className="flex justify-between gap-4 py-3">
-                <dt className="text-[var(--color-muted-text)]">Amenities</dt>
-                <dd className="font-medium text-[var(--color-navy)]">
+                <dt className="text-slate-500">Amenities</dt>
+                <dd className="font-medium text-slate-900">
                   {property.amenities.length} selected
                 </dd>
               </div>
               <div className="flex justify-between gap-4 py-3">
-                <dt className="text-[var(--color-muted-text)]">Guests</dt>
-                <dd className="font-medium text-[var(--color-navy)]">
+                <dt className="text-slate-500">Guests</dt>
+                <dd className="font-medium text-slate-900">
                   Up to {applicationProfile.guests} guests
                   {property.hasMultipleUnits ? ` across ${property.units.length} units` : ""}
                 </dd>
@@ -1061,7 +1061,7 @@ export function OwnerOnboardingPage() {
             {error ? (
               <p
                 role="alert"
-                className="mt-5 rounded-xl bg-[var(--color-error-bg)] p-3 text-sm text-[var(--color-error)]"
+                className="mt-5 rounded-xl bg-rose-50 p-3 text-sm text-rose-700"
               >
                 {error}
               </p>
@@ -1078,7 +1078,7 @@ export function OwnerOnboardingPage() {
                   disabled={isSubmitting}
                   type="button"
                   onClick={saveDraft}
-                  className="focus-ring min-h-12 flex-1 rounded-2xl border border-[var(--color-navy)] px-5 py-4 font-semibold text-[var(--color-navy)] disabled:opacity-60"
+                  className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] min-h-12 flex-1 rounded-2xl border border-[#1b2e4b] px-5 py-4 font-semibold text-slate-900 disabled:opacity-60"
                 >
                   Save Draft
                 </button>
@@ -1086,7 +1086,7 @@ export function OwnerOnboardingPage() {
               <button
                 disabled={isSubmitting}
                 type="submit"
-                className="focus-ring min-h-12 flex-1 rounded-2xl bg-[#f58a20] px-5 py-4 text-base font-semibold !text-white transition hover:bg-[#dc7617] disabled:cursor-not-allowed disabled:opacity-60"
+                className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] min-h-12 flex-1 rounded-2xl bg-[#f58a20] px-5 py-4 text-base font-semibold !text-white transition hover:bg-[#dc7617] disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {isSubmitting
                   ? "Saving property..."
@@ -1095,7 +1095,7 @@ export function OwnerOnboardingPage() {
                     : "Submit for review"}
               </button>
             </div>
-            <p className="mt-3 text-center text-xs text-[var(--color-muted-text)]">
+            <p className="mt-3 text-center text-xs text-slate-500">
               Submitting does not publish your listing. A platform administrator must approve it
               first.
             </p>
@@ -1103,19 +1103,19 @@ export function OwnerOnboardingPage() {
         </form>
 
         {applications.length ? (
-          <section className="mt-8 rounded-[28px] border border-[var(--color-border)] bg-white p-5 sm:p-5">
+          <section className="mt-8 rounded-[28px] border border-slate-200 bg-white p-5 sm:p-5">
             <div className="flex items-center justify-between gap-4">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#9a5b16]">
                   Your submissions
                 </p>
-                <h2 className="mt-1 font-display text-3xl text-[var(--color-navy)]">
+                <h2 className="mt-1 font-display text-3xl text-slate-900">
                   Properties under review
                 </h2>
               </div>
               <a
                 href="#top"
-                className="focus-ring rounded-full border border-[var(--color-border-strong)] px-4 py-2 text-sm font-semibold text-[var(--color-navy)]"
+                className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded-full border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-900"
               >
                 Add another
               </a>
@@ -1130,19 +1130,19 @@ export function OwnerOnboardingPage() {
                 return (
                   <article
                     key={application.id}
-                    className="flex flex-col justify-between gap-4 rounded-2xl bg-[var(--color-surface)] p-4 sm:flex-row sm:items-center"
+                    className="flex flex-col justify-between gap-4 rounded-2xl bg-slate-50 p-4 sm:flex-row sm:items-center"
                   >
                     <div>
                       <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#9a5b16]">
                         {application.status.replace(/_/g, " ")}
                       </p>
-                      <h3 className="mt-1 font-semibold text-[var(--color-navy)]">{name}</h3>
-                      <p className="mt-1 text-sm text-[var(--color-muted-text)]">
+                      <h3 className="mt-1 font-semibold text-slate-900">{name}</h3>
+                      <p className="mt-1 text-sm text-slate-500">
                         {city}. StayCo will notify you after review.
                       </p>
                     </div>
                     <div className="flex items-center gap-3">
-                      <span className="rounded-full border border-[var(--color-border-strong)] px-3 py-1 text-xs font-semibold text-[var(--color-navy)]">
+                      <span className="rounded-full border border-slate-300 px-3 py-1 text-xs font-semibold text-slate-900">
                         Private
                       </span>
                       {canManage ? (
@@ -1150,7 +1150,7 @@ export function OwnerOnboardingPage() {
                           <button
                             type="button"
                             onClick={() => setSearchParams({ application: application.id })}
-                            className="focus-ring text-sm font-semibold text-[var(--color-navy)] underline underline-offset-4"
+                            className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] text-sm font-semibold text-slate-900 underline underline-offset-4"
                           >
                             Edit
                           </button>
@@ -1172,7 +1172,7 @@ export function OwnerOnboardingPage() {
                                   ),
                                 );
                             }}
-                            className="focus-ring text-sm font-semibold text-[var(--color-error)] underline underline-offset-4"
+                            className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] text-sm font-semibold text-rose-700 underline underline-offset-4"
                           >
                             Delete
                           </button>

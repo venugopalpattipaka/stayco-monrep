@@ -99,7 +99,7 @@ const states = [
 ].sort();
 
 const inputClass =
-  "focus-ring w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 text-sm text-[var(--color-charcoal)] outline-none placeholder:text-[var(--color-muted-text)]";
+  "w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-[#1b2e4b] focus:bg-white focus:ring-2 focus:ring-[#1b2e4b]/10";
 
 export default function HostLocationFields({
   city,

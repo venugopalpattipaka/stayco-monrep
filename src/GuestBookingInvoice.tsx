@@ -7,7 +7,7 @@ type InvoiceLine = {
 };
 
 const booking = {
-  invoiceNumber: "STAYO-INV-2026-0107",
+  invoiceNumber: "STAYCO-INV-2026-0107",
   bookingId: "STO-84A92K",
   issueDate: "07 Oct 2026",
   checkIn: "18 Oct 2026",
@@ -60,12 +60,12 @@ export default function GuestBookingInvoice() {
               <div className="flex items-center gap-3">
                 <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#183b56] text-xl font-bold text-white">S</span>
                 <div>
-                  <p className="text-xl font-bold text-[#183b56]">StayO</p>
+                  <p className="text-xl font-bold text-[#183b56]">StayCo</p>
                   <p className="text-xs text-[#7b8798]">Travel that feels like home</p>
                 </div>
               </div>
               <p className="mt-7 max-w-xs text-sm leading-6 text-[#6e7b8c]">
-                StayO Technologies Private Limited<br />
+                StayCo Technologies Private Limited<br />
                 18 Residency Road, Bengaluru, Karnataka 560025<br />
                 GSTIN: 29AABCS1234F1ZQ
               </p>

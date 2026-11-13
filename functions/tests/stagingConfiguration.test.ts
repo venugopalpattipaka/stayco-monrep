@@ -49,7 +49,7 @@ describe("staging secret scopes", () => {
     ]) {
       expect(functions).toHaveProperty(name);
     }
-    expect(count).toBe(38);
+    expect(count).toBe(39);
   }, 15000);
 });
 

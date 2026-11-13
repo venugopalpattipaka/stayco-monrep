@@ -25,6 +25,7 @@ function projectId() {
 function emailDeliveryBlocked() {
     return (!projectId() ||
         projectId() === "stayo-staging" ||
+        projectId().startsWith("demo-") ||
         process.env.EMAIL_DELIVERY_DISABLED === "true");
 }
 function assertEmailDeliveryAllowed() {
