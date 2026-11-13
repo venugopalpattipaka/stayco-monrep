@@ -1,21 +1,24 @@
 import { useAuth } from "@/features/auth/AuthProvider";
+import { isStaffRole } from "@/lib/roles";
 import { signOutUser } from "@/services/authService";
 import { NotificationCenter } from "@/components/NotificationCenter";
-import { useState, useRef, useEffect, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, useNavigate, useLocation } from "react-router-dom";
 import {
   BarChart3,
+  BookmarkCheck,
   Building2,
   Calendar,
   CalendarCheck2,
   ChevronRight,
   Coins,
   ExternalLink,
-  Home,
+  Heart,
   LayoutDashboard,
   LogOut,
   Menu,
   Plus,
+  Search,
   ShieldCheck,
   Ticket,
   User,
@@ -26,25 +29,34 @@ export type OwnerNavItem = {
   label: string;
   to: string;
   icon: React.ComponentType<{ className?: string }>;
+  section: "Host Management" | "Account & Guest";
   badge?: string;
 };
 
+export const hostSections = ["Host Management", "Account & Guest"] as const;
+export type HostSection = (typeof hostSections)[number];
+
 export const ownerNavigation: OwnerNavItem[] = [
-  { label: "Dashboard", to: "/host/dashboard", icon: LayoutDashboard },
-  { label: "My Properties", to: "/host/properties", icon: Building2 },
-  { label: "Bookings", to: "/host/bookings", icon: CalendarCheck2 },
-  { label: "Calendar", to: "/host/calendar", icon: Calendar },
-  { label: "Earnings", to: "/host/earnings", icon: Coins },
-  { label: "Reports", to: "/host/reports", icon: BarChart3 },
-  { label: "Coupons", to: "/host/coupons", icon: Ticket },
+  { label: "Dashboard", to: "/host/dashboard", icon: LayoutDashboard, section: "Host Management" },
+  { label: "My Properties", to: "/host/properties", icon: Building2, section: "Host Management" },
+  { label: "Bookings", to: "/host/bookings", icon: CalendarCheck2, section: "Host Management" },
+  { label: "Calendar", to: "/host/calendar", icon: Calendar, section: "Host Management" },
+  { label: "Earnings", to: "/host/earnings", icon: Coins, section: "Host Management" },
+  { label: "Reports", to: "/host/reports", icon: BarChart3, section: "Host Management" },
+  { label: "Coupons", to: "/host/coupons", icon: Ticket, section: "Host Management" },
+  { label: "My Profile", to: "/account/profile", icon: User, section: "Account & Guest" },
+  { label: "Wishlist", to: "/account/wishlist", icon: Heart, section: "Account & Guest" },
+  { label: "Personal Bookings", to: "/account/bookings", icon: BookmarkCheck, section: "Account & Guest" },
 ];
 
 export function OwnerShell({
   title,
+  subtitle,
   children,
   action,
 }: {
   title: string;
+  subtitle?: string;
   children: ReactNode;
   action?: ReactNode;
 }) {
@@ -53,18 +65,57 @@ export function OwnerShell({
   const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
-  const accountMenuRef = useRef<HTMLDivElement>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
 
-  const isStaff = roles.some((r) =>
-    ["super_admin", "operations_admin", "finance_admin", "support_admin", "listing_editor"].includes(
-      r,
-    ),
-  );
+  const accountMenuRef = useRef<HTMLDivElement>(null);
+  const searchContainerRef = useRef<HTMLDivElement>(null);
+
+  const isStaff = roles.some(isStaffRole);
+
+  const allNavigation = useMemo(() => {
+    const list = [...ownerNavigation];
+    if (isStaff) {
+      list.push({
+        label: "Staff Admin Console",
+        to: "/admin",
+        icon: ShieldCheck,
+        section: "Account & Guest",
+      });
+    }
+    return list;
+  }, [isStaff]);
+
+  const groupedNavigation = useMemo(() => {
+    const map = new Map<HostSection, OwnerNavItem[]>();
+    for (const s of hostSections) {
+      map.set(s, []);
+    }
+    for (const item of allNavigation) {
+      const list = map.get(item.section);
+      if (list) {
+        list.push(item);
+      }
+    }
+    return map;
+  }, [allNavigation]);
+
+  const searchResults = useMemo(() => {
+    const query = searchQuery.trim().toLowerCase();
+    if (!query) return [];
+    return allNavigation.filter(
+      (item) =>
+        item.label.toLowerCase().includes(query) || item.section.toLowerCase().includes(query),
+    );
+  }, [searchQuery, allNavigation]);
 
   useEffect(() => {
     const handleOutsideClick = (event: MouseEvent) => {
       if (!accountMenuRef.current?.contains(event.target as Node)) {
         setAccountMenuOpen(false);
+      }
+      if (!searchContainerRef.current?.contains(event.target as Node)) {
+        setSearchOpen(false);
       }
     };
     document.addEventListener("mousedown", handleOutsideClick);
@@ -74,9 +125,9 @@ export function OwnerShell({
   const userInitial = (user?.displayName || user?.email || "H").charAt(0).toUpperCase();
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 antialiased">
+    <div className="flex h-screen flex-col overflow-hidden bg-slate-50 text-slate-900 antialiased">
       {/* Top Navigation Bar */}
-      <header className="sticky top-0 z-40 flex h-16 w-full items-center justify-between border-b border-slate-200 bg-white/95 px-4 backdrop-blur-md lg:px-6">
+      <header className="h-16 shrink-0 z-40 flex w-full items-center justify-between border-b border-slate-200 bg-white/95 px-4 backdrop-blur-md lg:px-6">
         <div className="flex items-center gap-3">
           {/* Mobile menu trigger */}
           <button
@@ -96,7 +147,7 @@ export function OwnerShell({
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#1b2e4b] font-display text-lg font-bold text-white shadow-sm shadow-[#1b2e4b]/20">
               S
             </span>
-            <div>
+            <div className="hidden sm:block">
               <span className="block text-sm font-bold tracking-tight text-[#1b2e4b]">
                 StayCo Host
               </span>
@@ -105,6 +156,65 @@ export function OwnerShell({
               </span>
             </div>
           </Link>
+        </div>
+
+        {/* Global Host Search / Quick Jump */}
+        <div ref={searchContainerRef} className="relative mx-4 hidden max-w-md flex-1 md:block">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              aria-label="Search partner portal"
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setSearchOpen(true);
+              }}
+              onFocus={() => setSearchOpen(true)}
+              placeholder="Search host portal sections..."
+              className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2 pl-10 pr-4 text-xs font-medium text-slate-800 placeholder:text-slate-400 transition hover:bg-slate-100/70 focus:border-[#1b2e4b] focus:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]/20"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                aria-label="Clear search"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+
+          {/* Quick Search Dropdown */}
+          {searchOpen && searchQuery.trim() && (
+            <div className="absolute left-0 right-0 top-full z-50 mt-1 max-h-72 overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 shadow-xl">
+              {searchResults.length ? (
+                searchResults.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <button
+                      key={item.to}
+                      type="button"
+                      onClick={() => {
+                        navigate(item.to);
+                        setSearchOpen(false);
+                        setSearchQuery("");
+                      }}
+                      className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-xs font-medium text-slate-700 transition hover:bg-slate-50 hover:text-[#1b2e4b]"
+                    >
+                      <Icon className="h-4 w-4 text-slate-400" />
+                      <span className="flex-1 font-semibold">{item.label}</span>
+                      <span className="text-[10px] text-slate-400">{item.section}</span>
+                    </button>
+                  );
+                })
+              ) : (
+                <div className="p-3 text-center text-xs text-slate-500">
+                  No section matching &ldquo;{searchQuery}&rdquo;
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Right Actions */}
@@ -119,16 +229,26 @@ export function OwnerShell({
             <span className="sm:hidden">Add</span>
           </Link>
 
-          {/* Switch to Guest Storefront */}
+          {/* Storefront Link */}
           <Link
             to="/"
-            className="hidden items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-xs transition hover:bg-slate-50 hover:text-slate-900 sm:inline-flex"
+            className="hidden items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-xs transition hover:bg-slate-50 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] sm:inline-flex"
+            title="View public guest storefront"
           >
             <span>Storefront</span>
             <ExternalLink className="h-3.5 w-3.5 text-slate-400" />
           </Link>
 
-          {/* Notifications */}
+          {/* Environment / Verified Host Badge */}
+          <div className="hidden items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 md:flex">
+            <span className="relative flex h-2 w-2">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75"></span>
+              <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500"></span>
+            </span>
+            <span>Verified Host</span>
+          </div>
+
+          {/* Notification Center */}
           <NotificationCenter />
 
           {/* User Account Menu */}
@@ -157,43 +277,63 @@ export function OwnerShell({
                 aria-label="Host account menu"
                 className="absolute right-0 top-[calc(100%+0.5rem)] z-50 w-56 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl transition-all"
               >
-                <div className="border-b border-slate-100 px-3 py-2">
+                <div className="border-b border-slate-100 px-3 py-2 sm:hidden">
                   <p className="truncate text-xs font-semibold text-slate-900">
                     {user?.displayName || user?.email}
                   </p>
                   <p className="text-[10px] font-semibold text-amber-700 uppercase tracking-wider">
-                    Host Account
+                    Verified Host
                   </p>
                 </div>
-                <Link
-                  to="/"
-                  role="menuitem"
-                  onClick={() => setAccountMenuOpen(false)}
-                  className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-100"
-                >
-                  <Home className="h-4 w-4 text-slate-400" />
-                  <span>Public Storefront</span>
-                </Link>
-                <Link
-                  to="/account/profile"
-                  role="menuitem"
-                  onClick={() => setAccountMenuOpen(false)}
-                  className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-100"
-                >
-                  <User className="h-4 w-4 text-slate-400" />
-                  <span>My Profile</span>
-                </Link>
-                {isStaff && (
+                <div className="py-1">
                   <Link
-                    to="/admin"
+                    to="/"
                     role="menuitem"
                     onClick={() => setAccountMenuOpen(false)}
-                    className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-blue-700 transition hover:bg-blue-50"
+                    className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-100 hover:text-slate-900"
                   >
-                    <ShieldCheck className="h-4 w-4 text-blue-600" />
-                    <span>Staff Admin Console</span>
+                    <ExternalLink className="h-4 w-4 text-slate-400" />
+                    <span>Public Storefront</span>
                   </Link>
-                )}
+                  <Link
+                    to="/account/profile"
+                    role="menuitem"
+                    onClick={() => setAccountMenuOpen(false)}
+                    className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-100 hover:text-slate-900"
+                  >
+                    <User className="h-4 w-4 text-slate-400" />
+                    <span>My Profile</span>
+                  </Link>
+                  <Link
+                    to="/account/wishlist"
+                    role="menuitem"
+                    onClick={() => setAccountMenuOpen(false)}
+                    className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-100 hover:text-slate-900"
+                  >
+                    <Heart className="h-4 w-4 text-rose-500" />
+                    <span>Wishlist</span>
+                  </Link>
+                  <Link
+                    to="/account/bookings"
+                    role="menuitem"
+                    onClick={() => setAccountMenuOpen(false)}
+                    className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-100 hover:text-slate-900"
+                  >
+                    <BookmarkCheck className="h-4 w-4 text-slate-400" />
+                    <span>Personal Bookings</span>
+                  </Link>
+                  {isStaff && (
+                    <Link
+                      to="/admin"
+                      role="menuitem"
+                      onClick={() => setAccountMenuOpen(false)}
+                      className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-blue-700 transition hover:bg-blue-50"
+                    >
+                      <ShieldCheck className="h-4 w-4 text-blue-600" />
+                      <span>Staff Admin Console</span>
+                    </Link>
+                  )}
+                </div>
                 <div className="my-1 border-t border-slate-100" />
                 <button
                   type="button"
@@ -216,7 +356,7 @@ export function OwnerShell({
       </header>
 
       {/* Main Container with Sidebar + Content */}
-      <div className="mx-auto flex min-h-[calc(100vh-4rem)] max-w-[1600px]">
+      <div className="flex flex-1 overflow-hidden min-h-0 w-full">
         {/* Mobile Backdrop Overlay */}
         {mobileMenuOpen && (
           <div
@@ -232,10 +372,10 @@ export function OwnerShell({
             mobileMenuOpen
               ? "fixed inset-y-0 left-0 z-50 w-72 transform transition-transform duration-200 ease-in-out"
               : "hidden"
-          } flex flex-col border-r border-slate-200 bg-white shadow-xl lg:sticky lg:top-16 lg:z-10 lg:block lg:h-[calc(100vh-4rem)] lg:w-64 lg:shrink-0 lg:shadow-none`}
+          } flex flex-col border-r border-slate-200 bg-white shadow-xl lg:flex lg:h-full lg:w-64 lg:shrink-0 lg:shadow-none overflow-y-auto overscroll-contain`}
         >
           {/* Mobile drawer header */}
-          <div className="flex h-16 items-center justify-between border-b border-slate-200 px-4 lg:hidden">
+          <div className="sticky top-0 z-10 flex h-16 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-4 lg:hidden">
             <div className="flex items-center gap-2 font-display text-base font-bold text-[#1b2e4b]">
               <span>Host Navigation</span>
             </div>
@@ -249,76 +389,90 @@ export function OwnerShell({
             </button>
           </div>
 
-          {/* Navigation Items */}
-          <div className="flex-1 overflow-y-auto overscroll-contain px-3 py-4 custom-scrollbar [scrollbar-width:thin] [scrollbar-color:#cbd5e1_transparent] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-slate-300 hover:[&::-webkit-scrollbar-thumb]:bg-slate-400">
-            <p className="px-3 pb-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-              Host Management
-            </p>
-            <nav aria-label="Host navigation" className="space-y-1">
-              {ownerNavigation.map((item) => {
-                const Icon = item.icon;
+          {/* Navigation Items List */}
+          <div className="flex-1 px-3 py-4">
+            <nav aria-label="Host navigation" className="space-y-6">
+              {hostSections.map((section) => {
+                const items = groupedNavigation.get(section);
+                if (!items || items.length === 0) return null;
                 return (
-                  <NavLink
-                    key={item.to}
-                    to={item.to}
-                    onClick={() => setMobileMenuOpen(false)}
-                    end={item.to === "/host/dashboard"}
-                    className={({ isActive }) =>
-                      `group flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-medium transition ${
-                        isActive
-                          ? "bg-[#1b2e4b] font-semibold text-white shadow-xs"
-                          : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-                      }`
-                    }
-                  >
-                    {({ isActive }) => (
-                      <>
-                        <Icon
-                          className={`h-4 w-4 shrink-0 transition ${
-                            isActive ? "text-white" : "text-slate-400 group-hover:text-slate-600"
-                          }`}
-                        />
-                        <span className="truncate">{item.label}</span>
-                      </>
-                    )}
-                  </NavLink>
+                  <div key={section} className="space-y-1">
+                    <p className="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      {section}
+                    </p>
+                    {items.map((item) => {
+                      const Icon = item.icon;
+                      return (
+                        <NavLink
+                          key={item.to}
+                          to={item.to}
+                          onClick={() => setMobileMenuOpen(false)}
+                          end={item.to === "/host/dashboard"}
+                          className={({ isActive }) =>
+                            `group flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium transition ${
+                              isActive
+                                ? "bg-[#1b2e4b] font-semibold text-white shadow-xs"
+                                : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                            }`
+                          }
+                        >
+                          {({ isActive }) => (
+                            <>
+                              <Icon
+                                className={`h-4 w-4 shrink-0 transition ${
+                                  isActive
+                                    ? "text-white"
+                                    : "text-slate-400 group-hover:text-slate-600"
+                                }`}
+                              />
+                              <span className="truncate">{item.label}</span>
+                              {item.badge && (
+                                <span className="ml-auto rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                                  {item.badge}
+                                </span>
+                              )}
+                            </>
+                          )}
+                        </NavLink>
+                      );
+                    })}
+                  </div>
                 );
               })}
             </nav>
-
-            <div className="my-4 border-t border-slate-100" />
-
-            <p className="px-3 pb-2 text-[10px] font-bold uppercase tracking-wider text-slate-400">
-              Account & Stays
-            </p>
-            <nav aria-label="Account navigation" className="space-y-1">
-              <NavLink
-                to="/account/profile"
-                onClick={() => setMobileMenuOpen(false)}
-                className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
-              >
-                <User className="h-4 w-4 text-slate-400" />
-                <span>My Profile</span>
-              </NavLink>
-            </nav>
           </div>
 
-          {/* Host Support Tip */}
-          <div className="border-t border-slate-100 p-3">
+          {/* Sidebar Footer Info Card */}
+          <div className="mt-auto shrink-0 border-t border-slate-100 p-3 space-y-2">
             <div className="rounded-xl border border-amber-200/80 bg-amber-50/60 p-3">
-              <p className="text-xs font-bold text-amber-900">Need Host Support?</p>
+              <div className="flex items-center gap-2 text-xs font-semibold text-amber-900">
+                <ShieldCheck className="h-4 w-4 text-[#1b2e4b]" />
+                <span>Partner Success</span>
+              </div>
               <p className="mt-1 text-[11px] leading-relaxed text-amber-800">
-                Reach our partner success team directly at{" "}
+                Need help? Reach our team directly at{" "}
                 <span className="font-semibold text-amber-950">support@staycationinfra.com</span>
               </p>
             </div>
+            <button
+              type="button"
+              onClick={() =>
+                void signOutUser().then(() => {
+                  navigate("/");
+                })
+              }
+              className="flex w-full items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-red-600 shadow-xs transition hover:bg-red-50 hover:border-red-200"
+            >
+              <LogOut className="h-4 w-4" />
+              <span>Sign out</span>
+            </button>
           </div>
         </aside>
 
         {/* Main Content Area */}
-        <main className="min-w-0 flex-1">
-          {/* Breadcrumb Header */}
-          <div className="border-b border-slate-200/80 bg-white/70 px-4 py-2.5 backdrop-blur-xs lg:px-8">
+        <main className="flex-1 h-full min-w-0 overflow-y-auto overscroll-contain">
+          {/* Breadcrumbs Header */}
+          <div className="sticky top-0 z-20 border-b border-slate-200/80 bg-white/95 px-4 py-2.5 backdrop-blur-md lg:px-8">
             <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs text-slate-500">
               <Link
                 to="/host/dashboard"
@@ -331,15 +485,16 @@ export function OwnerShell({
             </nav>
           </div>
 
-          {/* Content Body */}
+          {/* Children View */}
           <div className="p-4 sm:p-6 lg:p-8">
             <div className="mx-auto max-w-6xl space-y-6">
-              {/* Optional custom actions bar or page heading */}
+              {/* Optional Custom Action Bar / Title Header */}
               <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
                 <div>
                   <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
                     {title}
                   </h1>
+                  {subtitle && <p className="mt-1 text-xs text-slate-500 sm:text-sm">{subtitle}</p>}
                 </div>
                 {action && <div className="flex items-center gap-2">{action}</div>}
               </div>

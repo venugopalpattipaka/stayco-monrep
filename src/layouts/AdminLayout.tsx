@@ -103,9 +103,9 @@ export function AdminLayout({ children }: { children: ReactNode }) {
   const userInitial = (user?.displayName || user?.email || "A").charAt(0).toUpperCase();
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 antialiased">
+    <div className="flex h-screen flex-col overflow-hidden bg-slate-50 text-slate-900 antialiased">
       {/* Top Navigation Bar */}
-      <header className="sticky top-0 z-40 flex h-16 w-full items-center justify-between border-b border-slate-200 bg-white/95 px-4 backdrop-blur-md lg:px-6">
+      <header className="h-16 shrink-0 z-40 flex w-full items-center justify-between border-b border-slate-200 bg-white/95 px-4 backdrop-blur-md lg:px-6">
         <div className="flex items-center gap-3">
           {/* Mobile menu trigger */}
           <button
@@ -165,7 +165,7 @@ export function AdminLayout({ children }: { children: ReactNode }) {
 
           {/* Quick Search Dropdown */}
           {searchOpen && searchQuery.trim() && (
-            <div className="absolute left-0 right-0 top-full z-50 mt-1 max-h-72 overflow-y-auto custom-scrollbar rounded-xl border border-slate-200 bg-white p-2 shadow-xl">
+            <div className="absolute left-0 right-0 top-full z-50 mt-1 max-h-72 overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 shadow-xl">
               {searchResults.length ? (
                 searchResults.map((item) => {
                   const Icon = item.icon;
@@ -298,14 +298,14 @@ export function AdminLayout({ children }: { children: ReactNode }) {
       {idleWarning && (
         <div
           role="status"
-          className="border-b border-amber-200 bg-amber-50 px-4 py-2.5 text-center text-xs font-medium text-amber-900"
+          className="shrink-0 border-b border-amber-200 bg-amber-50 px-4 py-2.5 text-center text-xs font-medium text-amber-900"
         >
           Your admin session has been inactive. Move cursor or press a key to keep it active, or sign out when finished.
         </div>
       )}
 
       {/* Main Container with Sidebar + Content */}
-      <div className="mx-auto flex min-h-[calc(100vh-4rem)] max-w-[1680px]">
+      <div className="flex flex-1 overflow-hidden min-h-0 w-full">
         {/* Mobile Backdrop Overlay */}
         {open && (
           <div
@@ -317,14 +317,13 @@ export function AdminLayout({ children }: { children: ReactNode }) {
 
         {/* Sidebar */}
         <aside
-          className={`${
-            open
-              ? "fixed inset-y-0 left-0 z-50 w-72 transform transition-transform duration-200 ease-in-out"
-              : "hidden"
-          } flex flex-col border-r border-slate-200 bg-white shadow-xl lg:sticky lg:top-16 lg:z-10 lg:block lg:h-[calc(100vh-4rem)] lg:w-64 lg:shrink-0 lg:shadow-none`}
+          className={`${open
+            ? "fixed inset-y-0 left-0 z-50 w-72 transform transition-transform duration-200 ease-in-out"
+            : "hidden"
+            } flex flex-col border-r border-slate-200 bg-white shadow-xl lg:flex lg:h-full lg:w-64 lg:shrink-0 lg:shadow-none overflow-y-auto overscroll-contain`}
         >
           {/* Mobile drawer header */}
-          <div className="flex h-16 items-center justify-between border-b border-slate-200 px-4 lg:hidden">
+          <div className="sticky top-0 z-10 flex h-16 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-4 lg:hidden">
             <div className="flex items-center gap-2 font-display text-base font-bold text-[#1b2e4b]">
               <span>StayCo Navigation</span>
             </div>
@@ -339,7 +338,7 @@ export function AdminLayout({ children }: { children: ReactNode }) {
           </div>
 
           {/* Navigation Items List */}
-          <div className="flex-1 overflow-y-auto overscroll-contain px-3 py-4 custom-scrollbar [scrollbar-width:thin] [scrollbar-color:#cbd5e1_transparent] [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-slate-300 hover:[&::-webkit-scrollbar-thumb]:bg-slate-400">
+          <div className="flex-1 px-3 py-4">
             <nav aria-label="Admin navigation" className="space-y-6">
               {SECTIONS.map((section) => {
                 const items = groupedNavigation.get(section);
@@ -358,21 +357,19 @@ export function AdminLayout({ children }: { children: ReactNode }) {
                           onClick={() => setOpen(false)}
                           end={item.to === "/admin"}
                           className={({ isActive }) =>
-                            `group flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium transition ${
-                              isActive
-                                ? "bg-[#1b2e4b] font-semibold text-white shadow-xs"
-                                : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                            `group flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium transition ${isActive
+                              ? "bg-[#1b2e4b] font-semibold text-white shadow-xs"
+                              : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
                             }`
                           }
                         >
                           {({ isActive }) => (
                             <>
                               <Icon
-                                className={`h-4 w-4 shrink-0 transition ${
-                                  isActive
-                                    ? "text-white"
-                                    : "text-slate-400 group-hover:text-slate-600"
-                                }`}
+                                className={`h-4 w-4 shrink-0 transition ${isActive
+                                  ? "text-white"
+                                  : "text-slate-400 group-hover:text-slate-600"
+                                  }`}
                               />
                               <span className="truncate">{item.label}</span>
                               {item.badge && (
@@ -392,7 +389,7 @@ export function AdminLayout({ children }: { children: ReactNode }) {
           </div>
 
           {/* Sidebar Footer Info Card */}
-          <div className="border-t border-slate-100 p-3">
+          <div className="mt-auto shrink-0 border-t border-slate-100 p-3">
             <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 p-3">
               <div className="flex items-center gap-2 text-xs font-semibold text-slate-800">
                 <ShieldCheck className="h-4 w-4 text-[#1b2e4b]" />
@@ -406,9 +403,9 @@ export function AdminLayout({ children }: { children: ReactNode }) {
         </aside>
 
         {/* Main Content Area */}
-        <main className="min-w-0 flex-1">
+        <main className="flex-1 h-full min-w-0 overflow-y-auto overscroll-contain">
           {/* Breadcrumbs Header */}
-          <div className="border-b border-slate-200/80 bg-white/70 px-4 py-2.5 backdrop-blur-xs lg:px-8">
+          <div className="sticky top-0 z-20 border-b border-slate-200/80 bg-white/95 px-4 py-2.5 backdrop-blur-md lg:px-8">
             <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs text-slate-500">
               <Link
                 to="/admin"

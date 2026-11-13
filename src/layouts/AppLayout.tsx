@@ -11,6 +11,9 @@ export function AppLayout() {
   const location = useLocation();
   const { user, isLoading, profileComplete, roles } = useAuth();
   const isAdminWorkspace = location.pathname.startsWith("/admin");
+  const isHostWorkspace =
+    location.pathname.startsWith("/host/") && location.pathname !== "/host/onboarding";
+  const isDedicatedWorkspace = isAdminWorkspace || isHostWorkspace;
   const needsProfileCompletion =
     Boolean(user) &&
     !isLoading &&
@@ -23,11 +26,12 @@ export function AppLayout() {
     window.scrollTo(0, 0);
   }, [location.pathname]);
 
-  // Admin pages provide their own secure workspace navigation and must not inherit
-  // the public site's footer, which can overlap the sticky admin sidebar.
-  if (isAdminWorkspace) {
+  // Dedicated workspaces (Admin & Host Partner Portal) provide their own self-contained
+  // top navigation, sidebar, and breadcrumbs. They must not inherit the public site's
+  // Header or Footer, preventing duplicated navigation bars.
+  if (isDedicatedWorkspace) {
     return (
-      <div className="min-h-screen bg-[#f4f1eb] text-[var(--color-charcoal)]">
+      <div data-app-shell="true" className="h-screen overflow-hidden bg-slate-50 text-[var(--color-charcoal)]">
         <Seo />
         <Outlet />
       </div>

@@ -42,4 +42,13 @@ describe("email login destinations", () => {
     ])
       expect(loginDestination(target, true, false)).toBe("/admin");
   });
+  it("routes owners to host dashboard by default like admin portal", () => {
+    expect(loginDestination("/", false, true)).toBe("/host/dashboard");
+    expect(loginDestination("/search", false, true)).toBe("/host/dashboard");
+    expect(loginDestination("/host", false, true)).toBe("/host/dashboard");
+    expect(loginDestination("/host/calendar", false, true)).toBe("/host/calendar");
+    expect(loginDestination("/host/bookings", false, true)).toBe("/host/bookings");
+    expect(loginDestination("/host/earnings", false, true)).toBe("/host/earnings");
+    expect(loginDestination(null, false, true)).toBe("/host/dashboard");
+  });
 });

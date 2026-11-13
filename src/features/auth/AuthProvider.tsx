@@ -131,10 +131,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           );
         }
 
+        const profileData = profile?.data();
+        const profileRole = profileData?.role as UserRole | undefined;
+        const profileRoles = Array.isArray(profileData?.roles)
+          ? (profileData!.roles as UserRole[])
+          : [];
+
+        const allRawRoles = [...roles, profileRole, ...profileRoles].filter(Boolean) as UserRole[];
+        const resolvedRoles = Array.from(new Set(allRawRoles)).filter(
+          (r): r is UserRole =>
+            r === "guest" ||
+            r === "owner" ||
+            (typeof r === "string" && (staffRoles.includes(r as never) || isCustomStaffRole(r))),
+        );
+        const activeRoles = resolvedRoles.length ? resolvedRoles : (["guest"] as UserRole[]);
+        const activeRole =
+          activeRoles.find(isStaffRole) ??
+          activeRoles.find((r) => r === "owner") ??
+          activeRoles[0] ??
+          "guest";
+
         setState({
           user,
-          roles: roles.length ? roles : ["guest"],
-          role: roles[0] ?? "guest",
+          roles: activeRoles,
+          role: activeRole,
           permissions: configuredPermissions,
           // Older accounts predate onboarding; only explicitly incomplete profiles are gated.
           profileComplete: profile?.data()?.profileComplete !== false,

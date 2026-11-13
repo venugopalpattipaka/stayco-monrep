@@ -119,6 +119,7 @@ export function Header() {
                         ["Bookings", "/host/bookings"],
                         ["Calendar", "/host/calendar"],
                         ["Earnings", "/host/earnings"],
+                        ["Reports", "/host/reports"],
                         ["Coupons", "/host/coupons"],
                         ["Profile", "/account/profile"],
                         ["Wishlist", "/account/wishlist"],

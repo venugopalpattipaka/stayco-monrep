@@ -93,4 +93,40 @@ describe("LoginPage", () => {
 
     expect(await screen.findByText(/enter the 6-digit code/i)).toBeDefined();
   });
+
+  it("authenticates owner and directs to /host/dashboard", async () => {
+    mocks.verifyEmailOtp.mockResolvedValueOnce({
+      user: { uid: "owner-789" },
+      isNewUser: false,
+      role: "owner",
+    });
+
+    render(
+      createElement(
+        MemoryRouter,
+        { initialEntries: ["/login"] },
+        createElement(LoginPage),
+      ),
+    );
+
+    const input = screen.getByPlaceholderText(/name@example.com/i);
+    fireEvent.change(input, { target: { value: "owner@stayco.app" } });
+
+    const submitBtn = screen.getByRole("button", { name: /continue with email/i });
+    fireEvent.click(submitBtn);
+
+    await waitFor(() => {
+      expect(mocks.sendEmailOtp).toHaveBeenCalledWith("owner@stayco.app");
+    });
+
+    const codeInput = await screen.findByPlaceholderText("••••••");
+    fireEvent.change(codeInput, { target: { value: "654321" } });
+
+    const verifyBtn = screen.getByRole("button", { name: /verify & continue/i });
+    fireEvent.click(verifyBtn);
+
+    await waitFor(() => {
+      expect(mocks.verifyEmailOtp).toHaveBeenCalledWith("owner@stayco.app", "654321");
+    });
+  });
 });

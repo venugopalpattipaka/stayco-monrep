@@ -14,5 +14,9 @@ export function loginDestination(requested: string | null, staff: boolean, host:
     return safe === "/admin" || safe.startsWith("/admin/") || safe.startsWith("/admin?")
       ? safe
       : "/admin";
-  return safe || (host ? "/host/dashboard" : "/search");
+  if (host)
+    return safe.startsWith("/host/") || safe.startsWith("/host?") || safe.startsWith("/account/")
+      ? safe
+      : "/host/dashboard";
+  return safe || "/search";
 }
