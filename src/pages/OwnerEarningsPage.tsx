@@ -1,7 +1,8 @@
 import { useAuth } from "@/features/auth/AuthProvider";
 import { OwnerShell } from "@/layouts/OwnerShell";
 import { getHostPayoutStatement, type HostPayoutStatement } from "@/services/payoutService";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { ColumnDef, ReusableTable } from "@/components/common/table";
 import {
   AlertCircle,
   Building,
@@ -27,6 +28,81 @@ export function OwnerEarningsPage() {
   const [statement, setStatement] = useState<HostPayoutStatement | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+
+  const columns = useMemo<ColumnDef<HostPayoutStatement["rows"][number]>[]>(
+    () => [
+      {
+        accessorKey: "reference",
+        header: "Booking Ref",
+        sortable: true,
+        cell: ({ row }) => (
+          <span className="font-mono font-bold text-[#1b2e4b]">{row.reference}</span>
+        ),
+      },
+      {
+        id: "property",
+        header: "Property & Dates",
+        sortable: true,
+        sortKey: "propertyName",
+        cell: ({ row }) => (
+          <div>
+            <p className="font-semibold text-slate-900">{row.propertyName}</p>
+            <p className="mt-0.5 flex items-center gap-1 text-xs text-slate-500">
+              <Calendar className="h-3 w-3 text-slate-400" />
+              {row.checkIn} → {row.checkOut}
+            </p>
+          </div>
+        ),
+      },
+      {
+        accessorKey: "gross",
+        header: "Gross Paid",
+        align: "right",
+        sortable: true,
+        cell: ({ row }) => <span className="font-medium text-slate-700">{money(row.gross)}</span>,
+      },
+      {
+        accessorKey: "commission",
+        header: "Fee (8%)",
+        align: "right",
+        sortable: true,
+        cell: ({ row }) => <span className="text-slate-500">- {money(row.commission)}</span>,
+      },
+      {
+        accessorKey: "net",
+        header: "Host Net",
+        align: "right",
+        sortable: true,
+        cell: ({ row }) => <span className="font-bold text-emerald-700">{money(row.net)}</span>,
+      },
+      {
+        accessorKey: "payoutStatus",
+        header: "Payout Status",
+        align: "center",
+        sortable: true,
+        cell: ({ row }) => {
+          const isPaid =
+            row.payoutStatus.toLowerCase().includes("completed") ||
+            row.payoutStatus.toLowerCase().includes("paid");
+          return (
+            <span
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold capitalize ${
+                isPaid
+                  ? "border border-emerald-200 bg-emerald-50 text-emerald-700"
+                  : "border border-amber-200 bg-amber-50 text-amber-800"
+              }`}
+            >
+              <span className="h-1.5 w-1.5 rounded-full bg-current" />
+              {row.payoutStatus.replace(/_/g, " ")}
+            </span>
+          );
+        },
+      },
+    ],
+    [],
+  );
 
   useEffect(() => {
     if (!user) return;
@@ -206,11 +282,11 @@ export function OwnerEarningsPage() {
                 </span>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2.5">
+              <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto">
                 <button
                   type="button"
                   onClick={downloadReceipt}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-[#243d64]"
+                  className="inline-flex min-h-[40px] w-full sm:w-auto justify-center items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-[#243d64] active:scale-98"
                 >
                   <Download className="h-3.5 w-3.5" />
                   <span>Download CSV Receipt</span>
@@ -218,7 +294,7 @@ export function OwnerEarningsPage() {
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 shadow-xs transition hover:bg-slate-50"
+                  className="inline-flex min-h-[40px] w-full sm:w-auto justify-center items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 shadow-xs transition hover:bg-slate-50 active:scale-98"
                 >
                   <Printer className="h-3.5 w-3.5" />
                   <span>Print Receipt</span>
@@ -235,64 +311,27 @@ export function OwnerEarningsPage() {
                 </p>
               </div>
 
-              {statement.rows.length > 0 ? (
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[700px] text-left text-xs sm:text-sm">
-                    <thead className="border-b border-slate-200 bg-slate-50 font-semibold uppercase tracking-wider text-slate-500 text-[11px]">
-                      <tr>
-                        <th className="p-4">Booking Ref</th>
-                        <th className="p-4">Property & Dates</th>
-                        <th className="p-4 text-right">Gross Paid</th>
-                        <th className="p-4 text-right">Fee (8%)</th>
-                        <th className="p-4 text-right font-bold text-slate-900">Host Net</th>
-                        <th className="p-4 text-center">Payout Status</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {statement.rows.map((row) => (
-                        <tr key={row.id} className="transition hover:bg-slate-50/60">
-                          <td className="p-4 font-mono font-bold text-[#1b2e4b]">
-                            {row.reference}
-                          </td>
-                          <td className="p-4">
-                            <p className="font-semibold text-slate-900">{row.propertyName}</p>
-                            <p className="mt-0.5 flex items-center gap-1 text-xs text-slate-500">
-                              <Calendar className="h-3 w-3 text-slate-400" />
-                              {row.checkIn} → {row.checkOut}
-                            </p>
-                          </td>
-                          <td className="p-4 text-right font-medium text-slate-700">
-                            {money(row.gross)}
-                          </td>
-                          <td className="p-4 text-right text-slate-500">
-                            - {money(row.commission)}
-                          </td>
-                          <td className="p-4 text-right font-bold text-emerald-700">
-                            {money(row.net)}
-                          </td>
-                          <td className="p-4 text-center">
-                            <span
-                              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold capitalize ${
-                                row.payoutStatus.toLowerCase().includes("completed") ||
-                                row.payoutStatus.toLowerCase().includes("paid")
-                                  ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                                  : "bg-amber-50 text-amber-800 border border-amber-200"
-                              }`}
-                            >
-                              <span className="h-1.5 w-1.5 rounded-full bg-current" />
-                              {row.payoutStatus.replace(/_/g, " ")}
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              ) : (
-                <div className="p-8 text-center text-xs text-slate-500">
-                  No completed stays found in this statement period.
-                </div>
-              )}
+              <ReusableTable
+                columns={columns}
+                data={statement.rows}
+                getRowKey={(row) => row.id}
+                emptyMessage="No completed stays found in this statement period."
+                emptyIcon={<Receipt className="h-8 w-8 text-slate-300" />}
+                className="border-0 shadow-none rounded-none"
+                paginationMode="client"
+                pagination={{
+                  currentPage,
+                  pageSize,
+                  totalRecords: statement.rows.length,
+                  onPageChange: setCurrentPage,
+                  onPageSizeChange: (newSize) => {
+                    setPageSize(newSize);
+                    setCurrentPage(1);
+                  },
+                  showPageSizeSelector: statement.rows.length > 5,
+                  pageSizeOptions: [5, 10, 20, 50],
+                }}
+              />
             </div>
 
             {/* Note & Policy Footer */}

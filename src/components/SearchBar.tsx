@@ -540,7 +540,8 @@ function GuestStepper({
           aria-label={`Decrease ${label}`}
           onClick={onDecrease}
           disabled={!canDecrease}
-          className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-slate-700 outline-none transition hover:border-slate-300 hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-[#1b2e4b] disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-slate-50"
+          title={!canDecrease ? `Minimum ${label.toLowerCase()} reached` : undefined}
+          className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-slate-700 outline-none transition hover:border-slate-300 hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-[#1b2e4b] disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-slate-50 active:scale-95"
         >
           <Minus className="h-3.5 w-3.5" />
         </button>
@@ -549,7 +550,7 @@ function GuestStepper({
           type="button"
           aria-label={`Increase ${label}`}
           onClick={onIncrease}
-          className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-slate-700 outline-none transition hover:border-slate-300 hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
+          className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-slate-700 outline-none transition hover:border-slate-300 hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-[#1b2e4b] active:scale-95"
         >
           <Plus className="h-3.5 w-3.5" />
         </button>

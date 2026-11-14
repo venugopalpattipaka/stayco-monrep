@@ -470,12 +470,12 @@ export function AdminPropertyDetailPage({ source }: { source: Source }) {
               />
             </label>
           </div>
-          <div className="flex items-center gap-2 pt-2">
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:items-center sm:gap-2 pt-2">
             <button
               type="button"
               disabled={saving}
               onClick={() => void saveSubmission()}
-              className="rounded-xl bg-[#1b2e4b] px-4 py-2 text-xs font-semibold text-white hover:bg-[#243d64] disabled:opacity-50"
+              className="min-h-[38px] rounded-xl bg-[#1b2e4b] px-4 py-2 text-xs font-semibold text-white hover:bg-[#243d64] disabled:opacity-50 active:scale-98"
             >
               {saving ? "Saving..." : "Save changes"}
             </button>
@@ -483,7 +483,7 @@ export function AdminPropertyDetailPage({ source }: { source: Source }) {
               type="button"
               disabled={saving}
               onClick={() => setEditing(false)}
-              className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              className="min-h-[38px] rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 active:scale-98"
             >
               Cancel
             </button>

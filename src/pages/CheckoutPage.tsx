@@ -340,7 +340,7 @@ export function CheckoutPage({ propertyIdOverride }: { propertyIdOverride?: stri
       if (!started.orderId || !started.amount || !started.currency || !started.keyId)
         throw new Error("Payment order could not be prepared.");
       setProgress("Complete payment in the secure payment window...");
-      await openRazorpayCheckout(
+      const checkoutResult = await openRazorpayCheckout(
         {
           bookingId: started.bookingId,
           orderId: started.orderId,
@@ -349,22 +349,34 @@ export function CheckoutPage({ propertyIdOverride }: { propertyIdOverride?: stri
           keyId: started.keyId,
         },
         guest,
+        setProgress,
       );
-      // Payment verification has completed successfully. Go straight to the
-      // booking confirmation instead of leaving the guest on an intermediate
-      // "payment submitted" screen.
-      navigate(`/booking/${started.bookingId}`, { replace: true });
+      // Payment flow completed. Navigate to the booking view.
+      navigate(`/booking/${started.bookingId}`, {
+        replace: true,
+        state: { paymentStatus: checkoutResult.status },
+      });
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "We could not start this booking.");
+      const errMessage = reason instanceof Error ? reason.message : "We could not start this booking.";
+      const isDismissed =
+        errMessage.toLowerCase().includes("cancelled") ||
+        errMessage.toLowerCase().includes("not completed") ||
+        errMessage.toLowerCase().includes("dismiss");
+      if (isDismissed) {
+        setError("Payment was cancelled. You can retry when ready.");
+        setRulesOpen(false);
+        return;
+      }
+      setError(errMessage);
       if (params.get("unitId")) return;
       const checkoutPath = `/checkout/${propertyId}?${params.toString()}`;
       navigate(
         `/booking/failed?propertyId=${encodeURIComponent(propertyId)}&checkout=${encodeURIComponent(checkoutPath)}`,
         {
-        replace: true,
-        state: {
-          error: reason instanceof Error ? reason.message : "Payment failed.",
-        },
+          replace: true,
+          state: {
+            error: errMessage,
+          },
         },
       );
     } finally {
@@ -430,12 +442,12 @@ export function CheckoutPage({ propertyIdOverride }: { propertyIdOverride?: stri
               {error}
             </p>
           )}
-          <div className="mt-6 flex flex-wrap justify-end gap-3">
+          <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-3">
             <button
               type="button"
               disabled={busy}
               onClick={() => setRulesOpen(false)}
-              className="rounded-full border px-5 py-3"
+              className="min-h-[44px] rounded-xl sm:rounded-full border border-slate-300 px-4 py-2.5 sm:px-5 sm:py-3 text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-50 transition active:scale-98"
             >
               Back to details
             </button>
@@ -443,7 +455,8 @@ export function CheckoutPage({ propertyIdOverride }: { propertyIdOverride?: stri
               type="button"
               disabled={!property || !rulesAccepted || busy}
               onClick={() => void confirmReservation()}
-              className="rounded-full bg-[var(--color-navy)] px-5 py-3 text-white disabled:opacity-50"
+              title={!rulesAccepted ? "Please accept the house rules to proceed" : undefined}
+              className="min-h-[44px] rounded-xl sm:rounded-full bg-[var(--color-navy)] px-5 py-2.5 sm:py-3 text-xs sm:text-sm font-semibold text-white shadow-xs hover:bg-[#243d64] disabled:opacity-50 transition active:scale-98"
             >
               {busy
                 ? "Preparing your booking..."
@@ -452,6 +465,11 @@ export function CheckoutPage({ propertyIdOverride }: { propertyIdOverride?: stri
                   : "Agree & continue to payment"}
             </button>
           </div>
+          {!rulesAccepted && !busy && (
+            <p className="mt-2 text-[11px] sm:text-xs text-amber-700 text-center sm:text-right">
+              Please check the agreement box above to continue.
+            </p>
+          )}
         </Modal>
       )}
       <form
@@ -461,7 +479,7 @@ export function CheckoutPage({ propertyIdOverride }: { propertyIdOverride?: stri
         <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[var(--color-amber)]">
           Secure checkout
         </p>
-        <h1 className="mt-3 font-display text-4xl text-[var(--color-navy)]">
+        <h1 className="mt-2 font-display text-2xl sm:text-3xl lg:text-4xl text-[var(--color-navy)] leading-tight">
           Tell us who is staying
         </h1>
         <p className="mt-3 text-sm leading-6 text-[var(--color-muted-text)]">
@@ -572,7 +590,8 @@ export function CheckoutPage({ propertyIdOverride }: { propertyIdOverride?: stri
                 type="button"
                 disabled={couponBusy || !couponCode.trim()}
                 onClick={applyCoupon}
-                className="rounded-lg bg-[var(--color-navy)] px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"
+                title={!couponCode.trim() ? "Enter a coupon code to apply" : undefined}
+                className="min-h-[38px] rounded-lg bg-[var(--color-navy)] px-3 py-2 text-xs font-semibold text-white disabled:opacity-50 transition active:scale-95"
               >
                 {couponBusy ? "Checking..." : "Apply"}
               </button>

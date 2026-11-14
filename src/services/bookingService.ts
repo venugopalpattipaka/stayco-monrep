@@ -119,14 +119,24 @@ export async function loadRazorpay() {
   return razorpayLoading;
 }
 
+export type RazorpayCheckoutResult = {
+  bookingId: string;
+  status: string;
+  verified: boolean;
+  paymentId?: string;
+  orderId?: string;
+  error?: string;
+};
+
 export async function openRazorpayCheckout(
   order: Required<Pick<BookingStart, "bookingId" | "orderId" | "amount" | "currency" | "keyId">>,
   guest: GuestDetails,
-) {
+  onProgress?: (message: string) => void,
+): Promise<RazorpayCheckoutResult> {
   await loadRazorpay();
   const Checkout = (window as RazorpayWindow).Razorpay;
   if (!Checkout) throw new Error("Razorpay checkout is unavailable.");
-  return new Promise<void>((resolve, reject) => {
+  return new Promise<RazorpayCheckoutResult>((resolve, reject) => {
     const checkout = new Checkout({
       key: order.keyId,
       order_id: order.orderId,
@@ -140,33 +150,37 @@ export async function openRazorpayCheckout(
         contact: guest.phone,
       },
       handler: async (response: RazorpayResponse) => {
-        // Razorpay has confirmed the payment at this point. Return control to
-        // checkout immediately so the guest can see the booking confirmation.
-        // The server verification continues in the background and the booking
-        // confirmation page reflects the payment-processing state until it is
-        // finalized by the callback/webhook.
-        resolve();
         try {
+          if (onProgress) onProgress("Verifying payment with StayCo...");
           const verified = await verifyBookingPayment({
             bookingId: order.bookingId,
             razorpayOrderId: response.razorpay_order_id,
             razorpayPaymentId: response.razorpay_payment_id,
             razorpaySignature: response.razorpay_signature,
           });
-          if (verified.status === "refund_pending")
-            console.error(
-              "Payment arrived after the hold ended. A refund is pending; this booking is not confirmed.",
-            );
+          resolve({
+            bookingId: order.bookingId,
+            status: verified.status ?? "confirmed",
+            verified: true,
+            paymentId: response.razorpay_payment_id,
+            orderId: response.razorpay_order_id,
+          });
         } catch (error) {
-          // The payment was accepted by Razorpay, so do not leave the guest
-          // trapped in the checkout modal if verification is slow or retries.
-          // The webhook/reconciliation worker remains responsible for the
-          // final booking state.
-          console.error("Booking payment verification is still processing.", error);
+          // The payment was accepted by Razorpay, so do not leave the guest stranded.
+          // The backend webhook or asynchronous reconciliation will confirm the booking.
+          console.error("Booking payment verification callback error:", error);
+          resolve({
+            bookingId: order.bookingId,
+            status: "payment_processing",
+            verified: false,
+            paymentId: response.razorpay_payment_id,
+            orderId: response.razorpay_order_id,
+            error: error instanceof Error ? error.message : "Verification is pending.",
+          });
         }
       },
       modal: {
-        ondismiss: () => reject(new Error("Payment was not completed.")),
+        ondismiss: () => reject(new Error("Payment was cancelled by user.")),
       },
     });
     checkout.open();

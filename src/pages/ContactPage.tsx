@@ -236,7 +236,7 @@ export function ContactPage() {
                   Please do not include payment card information or passwords in your message.
                 </p>
                 <button
-                  className="shrink-0 rounded-xl bg-[var(--color-navy)] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#29466f] disabled:cursor-not-allowed disabled:opacity-60"
+                  className="w-full sm:w-auto min-h-[44px] shrink-0 rounded-xl bg-[var(--color-navy)] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#29466f] disabled:cursor-not-allowed disabled:opacity-60 active:scale-98"
                   type="submit"
                   disabled={isSubmitting}
                 >

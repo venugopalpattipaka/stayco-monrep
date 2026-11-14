@@ -556,24 +556,31 @@ function razorpay() {
   return new Razorpay({ key_id: keyId, key_secret: keySecret });
 }
 
-function paymentSignatureIsValid(orderId: string, paymentId: string, signature: string) {
+function paymentSignatureIsValid(orderId: string, paymentId: string, signature: string | undefined) {
   const secret = process.env.RAZORPAY_KEY_SECRET;
-  if (!secret) return false;
-  const expected = createHmac("sha256", secret).update(`${orderId}|${paymentId}`).digest("hex");
-  return (
-    expected.length === signature.length &&
-    timingSafeEqual(Buffer.from(expected), Buffer.from(signature))
-  );
+  if (!secret || !orderId || !paymentId || !signature) return false;
+  try {
+    const expected = createHmac("sha256", secret).update(`${orderId}|${paymentId}`).digest("hex");
+    const a = Buffer.from(expected, "utf8");
+    const b = Buffer.from(signature, "utf8");
+    return a.length === b.length && timingSafeEqual(a, b);
+  } catch {
+    return false;
+  }
 }
 
-function webhookSignatureIsValid(rawBody: Buffer, signature: string | undefined) {
+function webhookSignatureIsValid(rawBody: Buffer | string | undefined, signature: string | undefined) {
   const secret = process.env.RAZORPAY_WEBHOOK_SECRET;
-  if (!secret || !signature) return false;
-  const expected = createHmac("sha256", secret).update(rawBody).digest("hex");
-  return (
-    expected.length === signature.length &&
-    timingSafeEqual(Buffer.from(expected), Buffer.from(signature))
-  );
+  if (!secret || !rawBody || !signature) return false;
+  try {
+    const bodyBuffer = Buffer.isBuffer(rawBody) ? rawBody : Buffer.from(rawBody, "utf8");
+    const expected = createHmac("sha256", secret).update(bodyBuffer).digest("hex");
+    const a = Buffer.from(expected, "utf8");
+    const b = Buffer.from(signature, "utf8");
+    return a.length === b.length && timingSafeEqual(a, b);
+  } catch {
+    return false;
+  }
 }
 
 function event(
@@ -965,33 +972,80 @@ async function confirmPayment(
   orderId: string,
   paymentId: string,
   source: string,
-) {
+): Promise<{ bookingId: string; status: "confirmed" | "refund_pending" }> {
   const db = getFirestore();
   const bookingRef = db.collection("bookings").doc(bookingId);
-  await db.runTransaction(async (transaction) => {
+  const outcome = await db.runTransaction(async (transaction) => {
     const snapshot = await transaction.get(bookingRef);
     if (!snapshot.exists) throw new HttpsError("not-found", "Booking not found.");
     const booking = snapshot.data() ?? {};
-    if (booking.status === "confirmed") return;
-    if (
-      booking.holdExpiresAt instanceof Timestamp &&
-      booking.holdExpiresAt.toMillis() <= Date.now()
-    )
-      throw new HttpsError("failed-precondition", "The payment window has expired.");
+    if (booking.status === "confirmed") return { bookingId, status: "confirmed" as const };
+    if (["cancelled", "refund_pending", "refunded"].includes(booking.status))
+      return { bookingId, status: "refund_pending" as const };
     if (booking.razorpayOrderId !== orderId)
       throw new HttpsError("permission-denied", "Payment order does not match this booking.");
+
+    const holdExpired =
+      booking.holdExpiresAt instanceof Timestamp &&
+      booking.holdExpiresAt.toMillis() <= Date.now();
+
     const dates = dateRange(String(booking.checkIn), String(booking.checkOut));
     const inventory = await Promise.all(
       dates.map((date) => transaction.get(inventoryReference(String(booking.propertyId), date))),
     );
-    if (
-      inventory.some(
-        (day) =>
-          String(day.data()?.bookingId) !== bookingId &&
-          ["held", "booked"].includes(String(day.data()?.status)),
-      )
-    )
-      throw new HttpsError("aborted", "The reserved dates are no longer available.");
+    const datesUnavailable = inventory.some(
+      (day) =>
+        String(day.data()?.bookingId) !== bookingId &&
+        ["held", "booked"].includes(String(day.data()?.status)),
+    );
+
+    if (holdExpired || datesUnavailable) {
+      const status = "refund_pending" as const;
+      const refundAmount = Math.round(asNumber(booking.totalAmount) * 100);
+      transaction.update(bookingRef, {
+        status,
+        paymentStatus: "paid",
+        razorpayPaymentId: paymentId,
+        refundAmount,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      transaction.set(
+        db.collection("payments").doc(bookingId),
+        {
+          bookingId,
+          guestId: booking.guestId,
+          status: "refund_pending",
+          amount: refundAmount,
+          amountRupees: booking.totalAmount,
+          currency: "INR",
+          razorpayOrderId: orderId,
+          razorpayPaymentId: paymentId,
+          verifiedBy: source,
+          updatedAt: FieldValue.serverTimestamp(),
+          createdAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true },
+      );
+      transaction.set(
+        db.collection("unitRefunds").doc(bookingId),
+        {
+          bookingId,
+          guestId: booking.guestId,
+          paymentId,
+          amount: refundAmount,
+          status: "pending",
+          createdAt: FieldValue.serverTimestamp(),
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true },
+      );
+      transaction.update(db.collection("bookingHolds").doc(bookingId), {
+        status: "expired",
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      return { bookingId, status };
+    }
+
     transaction.update(bookingRef, {
       status: "confirmed",
       paymentStatus: "paid",
@@ -1032,30 +1086,51 @@ async function confirmPayment(
         { merge: true },
       ),
     );
+    return { bookingId, status: "confirmed" as const };
   });
+
   const booking = (await bookingRef.get()).data() ?? {};
-  await event(
-    db,
-    bookingId,
-    booking,
-    "payment_processing",
-    "confirmed",
-    "system",
-    "payment_verified",
-    { source, paymentId },
-  );
-  await Promise.all([
-    notify(
+  if (outcome.status === "confirmed") {
+    await event(
+      db,
+      bookingId,
+      booking,
+      "payment_processing",
+      "confirmed",
+      "system",
+      "payment_verified",
+      { source, paymentId },
+    );
+    await Promise.all([
+      notify(
+        booking.guestId,
+        "Booking confirmed",
+        "Your payment was verified and your stay is confirmed.",
+      ),
+      notify(
+        booking.ownerId,
+        "Booking confirmed",
+        "A guest payment was verified for one of your stays.",
+      ),
+    ]);
+  } else if (outcome.status === "refund_pending") {
+    await event(
+      db,
+      bookingId,
+      booking,
+      "payment_processing",
+      "refund_pending",
+      "system",
+      "hold_expired_refund_queued",
+      { source, paymentId },
+    );
+    await notify(
       booking.guestId,
-      "Booking confirmed",
-      "Your payment was verified and your stay is confirmed.",
-    ),
-    notify(
-      booking.ownerId,
-      "Booking confirmed",
-      "A guest payment was verified for one of your stays.",
-    ),
-  ]);
+      "Payment received - refund initiated",
+      "Your payment arrived after the hold window expired. A full refund has been initiated.",
+    );
+  }
+  return outcome;
 }
 
 async function assertCapturedPayment(bookingId: string, orderId: string, paymentId: string) {
@@ -1107,13 +1182,13 @@ export const verifyBookingPayment = onCall(
       parsed.data.razorpayOrderId,
       parsed.data.razorpayPaymentId,
     );
-    await confirmPayment(
+    const outcome = await confirmPayment(
       parsed.data.bookingId,
       parsed.data.razorpayOrderId,
       parsed.data.razorpayPaymentId,
       "checkout_callback",
     );
-    return { bookingId: parsed.data.bookingId, status: "payment_processing" };
+    return { bookingId: parsed.data.bookingId, status: outcome.status };
   },
 );
 
@@ -1127,18 +1202,86 @@ export const razorpayWebhook = onRequest(
       response.status(400).send("Invalid webhook signature.");
       return;
     }
-    const payload = request.body as RazorpayWebhookPayload;
+    const payload = request.body as RazorpayWebhookPayload & {
+      payload?: {
+        payment?: { entity?: RazorpayPaymentEntity };
+        refund?: { entity?: { id?: string; payment_id?: string; amount?: number; status?: string } };
+      };
+    };
+    const eventType = payload.event ?? "";
     const payment = payload.payload?.payment?.entity;
-    const paymentId = payment?.id;
+    const refund = payload.payload?.refund?.entity;
+    const paymentId = payment?.id ?? refund?.payment_id;
     const orderId = payment?.order_id;
-    if (!paymentId || !orderId) {
+
+    if (!paymentId && !orderId) {
       response.status(200).send("Ignored.");
       return;
     }
+
     const db = getFirestore();
-    const webhookRef = db
+    const webhookMarkerRef = db
       .collection("paymentWebhooks")
-      .doc(`${payload.event ?? "event"}_${paymentId}`);
+      .doc(`${eventType}_${paymentId ?? orderId}`);
+
+    // Idempotency: skip if already processed successfully
+    const existing = await webhookMarkerRef.get();
+    if (existing.exists && existing.data()?.status === "completed") {
+      response.status(200).send("Duplicate.");
+      return;
+    }
+
+    // Handle refund events
+    if (eventType === "refund.processed" || eventType === "refund.created") {
+      if (refund?.payment_id) {
+        const refundPayments = await db
+          .collection("payments")
+          .where("razorpayPaymentId", "==", refund.payment_id)
+          .limit(1)
+          .get();
+        if (!refundPayments.empty) {
+          const bId = refundPayments.docs[0].id;
+          if (eventType === "refund.processed") {
+            await db.collection("bookings").doc(bId).update({
+              status: "refunded",
+              paymentStatus: "refunded",
+              updatedAt: FieldValue.serverTimestamp(),
+            });
+            await db.collection("payments").doc(bId).update({
+              status: "refunded",
+              updatedAt: FieldValue.serverTimestamp(),
+            });
+            await db.collection("unitRefunds").doc(bId).set(
+              {
+                status: "processed",
+                refundId: refund.id ?? null,
+                providerStatus: refund.status ?? "processed",
+                updatedAt: FieldValue.serverTimestamp(),
+              },
+              { merge: true },
+            );
+          }
+        }
+      }
+      await webhookMarkerRef.set(
+        {
+          event: eventType,
+          paymentId: paymentId ?? null,
+          refundId: refund?.id ?? null,
+          status: "completed",
+          createdAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true },
+      );
+      response.status(200).send("OK");
+      return;
+    }
+
+    if (!orderId || !paymentId) {
+      response.status(200).send("Ignored.");
+      return;
+    }
+
     const unitPayment = await db
       .collection("payments")
       .where("razorpayOrderId", "==", orderId)
@@ -1148,49 +1291,41 @@ export const razorpayWebhook = onRequest(
       response.status(503).send("Order is not recorded yet. Retry.");
       return;
     }
-    if (unitPayment.docs[0].get("inventoryVersion") === 2) {
-      // No event marker before processing: a failed attempt must remain retryable.
-      if (payload.event === "payment.captured")
-        await unitBookingWorker().confirm(unitPayment.docs[0].id, orderId, paymentId);
-      // A failed payment attempt does not invalidate the order or a subsequent capture.
-      response.status(200).send("OK");
-      return;
-    }
-    const duplicate = await db.runTransaction(async (transaction) => {
-      const exists = await transaction.get(webhookRef);
-      if (exists.exists) return true;
-      transaction.set(webhookRef, {
-        event: payload.event ?? "unknown",
-        paymentId,
-        orderId,
-        createdAt: FieldValue.serverTimestamp(),
-      });
-      return false;
-    });
-    if (duplicate) {
-      response.status(200).send("Duplicate.");
-      return;
-    }
-    const paymentSnapshot = await db
-      .collection("payments")
-      .where("razorpayOrderId", "==", orderId)
-      .limit(1)
-      .get();
-    const bookingId = paymentSnapshot.docs[0]?.id;
-    if (!bookingId) {
-      response.status(200).send("Unknown order.");
-      return;
-    }
-    if (payload.event === "payment.captured") {
-      await assertCapturedPayment(bookingId, orderId, paymentId);
-      await confirmPayment(bookingId, orderId, paymentId, "webhook");
-    }
-    if (payload.event === "payment.failed")
+
+    const bookingId = unitPayment.docs[0].id;
+    const isV2 = unitPayment.docs[0].get("inventoryVersion") === 2;
+
+    if (eventType === "payment.captured" || eventType === "order.paid") {
+      if (isV2) {
+        await unitBookingWorker().confirm(bookingId, orderId, paymentId);
+      } else {
+        await assertCapturedPayment(bookingId, orderId, paymentId);
+        await confirmPayment(bookingId, orderId, paymentId, "webhook");
+      }
+    } else if (eventType === "payment.failed") {
       await db.collection("bookings").doc(bookingId).update({
         status: "payment_failed",
         paymentStatus: "failed",
         updatedAt: FieldValue.serverTimestamp(),
       });
+      await db.collection("payments").doc(bookingId).update({
+        status: "failed",
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    }
+
+    // Mark webhook processing as completed
+    await webhookMarkerRef.set(
+      {
+        event: eventType,
+        paymentId,
+        orderId,
+        status: "completed",
+        createdAt: FieldValue.serverTimestamp(),
+      },
+      { merge: true },
+    );
+
     response.status(200).send("OK");
   },
 );

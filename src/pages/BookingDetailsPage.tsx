@@ -200,11 +200,57 @@ export function BookingDetailsPage() {
         <header className="booking-document-header">
           <div className="booking-document-brand">StayCo</div>
           <div className="text-right">
-            <h1>Booking Confirmation</h1>
+            <h1>
+              {booking.status === "confirmed"
+                ? "Booking Confirmation"
+                : booking.status === "refund_pending"
+                  ? "Refund Pending"
+                  : booking.status === "refunded"
+                    ? "Booking Refunded"
+                    : booking.status === "payment_processing"
+                      ? "Verifying Payment..."
+                      : booking.status === "payment_failed"
+                        ? "Payment Failed"
+                        : booking.status === "cancelled"
+                          ? "Booking Cancelled"
+                          : "Booking Details"}
+            </h1>
             <p>CONFIRMATION NUMBER: <strong>{booking.bookingReference || booking.id}</strong></p>
-            {checkInCode ? <p>CHECK-IN CODE: <strong>{checkInCode}</strong></p> : null}
+            {checkInCode && booking.status === "confirmed" ? <p>CHECK-IN CODE: <strong>{checkInCode}</strong></p> : null}
           </div>
         </header>
+        {booking.status === "refund_pending" && (
+          <div className="mx-4 my-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-900 sm:mx-8">
+            <p className="text-base font-semibold">Payment received – Room hold expired</p>
+            <p className="mt-1 text-sm text-amber-800">
+              Your payment of {formatINR(booking.totalAmount)} was processed, but the reservation hold window expired before completion. A full refund has been automatically initiated to your original payment method. Depending on your bank, it may take 5–7 business days to reflect.
+            </p>
+          </div>
+        )}
+        {booking.status === "refunded" && (
+          <div className="mx-4 my-3 rounded-xl border border-slate-300 bg-slate-100 p-4 text-slate-800 sm:mx-8">
+            <p className="text-base font-semibold">Booking Refunded</p>
+            <p className="mt-1 text-sm text-slate-700">
+              A refund of {formatINR(booking.totalAmount)} has been processed to your original payment method.
+            </p>
+          </div>
+        )}
+        {booking.status === "payment_processing" && (
+          <div className="mx-4 my-3 rounded-xl border border-blue-300 bg-blue-50 p-4 text-blue-900 sm:mx-8">
+            <p className="text-base font-semibold">Verifying your payment with bank...</p>
+            <p className="mt-1 text-sm text-blue-800">
+              We have received your payment submission and are finalizing verification. This page will update automatically once confirmed.
+            </p>
+          </div>
+        )}
+        {booking.status === "payment_failed" && (
+          <div className="mx-4 my-3 rounded-xl border border-red-300 bg-red-50 p-4 text-red-900 sm:mx-8">
+            <p className="text-base font-semibold">Payment Unsuccessful</p>
+            <p className="mt-1 text-sm text-red-800">
+              Your payment could not be processed. If any amount was debited, your bank will automatically reverse it within 3–5 working days. You can try booking again.
+            </p>
+          </div>
+        )}
         <section className="booking-document-property">
           <div className="booking-document-property-info">
             {property?.images?.[0] ? <img src={property.images[0]} alt="" /> : <div className="booking-document-image-placeholder" />}
@@ -588,6 +634,7 @@ function paymentLabel(status?: string) {
         processing: "Payment processing",
         paid: "Paid",
         failed: "Payment failed",
+        refund_pending: "Refund pending",
         refunded: "Refunded",
       } as Record<string, string>
     )[status ?? ""] ?? "Not available"
@@ -612,6 +659,22 @@ function bookingStatus(status: string) {
     confirmed: {
       label: "Confirmed",
       className: "border-emerald-300 bg-emerald-50 text-emerald-900",
+    },
+    refund_pending: {
+      label: "Refund pending",
+      className: "border-amber-300 bg-amber-50 text-amber-900",
+    },
+    refunded: {
+      label: "Refunded",
+      className: "border-slate-300 bg-slate-50 text-slate-700",
+    },
+    payment_failed: {
+      label: "Payment failed",
+      className: "border-red-300 bg-red-50 text-red-900",
+    },
+    cancelled: {
+      label: "Cancelled",
+      className: "border-red-300 bg-red-50 text-red-900",
     },
     owner_rejected: {
       label: "Request declined",

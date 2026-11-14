@@ -2,8 +2,9 @@ import { Modal } from "@/components/Modal";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { AccountShell } from "@/pages/AccountProfilePage";
 import { listOwnerApplications, removeOwnerApplication } from "@/services/ownerService";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { ColumnDef, ReusableTable } from "@/components/common/table";
 
 type PropertyProfile = {
   category?: string;
@@ -45,6 +46,110 @@ export function AccountPropertiesPage() {
   const [error, setError] = useState("");
   const [deleteCandidate, setDeleteCandidate] = useState<PropertyApplication | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+
+  const columns = useMemo<ColumnDef<PropertyApplication>[]>(
+    () => [
+      {
+        id: "property",
+        header: "Property",
+        sortable: true,
+        sortKey: "propertyProfile.name",
+        cell: ({ row }) => {
+          const profile = row.propertyProfile ?? {};
+          return (
+            <div>
+              <p className="font-semibold text-[var(--color-navy)]">
+                {profile.name || "Property application"}
+              </p>
+              <p className="mt-1 text-xs text-[var(--color-muted-text)]">
+                Private until approved
+              </p>
+            </div>
+          );
+        },
+      },
+      {
+        id: "type",
+        header: "Type",
+        sortable: true,
+        cell: ({ row }) => (
+          <span className="text-[var(--color-navy)]">
+            {row.propertyProfile?.category || "Not selected"}
+          </span>
+        ),
+      },
+      {
+        id: "location",
+        header: "Location",
+        sortable: true,
+        cell: ({ row }) => {
+          const profile = row.propertyProfile ?? {};
+          const loc = [profile.city, profile.state].filter(Boolean).join(", ");
+          return <span className="text-[var(--color-muted-text)]">{loc || "Not added"}</span>;
+        },
+      },
+      {
+        id: "details",
+        header: "Details",
+        cell: ({ row }) => {
+          const profile = row.propertyProfile ?? {};
+          const details = [
+            profile.basePrice ? `INR ${profile.basePrice}/night` : "Price pending",
+            Array.isArray(profile.amenities)
+              ? `${profile.amenities.length} amenities`
+              : "0 amenities",
+          ].join(" · ");
+          return <span className="text-[var(--color-muted-text)]">{details}</span>;
+        },
+      },
+      {
+        id: "status",
+        header: "Status",
+        sortable: true,
+        cell: ({ row }) => (
+          <span
+            className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold ${statusClass(row.status)}`}
+          >
+            {statusLabels[row.status] ?? row.status.replace(/_/g, " ")}
+          </span>
+        ),
+      },
+      {
+        id: "actions",
+        header: "Actions",
+        cell: ({ row }) => {
+          const canManage = row.status === "pending" || row.status === "draft";
+          const editPath = row.linkedPropertyId
+            ? `/host/properties/${row.linkedPropertyId}/edit`
+            : `/host/onboarding?application=${encodeURIComponent(row.id)}`;
+          return canManage || row.linkedPropertyId ? (
+            <div className="flex gap-3">
+              <Link
+                to={editPath}
+                className="focus-ring text-sm font-semibold text-[var(--color-navy)] underline underline-offset-4"
+              >
+                Edit
+              </Link>
+              {canManage ? (
+                <button
+                  type="button"
+                  onClick={() => setDeleteCandidate(row)}
+                  className="focus-ring text-sm font-semibold text-[var(--color-error)] underline underline-offset-4"
+                >
+                  Delete
+                </button>
+              ) : null}
+            </div>
+          ) : (
+            <span className="text-xs text-[var(--color-muted-text)]">Locked for review</span>
+          );
+        },
+      },
+    ],
+    [],
+  );
 
   useEffect(() => {
     if (!user) return;
@@ -107,108 +212,45 @@ export function AccountPropertiesPage() {
           {error}
         </p>
       ) : null}
-      {isLoading ? (
-        <p className="mt-6 text-sm text-[var(--color-muted-text)]">Loading your properties...</p>
-      ) : null}
-      {!isLoading && !error && !applications.length ? (
-        <section className="mt-6 rounded-2xl border border-dashed border-[var(--color-border-strong)] p-5 text-center">
-          <h2 className="font-display text-2xl text-[var(--color-navy)]">No properties yet</h2>
-          <p className="mt-2 text-sm text-[var(--color-muted-text)]">
-            Create your first property application and we will keep it private while it is reviewed.
-          </p>
-          <Link
-            to="/host/properties/new"
-            className="focus-ring mt-5 inline-flex rounded-full bg-[var(--color-navy)] px-5 py-3 text-sm font-semibold !text-white"
-          >
-            Add your first property
-          </Link>
-        </section>
-      ) : null}
 
-      {!isLoading && applications.length ? (
-        <div className="mt-6 overflow-x-auto rounded-2xl border border-[var(--color-border)]">
-          <table className="min-w-[880px] w-full border-collapse text-left text-sm">
-            <thead className="bg-[var(--color-surface)] text-xs uppercase tracking-[0.1em] text-[var(--color-muted-text)]">
-              <tr>
-                <th className="px-5 py-4 font-semibold">Property</th>
-                <th className="px-5 py-4 font-semibold">Type</th>
-                <th className="px-5 py-4 font-semibold">Location</th>
-                <th className="px-5 py-4 font-semibold">Details</th>
-                <th className="px-5 py-4 font-semibold">Status</th>
-                <th className="px-5 py-4 font-semibold">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[var(--color-border)] bg-white">
-              {applications.map((application) => {
-                const profile = application.propertyProfile ?? {};
-                const location = [profile.city, profile.state].filter(Boolean).join(", ");
-                const details = [
-                  profile.basePrice ? `INR ${profile.basePrice}/night` : "Price pending",
-                  Array.isArray(profile.amenities)
-                    ? `${profile.amenities.length} amenities`
-                    : "0 amenities",
-                ].join(" · ");
-                const canManage =
-                  application.status === "pending" || application.status === "draft";
-                const editPath = application.linkedPropertyId
-                  ? `/host/properties/${application.linkedPropertyId}/edit`
-                  : `/host/onboarding?application=${encodeURIComponent(application.id)}`;
-                return (
-                  <tr key={application.id} className="align-top">
-                    <td className="px-5 py-4">
-                      <p className="font-semibold text-[var(--color-navy)]">
-                        {profile.name || "Property application"}
-                      </p>
-                      <p className="mt-1 text-xs text-[var(--color-muted-text)]">
-                        Private until approved
-                      </p>
-                    </td>
-                    <td className="px-5 py-4 text-[var(--color-navy)]">
-                      {profile.category || "Not selected"}
-                    </td>
-                    <td className="px-5 py-4 text-[var(--color-muted-text)]">
-                      {location || "Not added"}
-                    </td>
-                    <td className="px-5 py-4 text-[var(--color-muted-text)]">{details}</td>
-                    <td className="px-5 py-4">
-                      <span
-                        className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold ${statusClass(application.status)}`}
-                      >
-                        {statusLabels[application.status] ?? application.status.replace(/_/g, " ")}
-                      </span>
-                    </td>
-                    <td className="px-5 py-4">
-                      {canManage || application.linkedPropertyId ? (
-                        <div className="flex gap-3">
-                          <Link
-                            to={editPath}
-                            className="focus-ring text-sm font-semibold text-[var(--color-navy)] underline underline-offset-4"
-                          >
-                            Edit
-                          </Link>
-                          {canManage ? (
-                            <button
-                              type="button"
-                              onClick={() => setDeleteCandidate(application)}
-                              className="focus-ring text-sm font-semibold text-[var(--color-error)] underline underline-offset-4"
-                            >
-                              Delete
-                            </button>
-                          ) : null}
-                        </div>
-                      ) : (
-                        <span className="text-xs text-[var(--color-muted-text)]">
-                          Locked for review
-                        </span>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      ) : null}
+      <div className="mt-6">
+        <ReusableTable
+          columns={columns}
+          data={applications}
+          getRowKey={(row) => row.id}
+          isLoading={isLoading}
+          emptyState={
+            !error && !isLoading && applications.length === 0 ? (
+              <section className="rounded-2xl border border-dashed border-[var(--color-border-strong)] p-8 text-center">
+                <h2 className="font-display text-2xl text-[var(--color-navy)]">No properties yet</h2>
+                <p className="mt-2 text-sm text-[var(--color-muted-text)]">
+                  Create your first property application and we will keep it private while it is reviewed.
+                </p>
+                <Link
+                  to="/host/properties/new"
+                  className="focus-ring mt-5 inline-flex rounded-full bg-[var(--color-navy)] px-5 py-3 text-sm font-semibold !text-white"
+                >
+                  Add your first property
+                </Link>
+              </section>
+            ) : undefined
+          }
+          className="rounded-2xl border border-[var(--color-border)] bg-white shadow-xs"
+          paginationMode="client"
+          pagination={{
+            currentPage,
+            pageSize,
+            totalRecords: applications.length,
+            onPageChange: setCurrentPage,
+            onPageSizeChange: (size) => {
+              setPageSize(size);
+              setCurrentPage(1);
+            },
+            showPageSizeSelector: applications.length > 5,
+            pageSizeOptions: [5, 10, 20, 50],
+          }}
+        />
+      </div>
       {deleteCandidate ? (
         <Modal
           title="Delete this property?"
@@ -230,7 +272,7 @@ export function AccountPropertiesPage() {
                   ? `/host/properties/${deleteCandidate.linkedPropertyId}/edit`
                   : `/host/onboarding?application=${encodeURIComponent(deleteCandidate.id)}`
               }
-              className="focus-ring rounded-full border border-[var(--color-navy)] px-5 py-3 text-center text-sm font-semibold text-[var(--color-navy)]"
+              className="focus-ring min-h-[44px] flex items-center justify-center rounded-xl sm:rounded-full border border-[var(--color-navy)] px-4 py-2.5 sm:px-5 sm:py-3 text-center text-xs sm:text-sm font-semibold text-[var(--color-navy)] active:scale-98 transition"
             >
               Edit property
             </Link>
@@ -238,7 +280,7 @@ export function AccountPropertiesPage() {
               type="button"
               disabled={isDeleting}
               onClick={() => setDeleteCandidate(null)}
-              className="focus-ring rounded-full border border-[var(--color-border-strong)] px-5 py-3 text-sm font-semibold text-[var(--color-navy)]"
+              className="focus-ring min-h-[44px] flex items-center justify-center rounded-xl sm:rounded-full border border-[var(--color-border-strong)] px-4 py-2.5 sm:px-5 sm:py-3 text-xs sm:text-sm font-semibold text-[var(--color-navy)] active:scale-98 transition"
             >
               Keep property
             </button>
@@ -246,7 +288,7 @@ export function AccountPropertiesPage() {
               type="button"
               disabled={isDeleting}
               onClick={() => void deleteApplication()}
-              className="focus-ring rounded-full bg-[#ba2c23] px-5 py-3 text-sm font-semibold !text-white disabled:opacity-60"
+              className="focus-ring min-h-[44px] flex items-center justify-center rounded-xl sm:rounded-full bg-[#ba2c23] px-4 py-2.5 sm:px-5 sm:py-3 text-xs sm:text-sm font-semibold !text-white disabled:opacity-60 active:scale-98 transition"
             >
               {isDeleting ? "Deleting..." : "Delete permanently"}
             </button>

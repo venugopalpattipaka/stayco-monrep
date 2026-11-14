@@ -15,6 +15,7 @@ import type { UserRole } from "@/types/firestore";
 import { collection, doc, getDoc, getDocs, limit, orderBy, query } from "firebase/firestore";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { ColumnDef, ReusableTable } from "@/components/common/table";
 import {
   AlertCircle,
   Building2,
@@ -117,6 +118,12 @@ export function AdminPage({
   const [actionNote, setActionNote] = useState("");
   const [approvers, setApprovers] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(true);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [search, searchParams]);
 
   // Fetch approvers for properties and owner applications
   useEffect(() => {
@@ -296,6 +303,211 @@ export function AdminPage({
       );
     });
   }, [records, statusFilters, reviewQueueOnly, search]);
+
+  const columns = useMemo<ColumnDef<RecordRow>[]>(() => {
+    if (collectionName === "users") {
+      return [
+        {
+          id: "account",
+          header: "Account",
+          sortable: true,
+          sortKey: "data.displayName",
+          cell: ({ row }) =>
+            isStaffRole(userRole(row.data) as UserRole) ? (
+              <Link
+                to={`/admin/staff/${row.id}`}
+                className="inline-flex items-center gap-1.5 font-semibold text-[#1b2e4b] hover:underline"
+              >
+                <span>{String(row.data.displayName ?? row.id)}</span>
+                <ExternalLink className="h-3 w-3 text-slate-400" />
+              </Link>
+            ) : (
+              <span className="font-semibold text-slate-900">
+                {String(row.data.displayName ?? row.id)}
+              </span>
+            ),
+        },
+        {
+          id: "status",
+          header: "Account status",
+          sortable: true,
+          sortKey: "data.status",
+          cell: ({ row }) => <StatusBadge status={String(row.data.status ?? "-")} />,
+        },
+        {
+          id: "role",
+          header: directory === "staff" ? "Staff role" : "Account type",
+          sortable: true,
+          sortKey: "data.role",
+          cell: ({ row }) => (
+            <span className="capitalize font-medium text-slate-700">
+              {directory === "hosts"
+                ? `Host · ${String(row.data.propertyCount ?? 0)} properties`
+                : directory === "guests"
+                  ? "Guest"
+                  : roleLabel(userRole(row.data) as UserRole)}
+            </span>
+          ),
+        },
+        {
+          id: "email",
+          header: "Email",
+          sortable: true,
+          sortKey: "data.email",
+          cell: ({ row }) => (
+            <span className="max-w-xs truncate text-slate-500 font-mono">
+              {String(row.data.email ?? "-")}
+            </span>
+          ),
+        },
+        {
+          id: "controls",
+          header: "Controls",
+          cell: ({ row }) =>
+            renderControls(collectionName, row, busy, requestAction, (p) =>
+              navigate(`/admin/properties/${p.id}/edit`),
+            ),
+        },
+      ];
+    }
+
+    const firstHeader =
+      collectionName === "properties"
+        ? "Property"
+        : collectionName === "ownerApplications"
+          ? "Submitted property"
+          : collectionName === "bookings"
+            ? "Booking"
+            : collectionName === "payments"
+              ? "Payment"
+              : "Record";
+
+    const secondHeader =
+      collectionName === "properties"
+        ? "Approval status"
+        : collectionName === "ownerApplications"
+          ? "Review status"
+          : collectionName === "bookings"
+            ? "Booking status"
+            : collectionName === "payments"
+              ? "Payment status"
+              : "Status";
+
+    const thirdHeader =
+      collectionName === "properties"
+        ? "Location"
+        : collectionName === "ownerApplications"
+          ? "Property location"
+          : collectionName === "bookings"
+            ? "Property"
+            : collectionName === "payments"
+              ? "Amount / booking"
+              : "Details";
+
+    const cols: ColumnDef<RecordRow>[] = [
+      {
+        id: "recordName",
+        header: firstHeader,
+        sortable: true,
+        cell: ({ row }) =>
+          collectionName === "properties" || collectionName === "ownerApplications" ? (
+            <Link
+              to={
+                collectionName === "properties"
+                  ? `/admin/properties/${row.id}`
+                  : `/admin/property-submissions/${row.id}`
+              }
+              className="inline-flex items-center gap-1.5 text-[#1b2e4b] hover:underline"
+            >
+              <span className="font-semibold">
+                {String(
+                  collectionName === "ownerApplications"
+                    ? (submittedProperty(row.data).name ?? "Property application")
+                    : (row.data.name ?? row.data.title ?? row.id),
+                )}
+              </span>
+              <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+            </Link>
+          ) : (
+            <span className="font-semibold text-slate-900">
+              {String(row.data.name ?? row.data.title ?? row.data.displayName ?? row.id)}
+            </span>
+          ),
+      },
+      {
+        id: "status",
+        header: secondHeader,
+        sortable: true,
+        sortKey: "data.status",
+        cell: ({ row }) => {
+          const hasPendingChanges =
+            collectionName === "properties" && row.data.pendingChangeStatus === "submitted";
+          return (
+            <div className="flex items-center gap-2">
+              <StatusBadge
+                status={String(
+                  row.data.status ?? row.data.paymentStatus ?? row.data.role ?? "-",
+                )}
+              />
+              {hasPendingChanges && (
+                <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-900">
+                  Changes pending
+                </span>
+              )}
+            </div>
+          );
+        },
+      },
+      {
+        id: "details",
+        header: thirdHeader,
+        cell: ({ row }) => (
+          <span className="max-w-xs truncate text-slate-600">
+            {String(
+              (collectionName === "ownerApplications"
+                ? [submittedProperty(row.data).city, submittedProperty(row.data).state]
+                    .filter(Boolean)
+                    .join(", ")
+                : undefined) ??
+                row.data.location ??
+                row.data.email ??
+                row.data.userId ??
+                row.data.propertyId ??
+                row.data.amountRupees ??
+                "-",
+            )}
+          </span>
+        ),
+      },
+    ];
+
+    if (["properties", "ownerApplications"].includes(collectionName)) {
+      cols.push({
+        id: "approvedBy",
+        header: "Approved by",
+        cell: ({ row }) => (
+          <span className="inline-flex items-center gap-1 rounded-md bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-600 border border-slate-200">
+            {String(
+              approvers[row.id] ??
+                row.data.approvedByName ??
+                (row.data.approvedBy ? "Approver unavailable" : "Not recorded"),
+            )}
+          </span>
+        ),
+      });
+    }
+
+    cols.push({
+      id: "controls",
+      header: "Controls",
+      cell: ({ row }) =>
+        renderControls(collectionName, row, busy, requestAction, (p) =>
+          navigate(`/admin/properties/${p.id}/edit`),
+        ),
+    });
+
+    return cols;
+  }, [approvers, busy, collectionName, directory, navigate, requestAction]);
 
   const labels = tableLabels(collectionName, directory);
 
@@ -479,176 +691,34 @@ export function AdminPage({
 
       {/* Main Table Card */}
       <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs">
-        <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
-            <thead className="bg-slate-50/80 font-semibold uppercase tracking-wider text-slate-600">
-              <tr>
-                {labels.map((label, idx) => (
-                  <th key={label} scope="col" className={`px-4 py-3.5 ${idx === 0 ? "pl-5" : ""}`}>
-                    {label}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 bg-white">
-              {loading ? (
-                Array.from({ length: 5 }).map((_, idx) => (
-                  <tr key={idx} className="animate-pulse">
-                    <td colSpan={labels.length} className="px-4 py-4">
-                      <div className="h-4 w-full rounded bg-slate-100" />
-                    </td>
-                  </tr>
-                ))
-              ) : visible.length > 0 ? (
-                visible.map((record) => {
-                  const hasPendingChanges =
-                    collectionName === "properties" &&
-                    record.data.pendingChangeStatus === "submitted";
-
-                  return (
-                    <tr
-                      key={record.id}
-                      className={`transition-colors hover:bg-slate-50/70 ${
-                        hasPendingChanges ? "bg-amber-50/40" : ""
-                      }`}
-                    >
-                      {collectionName === "users" ? (
-                        <>
-                          <td className="px-4 py-3.5 pl-5 font-semibold text-slate-900">
-                            {isStaffRole(userRole(record.data) as UserRole) ? (
-                              <Link
-                                to={`/admin/staff/${record.id}`}
-                                className="inline-flex items-center gap-1.5 text-[#1b2e4b] hover:underline"
-                              >
-                                <span>{String(record.data.displayName ?? record.id)}</span>
-                                <ExternalLink className="h-3 w-3 text-slate-400" />
-                              </Link>
-                            ) : (
-                              <span>{String(record.data.displayName ?? record.id)}</span>
-                            )}
-                          </td>
-                          <td className="px-4 py-3.5">
-                            <StatusBadge status={String(record.data.status ?? "-")} />
-                          </td>
-                          <td className="px-4 py-3.5 capitalize font-medium text-slate-700">
-                            {directory === "hosts"
-                              ? `Host · ${String(record.data.propertyCount ?? 0)} properties`
-                              : directory === "guests"
-                                ? "Guest"
-                                : roleLabel(userRole(record.data) as UserRole)}
-                          </td>
-                          <td className="max-w-xs truncate px-4 py-3.5 text-slate-500 font-mono">
-                            {String(record.data.email ?? "-")}
-                          </td>
-                          <td className="px-4 py-3.5">
-                            {renderControls(collectionName, record, busy, requestAction, (p) =>
-                              navigate(`/admin/properties/${p.id}/edit`),
-                            )}
-                          </td>
-                        </>
-                      ) : (
-                        <>
-                          <td className="px-4 py-3.5 pl-5 font-semibold text-slate-900">
-                            {collectionName === "properties" ||
-                            collectionName === "ownerApplications" ? (
-                              <Link
-                                to={
-                                  collectionName === "properties"
-                                    ? `/admin/properties/${record.id}`
-                                    : `/admin/property-submissions/${record.id}`
-                                }
-                                className="inline-flex items-center gap-1.5 text-[#1b2e4b] hover:underline"
-                              >
-                                <span className="font-semibold">
-                                  {String(
-                                    collectionName === "ownerApplications"
-                                      ? (submittedProperty(record.data).name ?? "Property application")
-                                      : (record.data.name ?? record.data.title ?? record.id),
-                                  )}
-                                </span>
-                                <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
-                              </Link>
-                            ) : (
-                              <span className="font-semibold text-slate-900">
-                                {String(
-                                  record.data.name ??
-                                    record.data.title ??
-                                    record.data.displayName ??
-                                    record.id,
-                                )}
-                              </span>
-                            )}
-                          </td>
-                          <td className="px-4 py-3.5">
-                            <div className="flex items-center gap-2">
-                              <StatusBadge
-                                status={String(
-                                  record.data.status ??
-                                    record.data.paymentStatus ??
-                                    record.data.role ??
-                                    "-",
-                                )}
-                              />
-                              {hasPendingChanges && (
-                                <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-900">
-                                  Changes pending
-                                </span>
-                              )}
-                            </div>
-                          </td>
-                          <td className="max-w-xs truncate px-4 py-3.5 text-slate-600">
-                            {String(
-                              (collectionName === "ownerApplications"
-                                ? [
-                                    submittedProperty(record.data).city,
-                                    submittedProperty(record.data).state,
-                                  ]
-                                    .filter(Boolean)
-                                    .join(", ")
-                                : undefined) ??
-                                record.data.location ??
-                                record.data.email ??
-                                record.data.userId ??
-                                record.data.propertyId ??
-                                record.data.amountRupees ??
-                                "-",
-                            )}
-                          </td>
-                          {["properties", "ownerApplications"].includes(collectionName) && (
-                            <td className="px-4 py-3.5 text-slate-500">
-                              <span className="inline-flex items-center gap-1 rounded-md bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-600 border border-slate-200">
-                                {String(
-                                  approvers[record.id] ??
-                                    record.data.approvedByName ??
-                                    (record.data.approvedBy ? "Approver unavailable" : "Not recorded"),
-                                )}
-                              </span>
-                            </td>
-                          )}
-                          <td className="px-4 py-3.5">
-                            {renderControls(collectionName, record, busy, requestAction, (p) =>
-                              navigate(`/admin/properties/${p.id}/edit`),
-                            )}
-                          </td>
-                        </>
-                      )}
-                    </tr>
-                  );
-                })
-              ) : (
-                <tr>
-                  <td colSpan={labels.length} className="px-4 py-12 text-center text-slate-500">
-                    <Building2 className="mx-auto h-8 w-8 text-slate-300" />
-                    <p className="mt-2 text-xs font-semibold text-slate-700">No matching records found</p>
-                    <p className="mt-0.5 text-xs text-slate-400">
-                      Try clearing search filters or checking permissions.
-                    </p>
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+        <ReusableTable
+          columns={columns}
+          data={visible}
+          getRowKey={(record) => record.id}
+          isLoading={loading}
+          skeletonRows={5}
+          rowClassName={(record) =>
+            collectionName === "properties" && record.data.pendingChangeStatus === "submitted"
+              ? "bg-amber-50/40"
+              : ""
+          }
+          emptyMessage="No matching records found"
+          emptyIcon={<Building2 className="h-8 w-8 text-slate-300" />}
+          className="border-0 shadow-none rounded-none"
+          paginationMode="client"
+          pagination={{
+            currentPage,
+            pageSize,
+            totalRecords: visible.length,
+            onPageChange: setCurrentPage,
+            onPageSizeChange: (size) => {
+              setPageSize(size);
+              setCurrentPage(1);
+            },
+            showPageSizeSelector: visible.length > 5,
+            pageSizeOptions: [5, 10, 20, 50],
+          }}
+        />
       </div>
 
       {/* Modals */}
@@ -708,7 +778,7 @@ export function AdminPage({
                 type="button"
                 onClick={() => setPendingAction(null)}
                 disabled={Boolean(busy)}
-                className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
+                className="min-h-[40px] rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] active:scale-98"
               >
                 Cancel
               </button>
@@ -716,7 +786,7 @@ export function AdminPage({
                 type="button"
                 onClick={() => void confirmAction()}
                 disabled={Boolean(busy)}
-                className="rounded-xl bg-[#1b2e4b] px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#243d64] disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
+                className="min-h-[40px] rounded-xl bg-[#1b2e4b] px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#243d64] disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] active:scale-98"
               >
                 {busy ? "Saving..." : "Confirm action"}
               </button>

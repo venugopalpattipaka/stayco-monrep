@@ -53,6 +53,7 @@ export default function AdminStayTypesPage() {
         <button
           type="button"
           disabled={Boolean(adding)}
+          title={Boolean(adding) ? "Finish editing the current stay type first" : undefined}
           onClick={() =>
             setAdding({
               id: crypto.randomUUID(),
@@ -63,7 +64,7 @@ export default function AdminStayTypesPage() {
               order: items.length ? Math.max(...items.map((item) => item.order)) + 1 : 0,
             })
           }
-          className="inline-flex items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#243d64] disabled:opacity-50"
+          className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#243d64] disabled:opacity-50 active:scale-98"
         >
           <Plus className="h-3.5 w-3.5" />
           <span>Add stay type</span>
@@ -268,7 +269,7 @@ function StayTypeEditor({
           <button
             type="submit"
             disabled={busy}
-            className="rounded-xl bg-[#1b2e4b] px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#243d64] disabled:opacity-50"
+            className="min-h-[38px] rounded-xl bg-[#1b2e4b] px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#243d64] disabled:opacity-50 active:scale-98"
           >
             {busy ? "Saving..." : "Save stay type"}
           </button>
@@ -276,7 +277,7 @@ function StayTypeEditor({
             <button
               type="button"
               onClick={onCancel}
-              className="rounded-xl border border-slate-300 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              className="min-h-[38px] rounded-xl border border-slate-300 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 active:scale-98"
             >
               Cancel
             </button>

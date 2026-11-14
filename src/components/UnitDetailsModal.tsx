@@ -13,8 +13,8 @@ export default function UnitDetailsModal({
   const [photo, setPhoto] = useState(0);
 
   return (
-    <Modal title={details.name} onClose={onClose} wide>
-      <div className="grid gap-6 md:grid-cols-2">
+    <Modal title={details.name} onClose={onClose} size="xl">
+      <div className="grid gap-4 sm:gap-6 md:grid-cols-2">
         <div>
           {details.images.length ? (
             <>
@@ -25,42 +25,42 @@ export default function UnitDetailsModal({
                   className="aspect-[4/3] w-full rounded-2xl object-cover transition-opacity duration-300"
                 />
                 {details.images.length > 1 && (
-                  <div className="absolute inset-x-3 top-1/2 flex -translate-y-1/2 justify-between">
+                  <div className="absolute inset-x-2.5 top-1/2 flex -translate-y-1/2 justify-between">
                     <button
                       aria-label="Previous image"
                       onClick={() =>
                         setPhoto((photo + details.images.length - 1) % details.images.length)
                       }
-                      className="flex h-10 w-10 items-center justify-center rounded-full bg-white/90 text-slate-800 shadow-md backdrop-blur-xs transition hover:bg-white outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
+                      className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full bg-white/90 text-slate-800 shadow-md backdrop-blur-xs transition hover:bg-white outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] active:scale-95"
                     >
-                      <ChevronLeft className="h-5 w-5" />
+                      <ChevronLeft className="h-4 w-4 sm:h-5 sm:w-5" />
                       <span className="sr-only">Previous</span>
                     </button>
                     <button
                       aria-label="Next image"
                       onClick={() => setPhoto((photo + 1) % details.images.length)}
-                      className="flex h-10 w-10 items-center justify-center rounded-full bg-white/90 text-slate-800 shadow-md backdrop-blur-xs transition hover:bg-white outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
+                      className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-full bg-white/90 text-slate-800 shadow-md backdrop-blur-xs transition hover:bg-white outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] active:scale-95"
                     >
-                      <ChevronRight className="h-5 w-5" />
+                      <ChevronRight className="h-4 w-4 sm:h-5 sm:w-5" />
                       <span className="sr-only">Next</span>
                     </button>
                   </div>
                 )}
               </div>
-              <div className="mt-3 flex flex-wrap gap-2">
+              <div className="mt-2.5 flex gap-2 overflow-x-auto pb-1 sm:flex-wrap max-w-full">
                 {details.images.map((url, index) => (
                   <button
                     key={`${url}:${index}`}
                     aria-label={`View image ${index + 1}`}
                     aria-pressed={photo === index}
                     onClick={() => setPhoto(index)}
-                    className={`overflow-hidden rounded-xl border-2 p-0.5 transition outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] ${
+                    className={`shrink-0 overflow-hidden rounded-xl border-2 p-0.5 transition outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] ${
                       photo === index
                         ? "border-[#1b2e4b] ring-2 ring-[#1b2e4b]/20"
                         : "border-transparent hover:border-slate-300"
                     }`}
                   >
-                    <img src={url} alt="" className="h-14 w-16 rounded-lg object-cover" />
+                    <img src={url} alt="" className="h-12 w-14 sm:h-14 sm:w-16 rounded-lg object-cover" />
                   </button>
                 ))}
               </div>
@@ -71,7 +71,7 @@ export default function UnitDetailsModal({
             </div>
           )}
         </div>
-        <div className="space-y-5 text-sm leading-6 text-slate-700">
+        <div className="space-y-4 sm:space-y-5 text-xs sm:text-sm leading-relaxed text-slate-700">
           <div className="flex flex-wrap gap-1.5" aria-label="Unit highlights">
             {details.roomSize && (
               <span className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-700">

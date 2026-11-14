@@ -10,6 +10,7 @@ import { projectUnitDetails, type UnitDetails } from "../../functions/src/domain
 import UnitDetailsModal from "./UnitDetailsModal";
 import { unitsForGuests } from "@/utils/unitCapacity";
 import { indiaDateRange, isWeekendIndia, stayNights } from "@/utils/indiaDate";
+import { ReusablePagination } from "@/components/common/table";
 import {
   AlertCircle,
   ArrowRight,
@@ -42,6 +43,7 @@ type Props = {
   bookingEnabled: boolean;
   dateError?: string | null;
   occupancyLabel?: string;
+  onChangeDates?: () => void;
   onResetSearch?: () => void;
   adults?: number;
   children?: number;
@@ -80,6 +82,7 @@ export default function IndividualUnitPicker({
   bookingEnabled,
   dateError,
   occupancyLabel,
+  onChangeDates,
   onResetSearch,
   adults = guests,
   children = 0,
@@ -377,6 +380,15 @@ export default function IndividualUnitPicker({
   const canReserve = Boolean(
     validDates && guests > 0 && selectedPreviewRows.length > 0 && selectedPreviewCanAccommodate,
   );
+  const reserveDisabledReason = !validDates
+    ? "Select valid check-in and check-out dates to continue"
+    : guests <= 0
+      ? "Select at least 1 guest to continue"
+      : selectedPreviewRows.length === 0
+        ? "Select at least one unit/cottage to continue"
+        : !selectedPreviewCanAccommodate
+          ? `Select capacity for ${guests - selectedPreviewCapacity} more ${guests - selectedPreviewCapacity === 1 ? "guest" : "guests"}`
+          : "";
 
   function checkoutUrl(unit: AvailableUnit, pricePerNight = priceForAvailableUnit(unit)) {
     return `/properties/${propertyId}?${new URLSearchParams({
@@ -458,7 +470,11 @@ export default function IndividualUnitPicker({
   async function requestReservation() {
     if (!validDates) {
       setReserveMessage("please select check-in and check-out dates to see the availability");
-      document.getElementById("stay-search")?.scrollIntoView({ behavior: "smooth" });
+      if (onChangeDates) {
+        onChangeDates();
+      } else {
+        (document.getElementById("stay-search-bar") || document.getElementById("stay-search"))?.scrollIntoView({ behavior: "smooth" });
+      }
       return;
     }
     if (!user) {
@@ -521,7 +537,7 @@ export default function IndividualUnitPicker({
       )}
 
       {/* Control bar / date confirmation */}
-      <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-slate-50/80 p-3.5 sm:p-4 text-xs">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-slate-50/80 p-3 sm:p-3.5 text-xs">
         {!validDates || (bookingEnabled && !user) ? (
           <div className="flex items-center gap-2 text-slate-700">
             <Info className="h-4 w-4 shrink-0 text-slate-500" />
@@ -543,24 +559,37 @@ export default function IndividualUnitPicker({
             </p>
           </div>
         ) : (
-          <div className="flex items-center gap-2 font-medium text-slate-700">
-            <Check className="h-4 w-4 text-emerald-600" />
-            <span>Dates and guests selected for live inventory</span>
+          <div className="flex flex-wrap items-center gap-2 font-medium text-slate-700">
+            <div className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-100/70 border border-emerald-300/60 px-2.5 py-1 text-xs font-bold text-emerald-900">
+              <Check className="h-3.5 w-3.5 text-emerald-700" />
+              <span>{formatStayDate(checkIn)} - {formatStayDate(checkOut)}</span>
+              <span className="font-normal text-emerald-700">
+                ({stayNights(checkIn, checkOut)} {stayNights(checkIn, checkOut) === 1 ? "night" : "nights"})
+              </span>
+            </div>
+            <div className="inline-flex items-center gap-1 rounded-lg bg-slate-200/70 px-2.5 py-1 text-xs font-semibold text-slate-800">
+              <Users className="h-3.5 w-3.5 text-slate-600" />
+              <span>{occupancyLabel || `${guests} guests`}</span>
+            </div>
           </div>
         )}
 
-        <a
-          href="#stay-search"
+        <button
+          type="button"
           onClick={() => {
-            setSelectedQuantities({});
-            setReserveMessage("");
-            onResetSearch?.();
+            if (onChangeDates) {
+              onChangeDates();
+            } else {
+              setSelectedQuantities({});
+              setReserveMessage("");
+              onResetSearch?.();
+            }
           }}
-          className="ml-auto inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50 hover:text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
+          className="w-full sm:w-auto sm:ml-auto justify-center inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50 hover:text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
         >
           <Calendar className="h-3.5 w-3.5 text-slate-500" />
           <span>Change dates & guests</span>
-        </a>
+        </button>
       </div>
 
       {!bookingEnabled && (
@@ -632,7 +661,7 @@ export default function IndividualUnitPicker({
             </span>
           </div>
 
-          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs">
+          <div className="overflow-hidden rounded-2xl border-0 bg-transparent md:border md:border-slate-200 md:bg-white md:shadow-2xs">
             <table className="block w-full border-collapse text-left text-sm md:table">
               <caption className="sr-only">Compare unit details, prices and booking terms</caption>
               <colgroup className="hidden md:table-column-group">
@@ -655,7 +684,7 @@ export default function IndividualUnitPicker({
                   ))}
                 </tr>
               </thead>
-              <tbody className="block divide-y divide-slate-100 p-3 md:table-row-group md:divide-y md:divide-slate-200 md:p-0">
+              <tbody className="block divide-y-0 p-0 md:table-row-group md:divide-y md:divide-slate-200">
                 {paginatedRows.map((unit) => {
                   const qty = selectedQuantities[unit.selectionKey] ?? 0;
                   const isSelected = qty > 0;
@@ -677,21 +706,22 @@ export default function IndividualUnitPicker({
                   return (
                     <tr
                       key={unit.selectionKey}
-                      className={`block mb-3 rounded-xl border md:mb-0 md:table-row md:rounded-none md:border-0 transition-colors duration-150 ${isSelected
-                          ? "border-[#1b2e4b] bg-blue-50/40 md:bg-blue-50/30"
-                          : "border-slate-200 bg-white hover:bg-slate-50/60"
+                      className={`block mb-4 overflow-hidden rounded-2xl border transition-colors duration-150 md:mb-0 md:table-row md:rounded-none md:border-0 ${isSelected
+                          ? "border-[#1b2e4b] bg-blue-50/40 md:bg-blue-50/30 shadow-xs"
+                          : "border-slate-200 bg-white hover:bg-slate-50/60 shadow-2xs md:shadow-none"
                         }`}
                     >
                       {/* Unit Type Column */}
                       <th
                         scope="row"
-                        className="block p-4 align-top font-normal md:table-cell md:border-r md:border-slate-100"
+                        className="block p-3.5 sm:p-4 align-top font-normal md:table-cell md:border-r md:border-slate-100"
                       >
-                        <div className="flex gap-3.5">
+                        <div className="flex flex-col sm:flex-row gap-3 sm:gap-3.5">
+                          {/* Unit Image / Photo Preview */}
                           <button
                             type="button"
                             aria-label={`View details for ${unit.name}`}
-                            className="group/img relative h-24 w-32 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-100 outline-none transition focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
+                            className="group/img relative aspect-[16/9] w-full sm:aspect-auto sm:h-24 sm:w-32 shrink-0 overflow-hidden rounded-xl border border-slate-200 bg-slate-100 outline-none transition focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
                             onClick={openUnitModal}
                           >
                             {unit.images[0] ? (
@@ -701,32 +731,37 @@ export default function IndividualUnitPicker({
                                 className="h-full w-full object-cover transition-transform duration-300 group-hover/img:scale-105"
                               />
                             ) : (
-                              <span className="flex h-full w-full items-center justify-center p-2 text-center text-[10px] font-semibold text-slate-400">
+                              <span className="flex h-full w-full items-center justify-center p-2 text-center text-xs font-semibold text-slate-400">
                                 Unit photo
                               </span>
                             )}
-                            <div className="absolute bottom-1 right-1 flex items-center gap-1 rounded bg-black/60 px-1.5 py-0.5 text-[9px] font-medium text-white backdrop-blur-xs">
+                            <div className="absolute bottom-2 right-2 sm:bottom-1 sm:right-1 flex items-center gap-1 rounded bg-black/60 px-2 py-0.5 sm:px-1.5 sm:py-0.5 text-[10px] sm:text-[9px] font-medium text-white backdrop-blur-xs">
                               <Eye className="h-3 w-3" />
                               <span>Photos</span>
                             </div>
                           </button>
+
+                          {/* Unit Info & Specifications */}
                           <div className="min-w-0 flex-1">
-                            <h3>
-                              <button
-                                type="button"
-                                className="text-left text-base font-bold text-slate-900 transition hover:text-[#1b2e4b] outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded"
-                                onClick={openUnitModal}
-                              >
-                                {unit.name}
-                              </button>
-                            </h3>
-                            {unit.available && (
-                              <div className="mt-1.5 inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 border border-emerald-200/60">
-                                <Check className="h-3 w-3 text-emerald-600" />
-                                <span>Fits {occupancyLabel || `${guests} guests`}</span>
-                              </div>
-                            )}
-                            <div className="mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-600">
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <h3>
+                                <button
+                                  type="button"
+                                  className="text-left text-base sm:text-lg font-bold text-slate-900 transition hover:text-[#1b2e4b] outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded"
+                                  onClick={openUnitModal}
+                                >
+                                  {unit.name}
+                                </button>
+                              </h3>
+                              {unit.available && (
+                                <div className="inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-800 border border-emerald-200/60">
+                                  <Check className="h-3 w-3 text-emerald-600" />
+                                  <span>Fits {occupancyLabel || `${guests} guests`}</span>
+                                </div>
+                              )}
+                            </div>
+
+                            <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-slate-600">
                               {unit.bedrooms !== undefined && (
                                 <span className="inline-flex items-center gap-1">
                                   <Bed className="h-3.5 w-3.5 text-slate-400" />
@@ -744,15 +779,17 @@ export default function IndividualUnitPicker({
                                 <span>Sleeps up to {unit.capacity} guests</span>
                               </span>
                             </div>
-                            <div className="mt-2 flex items-center justify-between">
+
+                            <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-slate-100 pt-2 sm:border-0 sm:pt-0">
                               <button
                                 type="button"
                                 onClick={openUnitModal}
-                                className="text-[11px] font-semibold text-[#1b2e4b] hover:underline"
+                                className="inline-flex items-center gap-1 text-xs font-semibold text-[#1b2e4b] hover:underline"
                               >
-                                View room details
+                                <span>View room details</span>
+                                <span aria-hidden="true">&rarr;</span>
                               </button>
-                              <span className="text-[10px] text-slate-400">
+                              <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-500">
                                 Individually bookable
                               </span>
                             </div>
@@ -761,22 +798,24 @@ export default function IndividualUnitPicker({
                       </th>
 
                       {/* Price Column */}
-                      <td className="block p-4 align-top md:table-cell md:border-r md:border-slate-100">
+                      <td className="block border-t border-slate-100 p-3.5 sm:p-4 align-top md:table-cell md:border-t-0 md:border-r md:border-slate-100">
                         <div className="flex flex-col">
-                          <span className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
-                            {formatINR(unit.price)}
-                          </span>
-                          <span className="text-xs text-slate-500 font-medium mt-0.5">
-                            Per night
-                          </span>
-                          <span className="mt-2 text-[11px] text-slate-400 leading-tight">
+                          <div className="flex items-baseline gap-1.5">
+                            <span className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
+                              {formatINR(unit.price)}
+                            </span>
+                            <span className="text-xs font-semibold text-slate-500">
+                              / night
+                            </span>
+                          </div>
+                          <span className="mt-1 text-[11px] text-slate-400 leading-tight">
                             Per night; final fees shown with availability
                           </span>
                         </div>
                       </td>
 
                       {/* Terms Column */}
-                      <td className="block p-4 align-top md:table-cell md:border-r md:border-slate-100">
+                      <td className="block border-t border-slate-100 p-3.5 sm:p-4 align-top md:table-cell md:border-t-0 md:border-r md:border-slate-100">
                         <div className="space-y-2 text-xs leading-relaxed text-slate-600">
                           <div className="flex items-start gap-1.5">
                             <Clock className="h-3.5 w-3.5 text-slate-400 mt-0.5 shrink-0" />
@@ -804,42 +843,53 @@ export default function IndividualUnitPicker({
                       </td>
 
                       {/* Select Unit Column */}
-                      <td className="block p-4 align-top md:table-cell">
-                        <div className="flex flex-col items-start md:items-center justify-center">
-                          <label className="flex items-center gap-2 text-xs font-semibold md:justify-center">
-                            <span className="sr-only">Select quantity of {unit.name}</span>
-                            <select
-                              aria-label={`Quantity of ${unit.name}`}
-                              value={selectedQuantities[unit.selectionKey] ?? 0}
-                              onChange={(event) => {
-                                const quantity = Number(event.target.value);
-                                setSelectedQuantities((current) => {
-                                  if (showLiveRows) {
-                                    return quantity > 0 ? { [unit.selectionKey]: quantity } : {};
-                                  }
-                                  const next = { ...current };
-                                  if (quantity > 0) next[unit.selectionKey] = quantity;
-                                  else delete next[unit.selectionKey];
-                                  return next;
-                                });
-                              }}
-                              className="min-h-10 rounded-xl border border-slate-300 bg-white px-3 text-sm font-bold text-slate-800 shadow-2xs outline-none transition hover:border-slate-400 focus:border-[#1b2e4b] focus-visible:ring-2 focus-visible:ring-[#1b2e4b] cursor-pointer"
-                            >
-                              <option value={0}>0</option>
-                              {Array.from({ length: unit.quantity }, (_, index) => (
-                                <option key={index + 1} value={index + 1}>
-                                  {index + 1}
-                                </option>
-                              ))}
-                            </select>
-                            <span className="text-slate-500 whitespace-nowrap">of {unit.quantity}</span>
-                          </label>
-                          {isSelected && (
-                            <span className="mt-2 inline-flex items-center gap-1 rounded-md bg-blue-100 px-2 py-0.5 text-[11px] font-semibold text-blue-800">
-                              <Check className="h-3 w-3" />
-                              <span>{qty} selected</span>
-                            </span>
-                          )}
+                      <td className="block border-t border-slate-100 bg-slate-50/70 p-3.5 sm:p-4 align-top md:table-cell md:border-t-0 md:bg-transparent">
+                        <div className="flex flex-row md:flex-col items-center justify-between md:justify-center gap-3">
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs font-bold text-slate-800 md:hidden">Quantity:</span>
+                            {isSelected && (
+                              <span className="inline-flex items-center gap-1 rounded-md bg-blue-100 px-2 py-0.5 text-[11px] font-bold text-blue-800">
+                                <Check className="h-3 w-3" />
+                                <span>{qty} selected</span>
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex flex-col items-end md:items-center">
+                            <label className="flex items-center gap-2 text-xs font-semibold md:justify-center">
+                              <span className="sr-only">Select quantity of {unit.name}</span>
+                              <select
+                                aria-label={`Quantity of ${unit.name}`}
+                                value={selectedQuantities[unit.selectionKey] ?? 0}
+                                onChange={(event) => {
+                                  const quantity = Number(event.target.value);
+                                  setSelectedQuantities((current) => {
+                                    if (showLiveRows) {
+                                      return quantity > 0 ? { [unit.selectionKey]: quantity } : {};
+                                    }
+                                    const next = { ...current };
+                                    if (quantity > 0) next[unit.selectionKey] = quantity;
+                                    else delete next[unit.selectionKey];
+                                    return next;
+                                  });
+                                }}
+                                className="min-h-10 rounded-xl border border-slate-300 bg-white px-3 text-sm font-bold text-slate-800 shadow-2xs outline-none transition hover:border-slate-400 focus:border-[#1b2e4b] focus-visible:ring-2 focus-visible:ring-[#1b2e4b] cursor-pointer"
+                              >
+                                <option value={0}>0</option>
+                                {Array.from({ length: unit.quantity }, (_, index) => (
+                                  <option key={index + 1} value={index + 1}>
+                                    {index + 1}
+                                  </option>
+                                ))}
+                              </select>
+                              <span className="text-slate-500 whitespace-nowrap text-xs">of {unit.quantity}</span>
+                            </label>
+                            {isSelected && (
+                              <span className="hidden md:inline-flex mt-2 items-center gap-1 rounded-md bg-blue-100 px-2 py-0.5 text-[11px] font-semibold text-blue-800">
+                                <Check className="h-3 w-3" />
+                                <span>{qty} selected</span>
+                              </span>
+                            )}
+                          </div>
                         </div>
                       </td>
                     </tr>
@@ -850,54 +900,14 @@ export default function IndividualUnitPicker({
 
             {/* Pagination Controls */}
             {totalPages > 1 && (
-              <div className="flex flex-col sm:flex-row items-center justify-between gap-3 border-t border-slate-200 bg-slate-50/70 px-4 py-3 text-xs sm:text-sm">
-                <div className="text-slate-500 font-medium">
-                  Showing <span className="font-bold text-slate-800">{(currentPage - 1) * pageSize + 1}</span>–
-                  <span className="font-bold text-slate-800">{Math.min(currentPage * pageSize, rows.length)}</span> of{" "}
-                  <span className="font-bold text-slate-800">{rows.length}</span> units
-                </div>
-
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    aria-label="Previous page"
-                    disabled={currentPage <= 1}
-                    onClick={() => setPage((p) => Math.max(1, p - 1))}
-                    className="inline-flex h-9 items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40 outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
-                  >
-                    <ChevronLeft className="h-4 w-4" />
-                    <span className="hidden sm:inline">Previous</span>
-                  </button>
-
-                  <div className="flex items-center gap-1">
-                    {Array.from({ length: totalPages }, (_, i) => i + 1).map((p) => (
-                      <button
-                        key={p}
-                        type="button"
-                        aria-label={`Page ${p}`}
-                        aria-current={p === currentPage ? "page" : undefined}
-                        onClick={() => setPage(p)}
-                        className={`h-9 min-w-9 rounded-xl px-2.5 text-xs font-bold transition outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] ${p === currentPage
-                            ? "bg-[#1b2e4b] text-white shadow-xs"
-                            : "border border-slate-200 bg-white text-slate-700 hover:bg-slate-100"
-                          }`}
-                      >
-                        {p}
-                      </button>
-                    ))}
-                  </div>
-
-                  <button
-                    type="button"
-                    aria-label="Next page"
-                    disabled={currentPage >= totalPages}
-                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-                    className="inline-flex h-9 items-center gap-1 rounded-xl border border-slate-200 bg-white px-3 font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40 outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
-                  >
-                    <span className="hidden sm:inline">Next</span>
-                    <ChevronRight className="h-4 w-4" />
-                  </button>
-                </div>
+              <div className="border-t border-slate-200 bg-slate-50/70">
+                <ReusablePagination
+                  currentPage={currentPage}
+                  pageSize={pageSize}
+                  totalRecords={rows.length}
+                  onPageChange={(p) => setPage(p)}
+                  showPageSizeSelector={false}
+                />
               </div>
             )}
           </div>
@@ -951,9 +961,10 @@ export default function IndividualUnitPicker({
 
                 <button
                   type="button"
-                  className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#1b2e4b] px-6 text-sm font-semibold text-white shadow-md shadow-slate-900/10 transition hover:bg-[#243d64] outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:shadow-none disabled:text-slate-500"
+                  className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#1b2e4b] px-6 text-sm font-semibold text-white shadow-md shadow-slate-900/10 transition hover:bg-[#243d64] outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:shadow-none disabled:text-slate-500 active:scale-98"
                   onClick={() => void requestReservation()}
                   disabled={!canReserve || reserveChecking}
+                  title={!canReserve ? reserveDisabledReason : undefined}
                   aria-label="Reserve this unit"
                 >
                   {reserveChecking ? (
@@ -968,6 +979,11 @@ export default function IndividualUnitPicker({
                     </>
                   )}
                 </button>
+                {!canReserve && reserveDisabledReason && (
+                  <p className="mt-1.5 text-center text-[11px] font-medium text-amber-700">
+                    {reserveDisabledReason}
+                  </p>
+                )}
               </>
             ) : selectedPreviewRows.length ? (
               <>
@@ -1033,8 +1049,9 @@ export default function IndividualUnitPicker({
                   type="button"
                   onClick={() => void requestReservation()}
                   disabled={!canReserve || reserveChecking}
+                  title={!canReserve ? reserveDisabledReason : undefined}
                   aria-label="Reserve this unit"
-                  className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#1b2e4b] px-6 text-sm font-semibold text-white shadow-md shadow-slate-900/10 transition hover:bg-[#243d64] outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:shadow-none disabled:text-slate-500"
+                  className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#1b2e4b] px-6 text-sm font-semibold text-white shadow-md shadow-slate-900/10 transition hover:bg-[#243d64] outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:shadow-none disabled:text-slate-500 active:scale-98"
                 >
                   {reserveChecking ? (
                     <>
@@ -1048,6 +1065,11 @@ export default function IndividualUnitPicker({
                     </>
                   )}
                 </button>
+                {!canReserve && reserveDisabledReason && (
+                  <p className="mt-1.5 text-center text-[11px] font-medium text-amber-700">
+                    {reserveDisabledReason}
+                  </p>
+                )}
               </>
             ) : (
               <>
@@ -1060,13 +1082,19 @@ export default function IndividualUnitPicker({
                   type="button"
                   disabled={!canReserve || busy || reserveChecking}
                   onClick={() => void requestReservation()}
+                  title={!canReserve ? reserveDisabledReason : undefined}
                   aria-label="Reserve this unit"
-                  className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#1b2e4b] px-6 text-sm font-semibold text-white shadow-md shadow-slate-900/10 transition hover:bg-[#243d64] outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:shadow-none disabled:text-slate-500"
+                  className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#1b2e4b] px-6 text-sm font-semibold text-white shadow-md shadow-slate-900/10 transition hover:bg-[#243d64] outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:shadow-none disabled:text-slate-500 active:scale-98"
                 >
                   <span>
                     {busy || reserveChecking ? "Checking availability..." : "Reserve this unit"}
                   </span>
                 </button>
+                {!canReserve && reserveDisabledReason && (
+                  <p className="mt-1.5 text-center text-[11px] font-medium text-amber-700">
+                    {reserveDisabledReason}
+                  </p>
+                )}
               </>
             )}
           </div>

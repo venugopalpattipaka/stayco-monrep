@@ -1,6 +1,7 @@
-import { useEffect, useState, type ReactNode, type FormEvent } from "react";
+import { useEffect, useMemo, useState, type ReactNode, type FormEvent } from "react";
 import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
 import { callAdminWorkspace } from "@/services/operationsService";
+import { ColumnDef, ReusableTable } from "@/components/common/table";
 import {
   AlertCircle,
   ArrowLeft,
@@ -225,6 +226,71 @@ export function AdminBookingsPage() {
 
   const cursor = next === undefined ? data?.next : next;
 
+  const bookingColumns = useMemo<ColumnDef<Data>[]>(
+    () => [
+      {
+        accessorKey: "reference",
+        header: "Booking reference",
+        sortable: true,
+        cell: ({ row }) => (
+          <Link
+            to={`/admin/bookings/${row.id}`}
+            className="font-bold text-[#1b2e4b] hover:underline"
+          >
+            {row.reference}
+          </Link>
+        ),
+      },
+      {
+        id: "propertyStay",
+        header: "Property / stay",
+        sortable: true,
+        sortKey: "propertyName",
+        cell: ({ row }) => (
+          <div>
+            <p className="font-semibold text-slate-900">{row.propertyName}</p>
+            <p className="text-[11px] text-slate-500">
+              {row.checkIn} to {row.checkOut} · {row.guests} guests
+            </p>
+          </div>
+        ),
+      },
+      {
+        accessorKey: "status",
+        header: "Status",
+        sortable: true,
+        cell: ({ row }) => <Badge value={row.status} />,
+      },
+      {
+        id: "checkedIn",
+        header: "Checked in",
+        sortable: true,
+        cell: ({ row }) => <Badge value={row.checkedIn === true ? "yes" : "no"} />,
+      },
+      {
+        accessorKey: "totalAmount",
+        header: "Booking value",
+        sortable: true,
+        cell: ({ row }) => (
+          <span className="font-bold text-slate-900">{money(row.totalAmount)}</span>
+        ),
+      },
+      {
+        id: "controls",
+        header: "Controls",
+        cell: ({ row }) => (
+          <Link
+            to={`/admin/bookings/${row.id}`}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            <span>View details</span>
+          </Link>
+        ),
+      },
+    ],
+    [],
+  );
+
   return (
     <Shell title="Bookings" error={error || failure}>
       <p className="text-xs text-slate-500">
@@ -278,70 +344,15 @@ export function AdminBookingsPage() {
 
       {/* Bookings Table */}
       <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs">
-        <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
-            <thead className="bg-slate-50/80 font-semibold uppercase tracking-wider text-slate-600">
-              <tr>
-                {[
-                  "Booking reference",
-                  "Property / stay",
-                  "Status",
-                  "Checked in",
-                  "Booking value",
-                  "Controls",
-                ].map((s) => (
-                  <th key={s} className="px-4 py-3.5">
-                    {s}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 bg-white">
-              {rows.map((b) => (
-                <tr key={b.id} className="transition-colors hover:bg-slate-50/70">
-                  <td className="px-4 py-3.5 font-bold">
-                    <Link
-                      to={`/admin/bookings/${b.id}`}
-                      className="text-[#1b2e4b] hover:underline"
-                    >
-                      {b.reference}
-                    </Link>
-                  </td>
-                  <td className="px-4 py-3.5">
-                    <p className="font-semibold text-slate-900">{b.propertyName}</p>
-                    <p className="text-[11px] text-slate-500">
-                      {b.checkIn} to {b.checkOut} · {b.guests} guests
-                    </p>
-                  </td>
-                  <td className="px-4 py-3.5">
-                    <Badge value={b.status} />
-                  </td>
-                  <td className="px-4 py-3.5">
-                    <Badge value={b.checkedIn === true ? "yes" : "no"} />
-                  </td>
-                  <td className="px-4 py-3.5 font-bold text-slate-900">{money(b.totalAmount)}</td>
-                  <td className="px-4 py-3.5">
-                    <Link
-                      to={`/admin/bookings/${b.id}`}
-                      className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
-                    >
-                      <span>View details</span>
-                    </Link>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-
-        {!data && !error && (
-          <p role="status" className="p-8 text-center text-xs text-slate-500">
-            Loading bookings...
-          </p>
-        )}
-        {data && !rows.length && (
-          <p className="p-8 text-center text-xs text-slate-500">No matching bookings.</p>
-        )}
+        <ReusableTable
+          columns={bookingColumns}
+          data={rows}
+          getRowKey={(b) => b.id}
+          isLoading={!data && !error}
+          skeletonRows={5}
+          emptyMessage="No matching bookings."
+          className="border-0 shadow-none rounded-none"
+        />
       </div>
 
       {cursor && (
@@ -548,6 +559,65 @@ export function AdminSupportPage() {
   const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+
+  const ticketColumns = useMemo<ColumnDef<Data>[]>(
+    () => [
+      {
+        id: "ticket",
+        header: "Ticket / subject",
+        sortable: true,
+        sortKey: "subject",
+        cell: ({ row }) => (
+          <div>
+            <Link
+              to={`/admin/support/${row.id}`}
+              className="font-bold text-[#1b2e4b] hover:underline"
+            >
+              {row.subject}
+            </Link>
+            <p className="font-mono text-[10px] text-slate-400">{row.id}</p>
+          </div>
+        ),
+      },
+      {
+        id: "requester",
+        header: "Requester",
+        sortable: true,
+        sortKey: "name",
+        cell: ({ row }) => (
+          <div className="font-medium text-slate-800">
+            <p>{row.name}</p>
+            <p className="font-mono text-[10px] text-slate-400">{row.email}</p>
+          </div>
+        ),
+      },
+      {
+        accessorKey: "status",
+        header: "Status",
+        sortable: true,
+        cell: ({ row }) => <Badge value={row.status} />,
+      },
+      {
+        accessorKey: "priority",
+        header: "Priority",
+        sortable: true,
+        cell: ({ row }) => (
+          <span className="capitalize font-medium text-slate-700">
+            {row.priority ?? "normal"}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "updatedAt",
+        header: "Updated",
+        sortable: true,
+        cell: ({ row }) => <span className="text-slate-500">{row.updatedAt}</span>,
+      },
+    ],
+    [],
+  );
 
   if (params.get("record")) {
     return <Navigate replace to={`/admin/support/${encodeURIComponent(params.get("record")!)}`} />;
@@ -647,54 +717,28 @@ export function AdminSupportPage() {
 
       {/* Tickets Table */}
       <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs">
-        <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
-            <thead className="bg-slate-50/80 font-semibold uppercase tracking-wider text-slate-600">
-              <tr>
-                {["Ticket / subject", "Requester", "Status", "Priority", "Updated"].map((s) => (
-                  <th key={s} className="px-4 py-3.5">
-                    {s}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 bg-white">
-              {data?.rows.map((t: Data) => (
-                <tr key={t.id} className="transition-colors hover:bg-slate-50/70">
-                  <td className="px-4 py-3.5">
-                    <Link
-                      to={`/admin/support/${t.id}`}
-                      className="font-bold text-[#1b2e4b] hover:underline"
-                    >
-                      {t.subject}
-                    </Link>
-                    <p className="font-mono text-[10px] text-slate-400">{t.id}</p>
-                  </td>
-                  <td className="px-4 py-3.5 font-medium text-slate-800">
-                    <p>{t.name}</p>
-                    <p className="font-mono text-[10px] text-slate-400">{t.email}</p>
-                  </td>
-                  <td className="px-4 py-3.5">
-                    <Badge value={t.status} />
-                  </td>
-                  <td className="px-4 py-3.5 capitalize font-medium text-slate-700">
-                    {t.priority ?? "normal"}
-                  </td>
-                  <td className="px-4 py-3.5 text-slate-500">{t.updatedAt}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-
-        {!data && !error && (
-          <p role="status" className="p-8 text-center text-xs text-slate-500">
-            Loading tickets...
-          </p>
-        )}
-        {data && !data.rows.length && (
-          <p className="p-8 text-center text-xs text-slate-500">No support tickets yet.</p>
-        )}
+        <ReusableTable
+          columns={ticketColumns}
+          data={data?.rows ?? []}
+          getRowKey={(t) => t.id}
+          isLoading={!data && !error}
+          skeletonRows={5}
+          emptyMessage="No support tickets yet."
+          className="border-0 shadow-none rounded-none"
+          paginationMode="client"
+          pagination={{
+            currentPage,
+            pageSize,
+            totalRecords: data?.rows?.length ?? 0,
+            onPageChange: setCurrentPage,
+            onPageSizeChange: (size) => {
+              setPageSize(size);
+              setCurrentPage(1);
+            },
+            showPageSizeSelector: (data?.rows?.length ?? 0) > 5,
+            pageSizeOptions: [5, 10, 20, 50],
+          }}
+        />
       </div>
     </Shell>
   );
@@ -1004,6 +1048,12 @@ function FinanceTable({
 }) {
   const { data, error, refresh } = useRecord(action);
   const [filter, setFilter] = useState("");
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [filter]);
 
   const rows = ((data?.rows ?? []) as Data[]).filter((row) => {
     if (!filter.trim()) return true;
@@ -1023,6 +1073,77 @@ function FinanceTable({
       .toLowerCase()
       .includes(filter.trim().toLowerCase());
   });
+
+  const columns = useMemo<ColumnDef<Data>[]>(
+    () => [
+      {
+        id: "id",
+        header: refund ? "Refund" : "Payment",
+        sortable: true,
+        sortKey: "id",
+        cell: ({ row }) => (
+          <div>
+            <p className="font-bold text-slate-900">{row.id}</p>
+            <p className="text-[10px] text-slate-400">{readable(row.createdAt)}</p>
+          </div>
+        ),
+      },
+      {
+        id: "booking",
+        header: "Booking",
+        sortable: true,
+        sortKey: "bookingReference",
+        cell: ({ row }) => (
+          <div>
+            <p className="font-semibold text-slate-800">{row.bookingReference}</p>
+            <p className="font-mono text-[10px] text-slate-400">{row.bookingId}</p>
+          </div>
+        ),
+      },
+      {
+        accessorKey: "amountRupees",
+        header: "Amount",
+        sortable: true,
+        cell: ({ row }) => (
+          <div>
+            <p className="font-bold text-slate-900">{money(row.amountRupees)}</p>
+            <p className="text-[10px] text-slate-400">{row.currency ?? "INR"}</p>
+          </div>
+        ),
+      },
+      {
+        id: "status",
+        header: refund ? "Status" : "Payment status",
+        sortable: true,
+        sortKey: refund ? "status" : "paymentStatus",
+        cell: ({ row }) => (
+          <div>
+            <Badge value={refund ? row.status : row.paymentStatus} />
+            <p className="mt-0.5 text-[11px] text-slate-500">
+              Booking: {readable(row.bookingStatus)}
+            </p>
+          </div>
+        ),
+      },
+      {
+        id: "provider",
+        header: refund ? "Provider reference" : "Provider references",
+        cell: ({ row }) => (
+          <div className="font-mono text-[11px] text-slate-600">
+            {refund ? (
+              row.refundId ?? "Not recorded"
+            ) : (
+              <>
+                <p>Order: {row.razorpayOrderId ?? "Not recorded"}</p>
+                <p>Payment: {row.razorpayPaymentId ?? "Not recorded"}</p>
+              </>
+            )}
+          </div>
+        ),
+      },
+    ],
+    [refund],
+  );
 
   return (
     <Shell title={title} error={error}>
@@ -1085,65 +1206,28 @@ function FinanceTable({
 
       {/* Main Table */}
       <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs">
-        <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
-            <thead className="bg-slate-50/80 font-semibold uppercase tracking-wider text-slate-600">
-              <tr>
-                {(refund
-                  ? ["Refund", "Booking", "Amount", "Status", "Provider reference"]
-                  : ["Payment", "Booking", "Amount", "Payment status", "Provider references"]
-                ).map((label) => (
-                  <th key={label} className="px-4 py-3.5">
-                    {label}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 bg-white">
-              {rows.map((row) => (
-                <tr key={row.id} className="transition-colors hover:bg-slate-50/70">
-                  <td className="px-4 py-3.5">
-                    <p className="font-bold text-slate-900">{row.id}</p>
-                    <p className="text-[10px] text-slate-400">{readable(row.createdAt)}</p>
-                  </td>
-                  <td className="px-4 py-3.5">
-                    <p className="font-semibold text-slate-800">{row.bookingReference}</p>
-                    <p className="font-mono text-[10px] text-slate-400">{row.bookingId}</p>
-                  </td>
-                  <td className="px-4 py-3.5">
-                    <p className="font-bold text-slate-900">{money(row.amountRupees)}</p>
-                    <p className="text-[10px] text-slate-400">{row.currency ?? "INR"}</p>
-                  </td>
-                  <td className="px-4 py-3.5">
-                    <Badge value={refund ? row.status : row.paymentStatus} />
-                    <p className="mt-0.5 text-[11px] text-slate-500">
-                      Booking: {readable(row.bookingStatus)}
-                    </p>
-                  </td>
-                  <td className="px-4 py-3.5 font-mono text-[11px] text-slate-600">
-                    {refund ? (
-                      row.refundId ?? "Not recorded"
-                    ) : (
-                      <>
-                        <p>Order: {row.razorpayOrderId ?? "Not recorded"}</p>
-                        <p>Payment: {row.razorpayPaymentId ?? "Not recorded"}</p>
-                      </>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-
-        {!data && !error && (
-          <p role="status" className="p-8 text-center text-xs text-slate-500">
-            Loading records...
-          </p>
-        )}
-        {data && !rows.length && (
-          <p className="p-8 text-center text-xs text-slate-500">No records found.</p>
-        )}
+        <ReusableTable
+          columns={columns}
+          data={rows}
+          getRowKey={(row) => row.id}
+          isLoading={!data && !error}
+          skeletonRows={5}
+          emptyMessage="No records found."
+          className="border-0 shadow-none rounded-none"
+          paginationMode="client"
+          pagination={{
+            currentPage,
+            pageSize,
+            totalRecords: rows.length,
+            onPageChange: setCurrentPage,
+            onPageSizeChange: (size) => {
+              setPageSize(size);
+              setCurrentPage(1);
+            },
+            showPageSizeSelector: rows.length > 5,
+            pageSizeOptions: [5, 10, 20, 50],
+          }}
+        />
       </div>
     </Shell>
   );
@@ -1298,7 +1382,8 @@ export function AdminPayoutsPage() {
             type="button"
             onClick={downloadReport}
             disabled={!filteredRows.length}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-xs hover:bg-slate-50 disabled:opacity-50"
+            title={!filteredRows.length ? "No transactions to export" : undefined}
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-xs hover:bg-slate-50 disabled:opacity-50 active:scale-95"
           >
             <Download className="h-3.5 w-3.5 text-slate-400" />
             <span>Download report</span>

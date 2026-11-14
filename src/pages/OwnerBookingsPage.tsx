@@ -495,8 +495,9 @@ export function OwnerBookingsPage() {
                             <button
                               type="button"
                               disabled={isBusy || inputCode.length !== 6}
+                              title={inputCode.length !== 6 ? "Enter the complete 6-digit check-in code" : undefined}
                               onClick={() => void checkIn(booking.id)}
-                              className="inline-flex items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[#243d64] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400"
+                              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[#243d64] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400 active:scale-95"
                             >
                               {isBusy ? (
                                 <Loader2 className="h-3.5 w-3.5 animate-spin" />

@@ -10,8 +10,9 @@ import {
 } from "@/lib/roles";
 import type { CustomStaffRole, StaffRole, UserRole } from "@/types/firestore";
 import { collection, getDocs } from "firebase/firestore";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { ColumnDef, ReusableTable } from "@/components/common/table";
 import {
   AlertCircle,
   Check,
@@ -117,6 +118,55 @@ export function RoleManagementPage() {
     ...defaultPermissions.operations_admin,
   ]);
   const [savingPermissions, setSavingPermissions] = useState(false);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+
+  const columns = useMemo<ColumnDef<UserRow>[]>(
+    () => [
+      {
+        accessorKey: "displayName",
+        header: "User",
+        sortable: true,
+        cell: ({ row }) => (
+          <Link
+            to={`/admin/staff/${row.id}`}
+            className="inline-flex items-center gap-1.5 font-bold text-[#1b2e4b] hover:underline"
+          >
+            <span>{row.displayName}</span>
+            <ExternalLink className="h-3 w-3 text-slate-400" />
+          </Link>
+        ),
+      },
+      {
+        accessorKey: "email",
+        header: "Email",
+        sortable: true,
+        cell: ({ row }) => <span className="font-mono text-slate-500">{row.email}</span>,
+      },
+      {
+        id: "role",
+        header: "Role",
+        sortable: true,
+        sortKey: "role",
+        cell: ({ row }) => (
+          <select
+            aria-label={`Role for ${row.email}`}
+            disabled={saving === row.id}
+            value={row.role}
+            onChange={(event) => void updateRole(row, event.target.value as UserRole)}
+            className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs capitalize text-slate-800 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
+          >
+            {[...staffRoles, ...customRoles].map((role) => (
+              <option key={role} value={role}>
+                {roleLabel(role)}
+              </option>
+            ))}
+          </select>
+        ),
+      },
+    ],
+    [customRoles, saving],
+  );
 
   useEffect(() => {
     if (!firestore) return;
@@ -365,7 +415,7 @@ export function RoleManagementPage() {
                 type="button"
                 onClick={() => void createRole()}
                 disabled={savingPermissions}
-                className="rounded-xl bg-[#1b2e4b] px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#243d64] disabled:opacity-50"
+                className="min-h-[38px] rounded-xl bg-[#1b2e4b] px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#243d64] disabled:opacity-50 active:scale-98"
               >
                 Create role
               </button>
@@ -416,7 +466,7 @@ export function RoleManagementPage() {
             type="button"
             onClick={() => void savePermissions()}
             disabled={savingPermissions}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#243d64] disabled:opacity-50"
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#243d64] disabled:opacity-50 active:scale-98"
           >
             <Save className="h-3.5 w-3.5" />
             <span>{savingPermissions ? "Saving permissions..." : "Save permissions"}</span>
@@ -432,7 +482,7 @@ export function RoleManagementPage() {
               )
             }
             disabled={savingPermissions}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 active:scale-98"
           >
             <RotateCcw className="h-3.5 w-3.5 text-slate-400" />
             <span>Restore default access</span>
@@ -448,48 +498,26 @@ export function RoleManagementPage() {
             Active staff profiles and their assigned server-enforced roles.
           </p>
         </div>
-        <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
-            <thead className="bg-slate-50/80 font-semibold uppercase tracking-wider text-slate-600">
-              <tr>
-                <th className="px-4 py-3.5">User</th>
-                <th className="px-4 py-3.5">Email</th>
-                <th className="px-4 py-3.5">Role</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 bg-white">
-              {users.map((user) => (
-                <tr key={user.id} className="hover:bg-slate-50/70 transition-colors">
-                  <td className="px-4 py-3.5 font-bold text-slate-900">
-                    <Link
-                      to={`/admin/staff/${user.id}`}
-                      className="inline-flex items-center gap-1.5 text-[#1b2e4b] hover:underline"
-                    >
-                      <span>{user.displayName}</span>
-                      <ExternalLink className="h-3 w-3 text-slate-400" />
-                    </Link>
-                  </td>
-                  <td className="px-4 py-3.5 font-mono text-slate-500">{user.email}</td>
-                  <td className="px-4 py-3.5">
-                    <select
-                      aria-label={`Role for ${user.email}`}
-                      disabled={saving === user.id}
-                      value={user.role}
-                      onChange={(event) => void updateRole(user, event.target.value as UserRole)}
-                      className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs capitalize text-slate-800 disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
-                    >
-                      {[...staffRoles, ...customRoles].map((role) => (
-                        <option key={role} value={role}>
-                          {roleLabel(role)}
-                        </option>
-                      ))}
-                    </select>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <ReusableTable
+          columns={columns}
+          data={users}
+          getRowKey={(row) => row.id}
+          emptyMessage="No staff members assigned."
+          className="border-0 shadow-none rounded-none"
+          paginationMode="client"
+          pagination={{
+            currentPage,
+            pageSize,
+            totalRecords: users.length,
+            onPageChange: setCurrentPage,
+            onPageSizeChange: (size) => {
+              setPageSize(size);
+              setCurrentPage(1);
+            },
+            showPageSizeSelector: users.length > 5,
+            pageSizeOptions: [5, 10, 20, 50],
+          }}
+        />
       </div>
     </div>
   );

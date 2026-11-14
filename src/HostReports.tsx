@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { OwnerShell } from "@/layouts/OwnerShell";
 import { subscribeToHostBookings, type LiveHostBooking } from "./hostReportsData";
+import { ColumnDef, ReusableTable } from "@/components/common/table";
 import {
   ArrowUpRight,
   BarChart3,
@@ -83,6 +84,8 @@ export default function HostReports() {
   const [activeTab, setActiveTab] = useState<"Overview" | "Bookings" | "Payments">("Overview");
   const [liveRows, setLiveRows] = useState<LiveHostBooking[]>([]);
   const [dataSource, setDataSource] = useState<"live" | "sample">("sample");
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
 
   useEffect(() => {
     return subscribeToHostBookings(
@@ -104,6 +107,77 @@ export default function HostReports() {
   const pending = reportRows
     .filter((row) => row.status === "Pending")
     .reduce((sum, row) => sum + row.payout, 0);
+
+  const columns = useMemo<ColumnDef<BookingReport>[]>(
+    () => [
+      {
+        accessorKey: "id",
+        header: "Booking ID",
+        sortable: true,
+        cell: ({ row }) => <span className="font-mono font-bold text-[#1b2e4b]">{row.id}</span>,
+      },
+      {
+        id: "guestProperty",
+        header: "Guest & Property",
+        sortable: true,
+        sortKey: "guest",
+        cell: ({ row }) => (
+          <div>
+            <p className="font-semibold text-slate-900">{row.guest}</p>
+            <p className="mt-0.5 text-xs text-slate-500">{row.property}</p>
+          </div>
+        ),
+      },
+      {
+        accessorKey: "dates",
+        header: "Stay Dates",
+        sortable: true,
+        cell: ({ row }) => (
+          <span className="flex items-center gap-1.5 text-slate-600">
+            <Calendar className="h-3.5 w-3.5 text-slate-400" />
+            {row.dates}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "gross",
+        header: "Gross",
+        align: "right",
+        sortable: true,
+        cell: ({ row }) => <span className="font-medium text-slate-700">{money(row.gross)}</span>,
+      },
+      {
+        id: "commissionOrPayout",
+        header: activeTab === "Payments" ? "Commission" : "Host Payout",
+        align: "right",
+        sortable: true,
+        cell: ({ row }) => (
+          <span className="font-bold text-emerald-700">
+            {money(activeTab === "Payments" ? row.commission : row.payout)}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "status",
+        header: "Status",
+        align: "center",
+        sortable: true,
+        cell: ({ row }) => (
+          <span
+            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
+              row.status === "Paid"
+                ? "border border-emerald-200 bg-emerald-50 text-emerald-700"
+                : "border border-amber-200 bg-amber-50 text-amber-800"
+            }`}
+          >
+            <span className="h-1.5 w-1.5 rounded-full bg-current" />
+            {row.status}
+          </span>
+        ),
+      },
+    ],
+    [activeTab],
+  );
 
   const exportReport = () => {
     const header = "Booking ID,Guest,Property,Dates,Status,Gross,Commission,Host Payout";
@@ -396,63 +470,32 @@ export default function HostReports() {
             <button
               type="button"
               onClick={exportReport}
-              className="text-xs font-semibold text-[#1b2e4b] hover:underline"
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#1b2e4b] shadow-2xs hover:bg-slate-50 transition active:scale-95"
             >
               Download CSV
             </button>
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[700px] text-left text-xs sm:text-sm">
-              <thead className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                <tr>
-                  <th className="px-5 py-3.5">Booking ID</th>
-                  <th className="px-5 py-3.5">Guest & Property</th>
-                  <th className="px-5 py-3.5">Stay Dates</th>
-                  <th className="px-5 py-3.5 text-right">Gross</th>
-                  <th className="px-5 py-3.5 text-right font-bold">
-                    {activeTab === "Payments" ? "Commission" : "Host Payout"}
-                  </th>
-                  <th className="px-5 py-3.5 text-center">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {reportRows.map((row) => (
-                  <tr key={row.id} className="transition hover:bg-slate-50/60">
-                    <td className="px-5 py-4 font-mono font-bold text-[#1b2e4b]">{row.id}</td>
-                    <td className="px-5 py-4">
-                      <p className="font-semibold text-slate-900">{row.guest}</p>
-                      <p className="mt-0.5 text-xs text-slate-500">{row.property}</p>
-                    </td>
-                    <td className="px-5 py-4 text-slate-600">
-                      <span className="flex items-center gap-1.5">
-                        <Calendar className="h-3.5 w-3.5 text-slate-400" />
-                        {row.dates}
-                      </span>
-                    </td>
-                    <td className="px-5 py-4 text-right font-medium text-slate-700">
-                      {money(row.gross)}
-                    </td>
-                    <td className="px-5 py-4 text-right font-bold text-emerald-700">
-                      {money(activeTab === "Payments" ? row.commission : row.payout)}
-                    </td>
-                    <td className="px-5 py-4 text-center">
-                      <span
-                        className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-                          row.status === "Paid"
-                            ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                            : "bg-amber-50 text-amber-800 border border-amber-200"
-                        }`}
-                      >
-                        <span className="h-1.5 w-1.5 rounded-full bg-current" />
-                        {row.status}
-                      </span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+          <ReusableTable
+            columns={columns}
+            data={reportRows}
+            getRowKey={(row) => row.id}
+            emptyMessage="No booking records found for the selected filter."
+            className="border-0 shadow-none rounded-none"
+            paginationMode="client"
+            pagination={{
+              currentPage,
+              pageSize,
+              totalRecords: reportRows.length,
+              onPageChange: setCurrentPage,
+              onPageSizeChange: (size) => {
+                setPageSize(size);
+                setCurrentPage(1);
+              },
+              showPageSizeSelector: reportRows.length > 5,
+              pageSizeOptions: [5, 10, 20, 50],
+            }}
+          />
         </div>
 
         {/* Policy footer */}

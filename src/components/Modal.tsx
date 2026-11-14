@@ -1,17 +1,20 @@
 import { CloseIcon } from "@/components/icons";
 import { useEffect, useRef, type ReactNode } from "react";
+import { cn } from "@/lib/utils";
 
-type ModalProps = {
+export type ModalProps = {
   title: string;
   description?: string;
   onClose: () => void;
   children: ReactNode;
   wide?: boolean;
+  size?: "sm" | "md" | "lg" | "xl" | "full";
   fullScreen?: boolean;
   topBar?: ReactNode;
   hideHeader?: boolean;
   compact?: boolean;
   closeOnBackdrop?: boolean;
+  className?: string;
 };
 
 export function Modal({
@@ -20,18 +23,22 @@ export function Modal({
   onClose,
   children,
   wide = false,
+  size,
   fullScreen = false,
   topBar,
   hideHeader = false,
   compact = false,
   closeOnBackdrop = true,
+  className,
 }: ModalProps) {
   const dialog = useRef<HTMLDivElement>(null);
+
   useEffect(() => {
     const previous = document.activeElement;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     dialog.current?.focus();
+
     const trapFocus = (event: KeyboardEvent) => {
       if (event.key !== "Tab") return;
       const elements = Array.from(
@@ -63,6 +70,7 @@ export function Modal({
       if (previous instanceof HTMLElement) previous.focus();
     };
   }, []);
+
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
@@ -77,9 +85,22 @@ export function Modal({
     };
   }, [onClose]);
 
+  // Size mapping with compact, mobile-friendly max-widths
+  const sizeClass = size
+    ? {
+        sm: "max-w-sm",
+        md: "max-w-md",
+        lg: "max-w-lg",
+        xl: "max-w-2xl lg:max-w-3xl",
+        full: "max-w-5xl",
+      }[size]
+    : wide
+      ? "max-w-2xl lg:max-w-3xl"
+      : "max-w-md sm:max-w-lg";
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(10,18,35,0.6)] p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(10,18,35,0.6)] p-2 sm:p-4 backdrop-blur-xs overscroll-contain"
       role="presentation"
       onClick={() => {
         if (closeOnBackdrop) onClose();
@@ -92,25 +113,41 @@ export function Modal({
         aria-modal="true"
         aria-labelledby="modal-title"
         aria-describedby={description ? "modal-description" : undefined}
-        className={`${fullScreen ? "fixed inset-0 flex h-[100dvh] flex-col overflow-hidden" : `max-h-[90vh] overflow-y-auto ${wide ? "max-w-6xl" : "max-w-2xl"} rounded-[24px]`} w-full bg-white shadow-[0_30px_100px_rgba(10,18,35,0.3)] ${compact ? "p-3 sm:p-4" : "p-4 sm:p-5"}`}
+        className={cn(
+          "w-full bg-white shadow-[0_20px_60px_rgba(10,18,35,0.25)] flex flex-col transition-all duration-200",
+          fullScreen
+            ? "fixed inset-0 h-[100dvh] rounded-none overflow-hidden"
+            : cn(
+                "max-h-[calc(100dvh-1rem)] sm:max-h-[88dvh] rounded-2xl sm:rounded-3xl",
+                sizeClass,
+              ),
+          compact ? "p-3 sm:p-5" : "p-4 sm:p-6",
+          className,
+        )}
         onClick={(event) => event.stopPropagation()}
       >
         {topBar}
         {!hideHeader && (
           <div
-            className={`${topBar || compact ? "mb-3" : "mb-6"} flex shrink-0 items-start justify-between gap-4`}
+            className={cn(
+              "flex shrink-0 items-start justify-between gap-3 border-b border-slate-100/80 pb-3",
+              topBar || compact ? "mb-2" : "mb-4",
+            )}
           >
-            <div>
+            <div className="min-w-0 flex-1 pr-2">
               <h2
                 id="modal-title"
-                className={`font-display ${topBar ? "text-xl sm:text-2xl" : compact ? "text-2xl sm:text-3xl" : "text-3xl"} text-[var(--color-navy)]`}
+                className={cn(
+                  "font-display font-bold text-[var(--color-navy)] leading-snug break-words",
+                  topBar ? "text-lg sm:text-xl" : compact ? "text-lg sm:text-xl" : "text-xl sm:text-2xl",
+                )}
               >
                 {title}
               </h2>
               {description ? (
                 <p
                   id="modal-description"
-                  className="mt-2 max-w-xl text-sm leading-7 text-[var(--color-muted-text)]"
+                  className="mt-1 text-xs sm:text-sm leading-relaxed text-[var(--color-muted-text)] break-words"
                 >
                   {description}
                 </p>
@@ -119,15 +156,19 @@ export function Modal({
             <button
               type="button"
               onClick={onClose}
-              className="focus-ring rounded-full border border-[var(--color-border)] p-2 text-[var(--color-navy)] transition hover:bg-[var(--color-surface)]"
+              className="focus-ring flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-full border border-[var(--color-border)] text-[var(--color-navy)] transition hover:bg-[var(--color-surface)] active:scale-95"
               aria-label="Close dialog"
             >
               <CloseIcon />
             </button>
           </div>
         )}
-        {children}
+        <div className="flex-1 overflow-y-auto overscroll-contain pr-0.5 -mr-0.5">
+          {children}
+        </div>
       </div>
     </div>
   );
 }
+
+export default Modal;

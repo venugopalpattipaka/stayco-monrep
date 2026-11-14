@@ -125,8 +125,9 @@ function CounterRow({
           type="button"
           aria-label={`Decrease ${label}`}
           disabled={value <= minimum}
+          title={value <= minimum ? `Minimum ${minimum} reached` : undefined}
           onClick={() => onChange(value - 1)}
-          className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] grid h-8 w-8 place-items-center rounded-full border border-slate-300 text-lg font-semibold text-slate-900 disabled:cursor-not-allowed disabled:opacity-40"
+          className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] grid h-8 w-8 sm:h-9 sm:w-9 place-items-center rounded-full border border-slate-300 text-lg font-semibold text-slate-900 disabled:cursor-not-allowed disabled:opacity-40 active:scale-95"
         >
           -
         </button>
@@ -135,7 +136,7 @@ function CounterRow({
           type="button"
           aria-label={`Increase ${label}`}
           onClick={() => onChange(value + 1)}
-          className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] grid h-8 w-8 place-items-center rounded-full bg-[#1b2e4b] text-lg font-semibold !text-white"
+          className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] grid h-8 w-8 sm:h-9 sm:w-9 place-items-center rounded-full border border-slate-300 text-lg font-semibold text-slate-900 active:scale-95"
         >
           +
         </button>
@@ -837,12 +838,13 @@ export function OwnerOnboardingPage() {
                       <button
                         type="button"
                         disabled={property.units.length === 1}
+                        title={property.units.length === 1 ? "At least one unit is required" : undefined}
                         onClick={() =>
                           update({
                             units: property.units.filter((_, unitIndex) => unitIndex !== index),
                           })
                         }
-                        className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded-full border border-slate-300 px-3 py-2.5 text-sm font-semibold text-rose-700 disabled:cursor-not-allowed disabled:opacity-40"
+                        className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] min-h-[40px] rounded-xl sm:rounded-full border border-slate-300 px-3 py-2 text-xs sm:text-sm font-semibold text-rose-700 disabled:cursor-not-allowed disabled:opacity-40 active:scale-95"
                       >
                         Remove
                       </button>
@@ -984,6 +986,7 @@ export function OwnerOnboardingPage() {
                     key={index}
                     type="button"
                     disabled={isUploading || property.images.length >= 4}
+                    title={property.images.length >= 4 ? "Maximum 4 photos reached" : undefined}
                     onClick={() => fileInput.current?.click()}
                     className={`outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] relative grid aspect-square place-items-center overflow-hidden rounded-2xl border-2 border-dashed p-3 text-center ${index === 0 ? "border-[#1b2e4b] bg-[#f4f6ff]" : "border-slate-200 bg-white"}`}
                   >

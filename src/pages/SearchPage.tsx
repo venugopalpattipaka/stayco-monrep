@@ -337,6 +337,7 @@ export function SearchPage() {
           title="Refine your search"
           description="Choose the details that matter for your stay."
           onClose={() => setDrawerOpen(false)}
+          size="lg"
         >
           <SearchFiltersPanel
             filters={filters}

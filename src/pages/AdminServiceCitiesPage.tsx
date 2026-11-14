@@ -120,7 +120,7 @@ export function AdminServiceCitiesPage() {
         <button
           type="submit"
           disabled={busy === "add"}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-4 py-2.5 text-xs font-semibold text-white shadow-xs hover:bg-[#243d64] disabled:opacity-60"
+          className="inline-flex min-h-[40px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl bg-[#1b2e4b] px-4 py-2.5 text-xs font-semibold text-white shadow-xs hover:bg-[#243d64] disabled:opacity-60 active:scale-98"
         >
           <Plus className="h-3.5 w-3.5" />
           <span>{busy === "add" ? "Adding..." : "Add city"}</span>

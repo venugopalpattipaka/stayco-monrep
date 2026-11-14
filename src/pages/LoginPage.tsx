@@ -416,7 +416,8 @@ export function LoginPage() {
             <button
               type="submit"
               disabled={!isConfigured || isLoading || submitting}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#1b2e4b] px-4 py-2.5 text-xs font-semibold text-white shadow-xs outline-none transition duration-150 hover:bg-[#243d64] hover:shadow-sm active:scale-[0.99] focus-visible:ring-2 focus-visible:ring-[#1b2e4b] focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm"
+              title={!isConfigured ? "Authentication service is currently unavailable" : undefined}
+              className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#1b2e4b] px-4 py-2.5 text-xs font-semibold text-white shadow-xs outline-none transition duration-150 hover:bg-[#243d64] hover:shadow-sm active:scale-[0.99] focus-visible:ring-2 focus-visible:ring-[#1b2e4b] focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm"
             >
               {submitting ? (
                 <>

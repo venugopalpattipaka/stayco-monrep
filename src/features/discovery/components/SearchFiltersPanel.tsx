@@ -389,7 +389,8 @@ export function SearchFiltersPanel({ filters, onChange, onClear }: Props) {
                 setCustomAmenity("");
               }}
               disabled={!customAmenity.trim()}
-              className="flex items-center gap-1 rounded-xl bg-[#1b2e4b] px-3.5 py-2 text-xs font-semibold text-white shadow-xs outline-none transition hover:bg-[#243d64] focus-visible:ring-2 focus-visible:ring-[#1b2e4b] disabled:cursor-not-allowed disabled:opacity-50"
+              title={!customAmenity.trim() ? "Type an amenity name to add" : undefined}
+              className="flex min-h-[38px] items-center gap-1 rounded-xl bg-[#1b2e4b] px-3.5 py-2 text-xs font-semibold text-white shadow-xs outline-none transition hover:bg-[#243d64] focus-visible:ring-2 focus-visible:ring-[#1b2e4b] disabled:cursor-not-allowed disabled:opacity-50 active:scale-95"
             >
               <Plus className="h-3.5 w-3.5" />
               <span>Add</span>

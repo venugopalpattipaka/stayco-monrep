@@ -62,7 +62,8 @@ export function ForgotPasswordPage() {
         <button
           type="submit"
           disabled={!isConfigured}
-          className="focus-ring w-full rounded-full bg-[var(--color-navy)] px-5 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+          title={!isConfigured ? "Authentication service is currently unconfigured" : undefined}
+          className="focus-ring min-h-[44px] w-full rounded-xl sm:rounded-full bg-[var(--color-navy)] px-5 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50 transition active:scale-98"
         >
           Send reset link
         </button>

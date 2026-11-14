@@ -2,7 +2,8 @@ import { useAuth } from "@/features/auth/AuthProvider";
 import { OwnerShell } from "@/layouts/OwnerShell";
 import { createCoupon, listCoupons, type CouponRow } from "@/services/couponService";
 import { listOwnerProperties } from "@/services/ownerService";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { ColumnDef, ReusableTable } from "@/components/common/table";
 import {
   AlertCircle,
   Calendar,
@@ -24,6 +25,68 @@ export function CouponManagementPage({ hostMode = false }: { hostMode?: boolean 
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+
+  const columns = useMemo<ColumnDef<CouponRow>[]>(
+    () => [
+      {
+        accessorKey: "code",
+        header: "Code",
+        sortable: true,
+        cell: ({ row }) => (
+          <span className="font-mono font-bold text-slate-900">{row.code}</span>
+        ),
+      },
+      {
+        accessorKey: "scope",
+        header: "Scope",
+        sortable: true,
+        cell: ({ row }) => (
+          <span className="capitalize text-slate-700">
+            {row.scope === "platform" ? "All properties" : "Property coupon"}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "discountPercent",
+        header: "Discount",
+        sortable: true,
+        cell: ({ row }) => (
+          <span className="font-bold text-emerald-700">{row.discountPercent}%</span>
+        ),
+      },
+      {
+        accessorKey: "expiresAt",
+        header: "Expires",
+        sortable: true,
+        cell: ({ row }) => (
+          <span className="text-slate-500">
+            {row.expiresAt
+              ? new Intl.DateTimeFormat("en-IN", { dateStyle: "medium" }).format(row.expiresAt)
+              : "—"}
+          </span>
+        ),
+      },
+      {
+        accessorKey: "active",
+        header: "Status",
+        sortable: true,
+        cell: ({ row }) => (
+          <span
+            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+              row.active
+                ? "border border-emerald-200 bg-emerald-50 text-emerald-700"
+                : "border border-slate-200 bg-slate-100 text-slate-600"
+            }`}
+          >
+            {row.active ? "Active" : "Inactive"}
+          </span>
+        ),
+      },
+    ],
+    [],
+  );
 
   async function refresh() {
     try {
@@ -165,7 +228,7 @@ export function CouponManagementPage({ hostMode = false }: { hostMode?: boolean 
         <button
           type="submit"
           disabled={busy}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#243d64] disabled:opacity-50"
+          className="inline-flex min-h-[38px] w-full sm:w-auto items-center justify-center gap-1.5 rounded-xl bg-[#1b2e4b] px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#243d64] disabled:opacity-50 active:scale-98"
         >
           <Plus className="h-3.5 w-3.5" />
           <span>{busy ? "Issuing..." : "Issue coupon"}</span>
@@ -174,53 +237,26 @@ export function CouponManagementPage({ hostMode = false }: { hostMode?: boolean 
 
       {/* Coupons Table */}
       <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs">
-        <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
-            <thead className="bg-slate-50/80 font-semibold uppercase tracking-wider text-slate-600">
-              <tr>
-                <th className="px-4 py-3.5">Code</th>
-                <th className="px-4 py-3.5">Scope</th>
-                <th className="px-4 py-3.5">Discount</th>
-                <th className="px-4 py-3.5">Expires</th>
-                <th className="px-4 py-3.5">Status</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 bg-white">
-              {rows.map((row) => (
-                <tr key={row.id} className="hover:bg-slate-50/70 transition-colors">
-                  <td className="px-4 py-3.5 font-mono font-bold text-slate-900">{row.code}</td>
-                  <td className="px-4 py-3.5 capitalize text-slate-700">
-                    {row.scope === "platform" ? "All properties" : "Property coupon"}
-                  </td>
-                  <td className="px-4 py-3.5 font-bold text-emerald-700">
-                    {row.discountPercent}%
-                  </td>
-                  <td className="px-4 py-3.5 text-slate-500">
-                    {row.expiresAt
-                      ? new Intl.DateTimeFormat("en-IN", { dateStyle: "medium" }).format(
-                          row.expiresAt,
-                        )
-                      : "—"}
-                  </td>
-                  <td className="px-4 py-3.5">
-                    <span
-                      className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                        row.active
-                          ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
-                          : "bg-slate-100 text-slate-600 border border-slate-200"
-                      }`}
-                    >
-                      {row.active ? "Active" : "Inactive"}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        {!rows.length && (
-          <p className="p-8 text-center text-xs text-slate-500">No coupons issued yet.</p>
-        )}
+        <ReusableTable
+          columns={columns}
+          data={rows}
+          getRowKey={(row) => row.id}
+          emptyMessage="No coupons issued yet."
+          className="border-0 shadow-none rounded-none"
+          paginationMode="client"
+          pagination={{
+            currentPage,
+            pageSize,
+            totalRecords: rows.length,
+            onPageChange: setCurrentPage,
+            onPageSizeChange: (size) => {
+              setPageSize(size);
+              setCurrentPage(1);
+            },
+            showPageSizeSelector: rows.length > 5,
+            pageSizeOptions: [5, 10, 20, 50],
+          }}
+        />
       </div>
     </div>
   );

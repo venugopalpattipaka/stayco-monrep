@@ -38,6 +38,7 @@ import {
   decideBookingRequest,
   verifyBookingPayment,
   expireBookingHolds,
+  razorpayWebhook,
 } from "../src/index";
 import { Timestamp } from "firebase-admin/firestore";
 const input = {
@@ -56,6 +57,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date("2026-09-16T00:00:00Z"));
   vi.stubEnv("RAZORPAY_KEY_ID", "local-test");
   vi.stubEnv("RAZORPAY_KEY_SECRET", "local-test-secret");
+  vi.stubEnv("RAZORPAY_WEBHOOK_SECRET", "local-webhook-secret");
   state.db = memoryFirestore();
   state.payment = null;
   state.db.records.set("properties/p", {
@@ -133,4 +135,95 @@ it("expires unpaid holds and releases legacy property inventory", async () => {
   await expireBookingHolds.run({} as never);
   expect(state.db.records.get(`bookings/${result.bookingId}`).status).toBe("expired");
   expect(state.db.records.get("availabilityDays/p_2026-10-02").status).toBe("available");
+});
+it("rejects payment verification when signature is invalid", async () => {
+  state.db.records.get("properties/p").bookingMode = "instant";
+  const result = await createBooking.run(call(input));
+  const bookingId = result.bookingId;
+  state.payment = { order_id: "order_test", amount: 216000, currency: "INR", status: "captured" };
+  await expect(
+    verifyBookingPayment.run(
+      call({
+        bookingId,
+        razorpayOrderId: "order_test",
+        razorpayPaymentId: "payment_test",
+        razorpaySignature: "invalid_signature",
+      }),
+    ),
+  ).rejects.toThrow("Payment signature could not be verified");
+});
+it("gracefully queues refund when payment arrives after hold window expired", async () => {
+  state.db.records.get("properties/p").bookingMode = "instant";
+  const result = await createBooking.run(call(input));
+  const bookingId = result.bookingId;
+  state.db.records.get(`bookings/${bookingId}`).holdExpiresAt = Timestamp.fromMillis(
+    Date.now() - 10000,
+  );
+  state.payment = { order_id: "order_test", amount: 216000, currency: "INR", status: "captured" };
+  const razorpaySignature = createHmac("sha256", "local-test-secret")
+    .update("order_test|payment_test")
+    .digest("hex");
+  const outcome = await verifyBookingPayment.run(
+    call({
+      bookingId,
+      razorpayOrderId: "order_test",
+      razorpayPaymentId: "payment_test",
+      razorpaySignature,
+    }),
+  );
+  expect(outcome).toEqual({ bookingId, status: "refund_pending" });
+  expect(state.db.records.get(`bookings/${bookingId}`).status).toBe("refund_pending");
+  expect(state.db.records.get(`unitRefunds/${bookingId}`)).toMatchObject({
+    bookingId,
+    status: "pending",
+    amount: 216000,
+  });
+  expect(state.db.records.get(`bookingHolds/${bookingId}`).status).toBe("expired");
+});
+it("processes webhook payment.captured and handles duplicate webhooks idempotently", async () => {
+  state.db.records.get("properties/p").bookingMode = "instant";
+  const result = await createBooking.run(call(input));
+  const bookingId = result.bookingId;
+  state.payment = { order_id: "order_test", amount: 216000, currency: "INR", status: "captured" };
+  const payload = {
+    event: "payment.captured",
+    payload: {
+      payment: {
+        entity: {
+          id: "payment_webhook_test",
+          order_id: "order_test",
+          amount: 216000,
+          currency: "INR",
+          status: "captured",
+        },
+      },
+    },
+  };
+  const rawBody = Buffer.from(JSON.stringify(payload));
+  const sig = createHmac("sha256", "local-webhook-secret").update(rawBody).digest("hex");
+
+  let statusSent = 0;
+  let bodySent = "";
+  const req = {
+    method: "POST",
+    rawBody,
+    body: payload,
+    header: (name: string) => (name.toLowerCase() === "x-razorpay-signature" ? sig : undefined),
+  };
+  const res = {
+    status: (s: number) => {
+      statusSent = s;
+      return { send: (b: string) => { bodySent = b; } };
+    },
+  };
+
+  await (razorpayWebhook as any)(req, res);
+  expect(statusSent).toBe(200);
+  expect(bodySent).toBe("OK");
+  expect(state.db.records.get(`bookings/${bookingId}`).status).toBe("confirmed");
+
+  // Second delivery of the duplicate webhook
+  await (razorpayWebhook as any)(req, res);
+  expect(statusSent).toBe(200);
+  expect(bodySent).toBe("Duplicate.");
 });

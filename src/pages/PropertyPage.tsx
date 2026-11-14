@@ -15,15 +15,18 @@ import { propertyCoordinates } from "@/services/locationSearch";
 import { calculateQuote } from "@/services/pricing";
 import type { Property } from "@/types/property";
 import { formatINR, withCommission } from "@/utils/format";
+import { addIndiaDays, stayNights } from "@/utils/indiaDate";
 import {
   AlertCircle,
   ArrowRight,
   Bath,
   Bed,
+  Calendar,
   Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Home,
   LayoutGrid,
   MapPin,
@@ -38,14 +41,14 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 
 export function PropertyPage() {
   const { slug = "" } = useParams();
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const selectedCheckIn = searchParams.get("checkIn") ?? "";
   const selectedCheckOut = searchParams.get("checkOut") ?? "";
   const checkoutMode = searchParams.get("checkout") === "1";
@@ -64,9 +67,16 @@ export function PropertyPage() {
   const [adults, setAdults] = useState(selectedAdults);
   const [children, setChildren] = useState(selectedChildren);
   const [infants, setInfants] = useState(selectedInfants);
+
+  // Draft state for "Change dates & guests" Modal
+  const [draftCheckIn, setDraftCheckIn] = useState(selectedCheckIn);
+  const [draftCheckOut, setDraftCheckOut] = useState(selectedCheckOut);
   const [draftAdults, setDraftAdults] = useState(selectedAdults);
   const [draftChildren, setDraftChildren] = useState(selectedChildren);
   const [draftInfants, setDraftInfants] = useState(selectedInfants);
+
+  const [datesModalOpen, setDatesModalOpen] = useState(false);
+  const [amenitiesModalOpen, setAmenitiesModalOpen] = useState(false);
   const [guestPickerOpen, setGuestPickerOpen] = useState(false);
   const [photoIndex, setPhotoIndex] = useState<number | null>(null);
   const [galleryMode, setGalleryMode] = useState<"grid" | "single" | null>(null);
@@ -93,7 +103,6 @@ export function PropertyPage() {
     return query ? `?${query}` : "";
   })();
 
-  const activePropertyQuery = propertySearch.slice(1);
   const today = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Kolkata",
   }).format(new Date());
@@ -106,6 +115,8 @@ export function PropertyPage() {
     setAdults(selectedAdults);
     setChildren(selectedChildren);
     setInfants(selectedInfants);
+    setDraftCheckIn(selectedCheckIn);
+    setDraftCheckOut(selectedCheckOut);
     setDraftAdults(selectedAdults);
     setDraftChildren(selectedChildren);
     setDraftInfants(selectedInfants);
@@ -120,6 +131,67 @@ export function PropertyPage() {
     document.addEventListener("mousedown", closeGuestPicker);
     return () => document.removeEventListener("mousedown", closeGuestPicker);
   }, []);
+
+  const openDatesModal = () => {
+    setDraftCheckIn(checkIn || today);
+    setDraftCheckOut(checkOut || addIndiaDays(checkIn || today, 1));
+    setDraftAdults(adults);
+    setDraftChildren(children);
+    setDraftInfants(infants);
+    setDatesModalOpen(true);
+  };
+
+  const applyDatesModal = () => {
+    if (!draftCheckIn || !draftCheckOut) {
+      toast.error("Please select both check-in and check-out dates");
+      return;
+    }
+    if (draftCheckOut <= draftCheckIn) {
+      toast.error("Check-out date must be after check-in date");
+      return;
+    }
+    setCheckIn(draftCheckIn);
+    setCheckOut(draftCheckOut);
+    setAdults(draftAdults);
+    setChildren(draftChildren);
+    setInfants(draftInfants);
+
+    const nextGuests = draftAdults + draftChildren;
+    const params = new URLSearchParams(searchParams);
+    params.set("checkIn", draftCheckIn);
+    params.set("checkOut", draftCheckOut);
+    params.set("adults", String(draftAdults));
+    params.set("children", String(draftChildren));
+    params.set("infants", String(draftInfants));
+    params.set("guests", String(nextGuests));
+    setSearchParams(params, { replace: true });
+
+    setDatesModalOpen(false);
+    toast.success("Stay dates and guests updated");
+
+    setTimeout(() => {
+      const target = document.getElementById("availability") || document.getElementById("stay-search");
+      target?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }, 100);
+  };
+
+  const handleDateChange = (newCheckIn: string, newCheckOut: string) => {
+    let finalCheckOut = newCheckOut;
+    if (newCheckIn && (!newCheckOut || newCheckOut <= newCheckIn)) {
+      try {
+        finalCheckOut = addIndiaDays(newCheckIn, 1);
+      } catch {
+        finalCheckOut = newCheckIn;
+      }
+    }
+    setCheckIn(newCheckIn);
+    setCheckOut(finalCheckOut);
+
+    const params = new URLSearchParams(searchParams);
+    if (newCheckIn) params.set("checkIn", newCheckIn);
+    if (finalCheckOut) params.set("checkOut", finalCheckOut);
+    setSearchParams(params, { replace: true });
+  };
 
   if (isLoading) return <PropertyDetailSkeleton />;
 
@@ -156,9 +228,9 @@ export function PropertyPage() {
 
   const maxPropertyGuests = property.units?.length
     ? property.units.reduce(
-        (total, unit) => total + unit.maxGuests * Math.max(1, unit.quantity ?? 1),
-        0,
-      )
+      (total, unit) => total + unit.maxGuests * Math.max(1, unit.quantity ?? 1),
+      0,
+    )
     : property.guests;
 
   const recommended = (
@@ -169,14 +241,14 @@ export function PropertyPage() {
   const dateError =
     checkIn && checkOut
       ? validateStayRules(
-          checkIn,
-          checkOut,
-          {
-            minimumStay: property?.minimumStay ?? 1,
-            allowSameDayBooking: true,
-          },
-          today,
-        )
+        checkIn,
+        checkOut,
+        {
+          minimumStay: property?.minimumStay ?? 1,
+          allowSameDayBooking: true,
+        },
+        today,
+      )
       : null;
 
   if (checkIn && checkOut) {
@@ -202,10 +274,10 @@ export function PropertyPage() {
   const exactCoordinates = propertyCoordinates(property);
 
   const stayDetails = (
-    <section id="host" className="scroll-mt-28 border-t border-slate-200 pt-8">
+    <section id="host" className="scroll-mt-24 border-t border-slate-200 pt-6">
       <h2 className="text-xl font-bold text-slate-900 sm:text-2xl">Meet your host</h2>
-      <div className="mt-4 flex flex-col items-start gap-4 rounded-2xl border border-slate-200/90 bg-slate-50/60 p-5 sm:flex-row sm:p-6">
-        <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-[#1b2e4b] text-xl font-bold text-white shadow-xs">
+      <div className="mt-4 flex flex-col items-start gap-4 rounded-2xl border border-slate-200/80 bg-slate-50/60 p-4 sm:p-5 sm:flex-row">
+        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#1b2e4b] text-lg font-bold text-white shadow-xs">
           {property.host.name ? property.host.name.charAt(0).toUpperCase() : "H"}
         </div>
         <div className="min-w-0 flex-1">
@@ -215,10 +287,10 @@ export function PropertyPage() {
               {property.host.role || "Verified Host"}
             </span>
           </div>
-          <p className="mt-2 text-xs leading-relaxed text-slate-600 sm:text-sm">
+          <p className="mt-1.5 text-xs leading-relaxed text-slate-600 sm:text-sm">
             {property.host.note}
           </p>
-          <div className="mt-4 flex flex-wrap items-center gap-4 text-xs font-medium text-slate-500">
+          <div className="mt-3 flex flex-wrap items-center gap-4 text-xs font-medium text-slate-500">
             <span className="inline-flex items-center gap-1.5">
               <ShieldCheck className="h-4 w-4 text-emerald-600" />
               <span>Identity verified</span>
@@ -235,6 +307,194 @@ export function PropertyPage() {
 
   return (
     <>
+      {/* Change Dates & Guests Modal */}
+      {datesModalOpen && (
+        <Modal
+          title="Change dates & guests"
+          description={`Update your stay dates or party size for ${property.title}`}
+          onClose={() => setDatesModalOpen(false)}
+          wide
+        >
+          <div className="space-y-4 p-1">
+            {/* Destination / Property overview */}
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div className="flex items-start gap-2.5">
+                  <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                  <div>
+                    <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                      Destination & Property
+                    </span>
+                    <p className="text-sm font-bold text-slate-900">{property.title}</p>
+                    <p className="text-xs text-slate-500">{property.publicLocation || property.location}</p>
+                  </div>
+                </div>
+                <Link
+                  to={`/search?destination=${encodeURIComponent(property.location || property.region || "")}&checkIn=${encodeURIComponent(draftCheckIn || checkIn)}&checkOut=${encodeURIComponent(draftCheckOut || checkOut)}&adults=${draftAdults}&children=${draftChildren}&infants=${draftInfants}&guests=${draftAdults + draftChildren}`}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#1b2e4b] shadow-2xs hover:bg-slate-50 hover:border-slate-300"
+                >
+                  <span>Search other destinations</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              </div>
+            </div>
+
+            {/* Dates Selection */}
+            <div className="rounded-xl border border-slate-200 bg-white p-4">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 mb-3 flex items-center gap-1.5">
+                <Calendar className="h-4 w-4 text-[#1b2e4b]" />
+                <span>Select Dates</span>
+              </h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 focus-within:border-[#1b2e4b] focus-within:bg-white transition">
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    Check-in Date
+                  </label>
+                  <input
+                    aria-label="Check-in date"
+                    type="date"
+                    min={earliestCheckIn}
+                    value={draftCheckIn}
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setDraftCheckIn(next);
+                      if (next && (!draftCheckOut || draftCheckOut <= next)) {
+                        try {
+                          setDraftCheckOut(addIndiaDays(next, 1));
+                        } catch {
+                          setDraftCheckOut(next);
+                        }
+                      }
+                    }}
+                    className="mt-1 w-full bg-transparent text-sm font-semibold text-slate-900 outline-none cursor-pointer"
+                  />
+                </div>
+
+                <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 focus-within:border-[#1b2e4b] focus-within:bg-white transition">
+                  <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    Check-out Date
+                  </label>
+                  <input
+                    aria-label="Check-out date"
+                    type="date"
+                    min={draftCheckIn || earliestCheckIn}
+                    value={draftCheckOut}
+                    onChange={(e) => setDraftCheckOut(e.target.value)}
+                    className="mt-1 w-full bg-transparent text-sm font-semibold text-slate-900 outline-none cursor-pointer"
+                  />
+                </div>
+              </div>
+
+              {/* Night count or error */}
+              <div className="mt-3 flex items-center justify-between text-xs">
+                {draftCheckIn && draftCheckOut && draftCheckOut > draftCheckIn ? (
+                  <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
+                    <Check className="h-3.5 w-3.5" />
+                    <span>
+                      {stayNights(draftCheckIn, draftCheckOut)}{" "}
+                      {stayNights(draftCheckIn, draftCheckOut) === 1 ? "night stay" : "nights stay"}
+                    </span>
+                  </span>
+                ) : (
+                  <span className="text-slate-400">Please choose valid check-in and check-out dates</span>
+                )}
+                {property.minimumStay && property.minimumStay > 1 && (
+                  <span className="text-slate-500">Min. stay: {property.minimumStay} nights</span>
+                )}
+              </div>
+            </div>
+
+            {/* Guests Steppers */}
+            <div className="rounded-xl border border-slate-200 bg-white p-4">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 mb-2 flex items-center gap-1.5">
+                <Users className="h-4 w-4 text-[#1b2e4b]" />
+                <span>Guests & Occupancy</span>
+              </h3>
+              <GuestStepper
+                label="Adults"
+                detail="Ages 13 or above"
+                value={draftAdults}
+                onDecrease={() => setDraftAdults((value) => Math.max(1, value - 1))}
+                onIncrease={() =>
+                  setDraftAdults((value) =>
+                    value + draftChildren < maxPropertyGuests ? value + 1 : value,
+                  )
+                }
+                canDecrease={draftAdults > 1}
+                canIncrease={draftAdults + draftChildren < maxPropertyGuests}
+              />
+              <GuestStepper
+                label="Children"
+                detail="Ages 2-12"
+                value={draftChildren}
+                onDecrease={() => setDraftChildren((value) => Math.max(0, value - 1))}
+                onIncrease={() =>
+                  setDraftChildren((value) =>
+                    draftAdults + value < maxPropertyGuests ? value + 1 : value,
+                  )
+                }
+                canDecrease={draftChildren > 0}
+                canIncrease={draftAdults + draftChildren < maxPropertyGuests}
+              />
+              <GuestStepper
+                label="Infants"
+                detail="Under 2"
+                value={draftInfants}
+                onDecrease={() => setDraftInfants((value) => Math.max(0, value - 1))}
+                onIncrease={() => setDraftInfants((value) => Math.min(5, value + 1))}
+                canDecrease={draftInfants > 0}
+                canIncrease={draftInfants < 5}
+                last
+              />
+              <p className="mt-2.5 text-[11px] text-slate-400">
+                This stay accommodates up to {maxPropertyGuests} guests, excluding infants.
+              </p>
+            </div>
+
+            {/* Actions */}
+            <div className="flex items-center justify-end gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => setDatesModalOpen(false)}
+                className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 transition hover:bg-slate-50 hover:border-slate-300"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={applyDatesModal}
+                className="inline-flex items-center gap-2 rounded-xl bg-[#1b2e4b] px-5 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-[#243d64]"
+              >
+                <span>Apply & check availability</span>
+                <ArrowRight className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
+
+      {/* All Amenities Modal */}
+      {amenitiesModalOpen && (
+        <Modal
+          title="What this place offers"
+          description={`All amenities and facilities available at ${property.title}`}
+          onClose={() => setAmenitiesModalOpen(false)}
+          wide
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3 p-1">
+            {property.amenities.map((amenity) => (
+              <div
+                key={amenity}
+                className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50/60 p-3 text-xs sm:text-sm font-medium text-slate-800"
+              >
+                <AmenityIcon name={amenity} />
+                <span>{amenity}</span>
+              </div>
+            ))}
+          </div>
+        </Modal>
+      )}
+
       {/* Map Interactive FullScreen Modal */}
       {mapOpen && (
         <Modal title="Explore the area" fullScreen onClose={() => setMapOpen(false)}>
@@ -363,7 +623,7 @@ export function PropertyPage() {
         >
           {galleryMode === "grid" ? (
             <div className="min-h-0 flex-1 overflow-y-auto">
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
                 {galleryImages.map((src, index) => (
                   <button
                     key={`${src}:${index}`}
@@ -373,7 +633,7 @@ export function PropertyPage() {
                       setPhotoIndex(index);
                       setGalleryMode("single");
                     }}
-                    className="group relative aspect-[4/3] overflow-hidden rounded-xl border border-slate-200 bg-slate-100 outline-none transition hover:border-slate-300 focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
+                    className="group relative aspect-[4/3] max-h-40 overflow-hidden rounded-xl border border-slate-200 bg-slate-100 outline-none transition hover:border-slate-300 focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
                   >
                     <GalleryImage
                       src={src}
@@ -391,7 +651,7 @@ export function PropertyPage() {
                   key={galleryImages[photoIndex]}
                   src={galleryImages[photoIndex]}
                   alt={`${property.title}, photo ${photoIndex + 1}`}
-                  className="max-h-full max-w-full rounded-xl object-contain shadow-2xl"
+                  className="max-h-[65vh] sm:max-h-[75vh] max-w-full rounded-xl object-contain shadow-2xl"
                 />
                 {galleryImages.length > 1 && (
                   <>
@@ -445,11 +705,10 @@ export function PropertyPage() {
                     aria-label={`Show photo ${index + 1}`}
                     aria-pressed={photoIndex === index}
                     onClick={() => setPhotoIndex(index)}
-                    className={`h-14 w-20 shrink-0 overflow-hidden rounded-lg border-2 transition outline-none ${
-                      photoIndex === index
-                        ? "border-amber-400 shadow-sm opacity-100"
-                        : "border-transparent opacity-50 hover:opacity-100"
-                    }`}
+                    className={`h-14 w-20 shrink-0 overflow-hidden rounded-lg border-2 transition outline-none ${photoIndex === index
+                      ? "border-amber-400 shadow-sm opacity-100"
+                      : "border-transparent opacity-50 hover:opacity-100"
+                      }`}
                   >
                     <GalleryImage src={src} alt="" className="h-full w-full object-cover" />
                   </button>
@@ -461,9 +720,9 @@ export function PropertyPage() {
       )}
 
       {/* Main Page Container */}
-      <div className="mx-auto max-w-7xl px-4 py-4 sm:px-6 sm:py-6">
+      <div className="mx-auto max-w-7xl px-4 py-3 sm:px-6 sm:py-5">
         {/* Breadcrumb Navigation */}
-        <nav aria-label="Breadcrumb" className="mb-3 text-xs font-medium text-slate-500">
+        <nav aria-label="Breadcrumb" className="mb-2 text-xs font-medium text-slate-500">
           <ol className="flex flex-wrap items-center gap-1.5">
             <li>
               <Link
@@ -506,10 +765,10 @@ export function PropertyPage() {
         </nav>
 
         {/* Title Header with Badges & Action Buttons */}
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between pb-3">
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-start sm:justify-between pb-2">
           <div className="min-w-0">
             {/* Badges Row */}
-            <div className="mb-2 flex flex-wrap items-center gap-2">
+            <div className="mb-1.5 flex flex-wrap items-center gap-2">
               <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-bold text-[#1b2e4b]">
                 {property.type}
               </span>
@@ -537,11 +796,11 @@ export function PropertyPage() {
               )}
             </div>
 
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl lg:text-4xl">
+            <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
               {property.title}
             </h1>
 
-            <div className="mt-2 flex flex-wrap items-center gap-2 text-xs sm:text-sm text-slate-600">
+            <div className="mt-1 flex flex-wrap items-center gap-2 text-xs sm:text-sm text-slate-600">
               <span className="inline-flex items-center gap-1 text-slate-700">
                 <MapPin className="h-4 w-4 shrink-0 text-amber-600" />
                 <span className="font-medium">{property.location}</span>
@@ -558,7 +817,7 @@ export function PropertyPage() {
           </div>
 
           {/* Share & Wishlist Controls */}
-          <div className="flex items-center gap-2 self-start sm:self-auto shrink-0 pt-1">
+          <div className="flex items-center gap-2 self-start sm:self-auto shrink-0 pt-0.5">
             <button
               type="button"
               aria-label="Share property"
@@ -579,7 +838,7 @@ export function PropertyPage() {
                   }
                 }
               }}
-              className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-2xs outline-none transition hover:border-slate-300 hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
+              className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs outline-none transition hover:border-slate-300 hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
             >
               <Share2 className="h-3.5 w-3.5 text-slate-500" />
               <span>Share</span>
@@ -589,12 +848,12 @@ export function PropertyPage() {
           </div>
         </div>
 
-        {/* 5-Image Bento Gallery Hero */}
-        <div className="mt-4">
+        {/* Compact Photo Gallery Hero (~320-350px height) */}
+        <div className="mt-2.5">
           {galleryImages.length > 0 ? (
             <div className="relative">
-              {/* Desktop 5-image Bento Layout */}
-              <div className="hidden h-[420px] grid-cols-4 grid-rows-2 gap-2.5 overflow-hidden rounded-2xl md:grid lg:h-[480px]">
+              {/* Desktop 5-image Bento Layout - Compact Sizing */}
+              <div className="hidden h-[230px] grid-cols-4 grid-rows-2 gap-2 overflow-hidden rounded-xl md:grid lg:h-[270px]">
                 {/* Main Hero Photo (Takes 2 cols, 2 rows) */}
                 <button
                   type="button"
@@ -633,8 +892,8 @@ export function PropertyPage() {
                 ))}
               </div>
 
-              {/* Mobile Single Photo Showcase (< 768px) */}
-              <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl bg-slate-100 md:hidden sm:aspect-[16/10]">
+              {/* Mobile Single Photo Showcase (< 768px) - Compact Sizing */}
+              <div className="relative h-44 w-full overflow-hidden rounded-xl bg-slate-100 sm:h-52 md:hidden">
                 <button
                   type="button"
                   onClick={() => {
@@ -658,135 +917,167 @@ export function PropertyPage() {
                   setPhotoIndex(0);
                   setGalleryMode("grid");
                 }}
-                className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white/95 px-3.5 py-2 text-xs font-bold text-slate-800 shadow-md backdrop-blur-xs transition hover:bg-white focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
+                className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white/95 px-3 py-1.5 text-xs font-bold text-slate-800 shadow-md backdrop-blur-xs transition hover:bg-white focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
               >
                 <LayoutGrid className="h-3.5 w-3.5" />
                 <span>Show all {galleryImages.length} photos</span>
               </button>
             </div>
           ) : (
-            <div className="flex h-64 items-center justify-center rounded-2xl border border-slate-200 bg-slate-50 text-sm text-slate-400">
+            <div className="flex h-48 items-center justify-center rounded-2xl border border-slate-200 bg-slate-50 text-sm text-slate-400">
               Photos coming soon
             </div>
           )}
         </div>
 
+        {/* Interactive Search & Date Modification Bar */}
+        <div
+          id="stay-search-bar"
+          className="mt-3 rounded-2xl border border-slate-200/90 bg-white p-3 sm:p-4 shadow-sm"
+        >
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+            {/* Destination Pill */}
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-50 text-amber-700 border border-amber-200/60">
+                <MapPin className="h-4 w-4" />
+              </div>
+              <div className="min-w-0">
+                <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Destination
+                </span>
+                <div className="flex items-center gap-2">
+                  <span className="truncate text-xs sm:text-sm font-bold text-slate-900">
+                    {property.publicLocation || property.location}
+                  </span>
+                  <Link
+                    to={`/search?checkIn=${encodeURIComponent(checkIn)}&checkOut=${encodeURIComponent(checkOut)}&adults=${adults}&children=${children}&infants=${infants}&guests=${guests}`}
+                    className="shrink-0 text-xs font-semibold text-[#1b2e4b] underline hover:text-[#243d64]"
+                    title="Change destination"
+                  >
+                    Change
+                  </Link>
+                </div>
+              </div>
+            </div>
+
+            {/* Quick Dates & Guests Fields */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 flex-1 lg:max-w-2xl">
+              {/* Check-in */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-1.5 focus-within:border-[#1b2e4b] focus-within:bg-white transition">
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  Check-in
+                </label>
+                <input
+                  aria-label="Check-in date"
+                  type="date"
+                  min={earliestCheckIn}
+                  value={checkIn}
+                  onChange={(e) => handleDateChange(e.target.value, checkOut)}
+                  className="w-full bg-transparent text-xs font-semibold text-slate-900 outline-none cursor-pointer"
+                />
+              </div>
+
+              {/* Check-out */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-1.5 focus-within:border-[#1b2e4b] focus-within:bg-white transition">
+                <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  Check-out
+                </label>
+                <input
+                  aria-label="Check-out date"
+                  type="date"
+                  min={earliestCheckOut}
+                  value={checkOut}
+                  onChange={(e) => handleDateChange(checkIn, e.target.value)}
+                  className="w-full bg-transparent text-xs font-semibold text-slate-900 outline-none cursor-pointer"
+                />
+              </div>
+
+              {/* Guests trigger button */}
+              <button
+                type="button"
+                onClick={openDatesModal}
+                className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-1.5 text-left outline-none transition hover:bg-slate-100/70 focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
+              >
+                <div className="min-w-0">
+                  <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    Guests
+                  </span>
+                  <span className="block truncate text-xs font-semibold text-slate-900">
+                    {guestSummary(adults, children, infants)}
+                  </span>
+                </div>
+                <ChevronDown className="h-4 w-4 text-slate-400 shrink-0 ml-1" />
+              </button>
+            </div>
+
+            {/* Action button */}
+            <button
+              type="button"
+              onClick={openDatesModal}
+              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#1b2e4b] px-4 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-[#243d64] outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
+            >
+              <Calendar className="h-3.5 w-3.5" />
+              <span>Change dates & guests</span>
+            </button>
+          </div>
+        </div>
+
         {/* Section Navigation Tabs (In-page) */}
-        <div className="mt-6 border-b border-slate-200">
+        <div className="mt-4 border-b border-slate-200">
           <nav
             aria-label="Property sections"
-            className="flex items-center gap-1.5 overflow-x-auto pb-3 text-xs sm:text-sm font-semibold text-slate-600 no-scrollbar"
+            className="flex items-center gap-1.5 overflow-x-auto pb-2.5 text-xs sm:text-sm font-semibold text-slate-600 no-scrollbar"
           >
             {[
-              { id: "overview", label: "Overview", icon: Home },
               {
                 id: hasUnits ? "availability" : "stay-search",
                 label: hasUnits ? "Units & Prices" : "Reserve",
                 icon: Bed,
               },
+              { id: "overview", label: "Overview", icon: Home },
               { id: "facilities", label: "Facilities", icon: Sparkles },
-              { id: "host", label: "Host", icon: ShieldCheck },
-              { id: "house-rules", label: "House Rules", icon: Check },
               { id: "location", label: "Location", icon: MapPin },
-              { id: "cancellation-policy", label: "Cancellation", icon: ShieldCheck },
+              { id: "house-rules", label: "House Rules", icon: Check },
+              { id: "host", label: "Host", icon: ShieldCheck },
+              { id: "reviews", label: "Reviews", icon: Star },
             ].map(({ id, label, icon: TabIcon }) => (
               <a
                 key={id}
                 href={`#${id}`}
-                className="inline-flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
               >
-                <TabIcon className="h-4 w-4 text-slate-400" />
+                <TabIcon className="h-3.5 w-3.5 text-slate-400" />
                 <span>{label}</span>
               </a>
             ))}
           </nav>
         </div>
 
-        {/* Main Details and Booking Rail Layout */}
+        {/* Main Details and Booking Layout */}
         <div
           id="overview"
-          className={`mt-6 grid gap-10 ${
-            hasUnits ? "grid-cols-1" : "lg:grid-cols-[minmax(0,1fr)_380px]"
-          }`}
+          className={`mt-4 grid gap-6 ${hasUnits ? "grid-cols-1" : "lg:grid-cols-[minmax(0,1fr)_360px]"
+            }`}
         >
-          {/* Left Content Column */}
-          <div className="min-w-0 space-y-8">
-            {/* Quick Specs Overview */}
-            <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 pb-6 text-xs sm:text-sm text-slate-700">
-              <span className="inline-flex items-center gap-1.5 rounded-xl bg-slate-50 px-3 py-1.5 font-medium border border-slate-200">
-                <Users className="h-4 w-4 text-slate-500" />
-                <span>{maxPropertyGuests} guests</span>
-              </span>
-              <span className="inline-flex items-center gap-1.5 rounded-xl bg-slate-50 px-3 py-1.5 font-medium border border-slate-200">
-                <Bed className="h-4 w-4 text-slate-500" />
-                <span>
-                  {property.bedrooms} bedrooms · {property.beds} beds
-                </span>
-              </span>
-              <span className="inline-flex items-center gap-1.5 rounded-xl bg-slate-50 px-3 py-1.5 font-medium border border-slate-200">
-                <Bath className="h-4 w-4 text-slate-500" />
-                <span>{property.bathrooms} bathrooms</span>
-              </span>
-            </div>
-
-            {/* Description & Summary */}
-            <div className="space-y-3">
-              <h2 className="text-xl font-bold text-slate-900">About this stay</h2>
-              <p
-                className={`text-sm leading-relaxed text-slate-600 sm:text-base ${
-                  descriptionExpanded ? "" : "line-clamp-4 md:line-clamp-none"
-                }`}
-              >
-                {property.summary || property.description}
-              </p>
-              <button
-                type="button"
-                aria-expanded={descriptionExpanded}
-                onClick={() => setDescriptionExpanded((val) => !val)}
-                className="text-xs font-bold text-[#1b2e4b] underline underline-offset-2 outline-none hover:text-[#243d64] md:hidden"
-              >
-                {descriptionExpanded ? "Show less" : "Show more"}
-              </button>
-            </div>
-
-            {/* Amenities Section */}
-            <section id="facilities" className="scroll-mt-28 border-t border-slate-200 pt-8">
-              <h2 className="text-xl font-bold text-slate-900 sm:text-2xl">
-                What this place offers
-              </h2>
-              <div className="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-3">
-                {property.amenities.map((amenity) => (
-                  <div
-                    key={amenity}
-                    className="flex items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50/50 p-3 text-xs sm:text-sm font-medium text-slate-800"
-                  >
-                    <AmenityIcon name={amenity} />
-                    <span>{amenity}</span>
-                  </div>
-                ))}
-              </div>
-            </section>
-
-            {/* Host Section */}
-            {stayDetails}
-
-            {/* Individual Unit Picker (if property has inventory units) */}
+          {/* Main Content Flow */}
+          <div className="min-w-0 space-y-6">
+            {/* FIRST PRIORITY FOR MULTI-UNIT: Choose Your Unit (IndividualUnitPicker) */}
             {hasUnits && (
-              <section id="availability" className="scroll-mt-28 border-t border-slate-200 pt-8">
-                <div className="mb-6 flex flex-col sm:flex-row sm:items-end sm:justify-between gap-3">
+              <section id="availability" className="scroll-mt-24 pt-1">
+                <div className="mb-4 flex flex-col sm:flex-row sm:items-end sm:justify-between gap-2.5">
                   <div>
-                    <div className="inline-flex items-center gap-1.5 rounded-md bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700 mb-2">
+                    <div className="inline-flex items-center gap-1.5 rounded-md bg-blue-50 px-2.5 py-0.5 text-xs font-semibold text-blue-700 mb-1.5">
                       <Bed className="h-3.5 w-3.5" />
-                      <span>Available Inventory</span>
+                      <span>Available Inventory & Rates</span>
                     </div>
                     <h2 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
                       Choose your unit
                     </h2>
-                    <p className="mt-1 text-xs sm:text-sm text-slate-500">
+                    <p className="mt-0.5 text-xs sm:text-sm text-slate-500">
                       Select one or more available rooms or suites to accommodate your stay.
                     </p>
                   </div>
-                  <div className="inline-flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-1.5 text-xs font-medium text-emerald-800">
+                  <div className="inline-flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-1 text-xs font-medium text-emerald-800 self-start sm:self-auto">
                     <span className="h-2 w-2 rounded-full bg-emerald-500" />
                     <span>Instant booking available</span>
                   </div>
@@ -795,18 +1086,8 @@ export function PropertyPage() {
                   adults={adults}
                   children={children}
                   infants={infants}
-                  onResetSearch={() => {
-                    setCheckIn("");
-                    setCheckOut("");
-                    setAdults(2);
-                    setChildren(0);
-                    setInfants(0);
-                    setDraftAdults(2);
-                    setDraftChildren(0);
-                    setDraftInfants(0);
-                    setGuestPickerOpen(false);
-                    setSearchRevision((value) => value + 1);
-                  }}
+                  onResetSearch={openDatesModal}
+                  onChangeDates={openDatesModal}
                   propertyId={property.id}
                   propertyTitle={property.title}
                   fallbackImage={property.images[0]}
@@ -831,23 +1112,118 @@ export function PropertyPage() {
               </section>
             )}
 
-            {/* House Rules Section */}
-            <section id="house-rules" className="scroll-mt-28 border-t border-slate-200 pt-8">
-              <PropertyHouseRules
-                property={property}
-                availabilityAnchor={hasUnits ? "availability" : "stay-search"}
-              />
+            {/* Quick Specs Overview & About Stay */}
+            <div className={`space-y-4 ${hasUnits ? "border-t border-slate-200 pt-6" : ""}`}>
+              {/* Quick Specs Pills */}
+              <div className="flex flex-wrap items-center gap-2.5 text-xs sm:text-sm text-slate-700">
+                <span className="inline-flex items-center gap-1.5 rounded-xl bg-slate-50 px-3 py-1.5 font-medium border border-slate-200">
+                  <Users className="h-4 w-4 text-slate-500" />
+                  <span>{maxPropertyGuests} guests max</span>
+                </span>
+                <span className="inline-flex items-center gap-1.5 rounded-xl bg-slate-50 px-3 py-1.5 font-medium border border-slate-200">
+                  <Bed className="h-4 w-4 text-slate-500" />
+                  <span>
+                    {property.bedrooms} bedrooms · {property.beds} beds
+                  </span>
+                </span>
+                <span className="inline-flex items-center gap-1.5 rounded-xl bg-slate-50 px-3 py-1.5 font-medium border border-slate-200">
+                  <Bath className="h-4 w-4 text-slate-500" />
+                  <span>{property.bathrooms} bathrooms</span>
+                </span>
+                {property.checkIn && (
+                  <span className="inline-flex items-center gap-1.5 rounded-xl bg-slate-50 px-3 py-1.5 font-medium border border-slate-200">
+                    <Clock className="h-4 w-4 text-slate-500" />
+                    <span>Check-in: {property.checkIn}</span>
+                  </span>
+                )}
+                {property.checkOut && (
+                  <span className="inline-flex items-center gap-1.5 rounded-xl bg-slate-50 px-3 py-1.5 font-medium border border-slate-200">
+                    <Clock className="h-4 w-4 text-slate-500" />
+                    <span>Check-out: {property.checkOut}</span>
+                  </span>
+                )}
+              </div>
+
+              {/* Description & Summary */}
+              <div className="space-y-2">
+                <h2 className="text-xl font-bold text-slate-900">About this stay</h2>
+                <p
+                  className={`text-sm leading-relaxed text-slate-600 sm:text-base ${descriptionExpanded ? "" : "line-clamp-3 md:line-clamp-none"
+                    }`}
+                >
+                  {property.summary || property.description}
+                </p>
+                <button
+                  type="button"
+                  aria-expanded={descriptionExpanded}
+                  onClick={() => setDescriptionExpanded((val) => !val)}
+                  className="text-xs font-bold text-[#1b2e4b] underline underline-offset-2 outline-none hover:text-[#243d64] md:hidden"
+                >
+                  {descriptionExpanded ? "Show less" : "Show more"}
+                </button>
+              </div>
+            </div>
+
+            {/* Amenities Section - Compact Top 8 + Modal */}
+            <section id="facilities" className="scroll-mt-24 border-t border-slate-200 pt-6">
+              <div className="flex items-center justify-between">
+                <h2 className="text-xl font-bold text-slate-900 sm:text-2xl">
+                  What this place offers
+                </h2>
+                {property.amenities.length > 8 && (
+                  <button
+                    type="button"
+                    onClick={() => setAmenitiesModalOpen(true)}
+                    className="text-xs font-bold text-[#1b2e4b] underline underline-offset-2 hover:text-[#243d64]"
+                  >
+                    View all {property.amenities.length}
+                  </button>
+                )}
+              </div>
+              <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                {property.amenities.slice(0, 8).map((amenity) => (
+                  <div
+                    key={amenity}
+                    className="flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50/50 p-2.5 text-xs font-medium text-slate-800"
+                  >
+                    <AmenityIcon name={amenity} />
+                    <span className="truncate">{amenity}</span>
+                  </div>
+                ))}
+              </div>
+              {property.amenities.length > 8 && (
+                <button
+                  type="button"
+                  onClick={() => setAmenitiesModalOpen(true)}
+                  className="mt-3 inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-800 shadow-2xs hover:bg-slate-50 hover:border-slate-300"
+                >
+                  <Sparkles className="h-3.5 w-3.5 text-amber-500" />
+                  <span>Show all {property.amenities.length} amenities</span>
+                </button>
+              )}
             </section>
 
             {/* Location & Map Section */}
-            <section id="location" className="scroll-mt-28 border-t border-slate-200 pt-8">
-              <h2 className="text-xl font-bold text-slate-900 sm:text-2xl">Where you will stay</h2>
-              <div className="mt-2 flex items-center gap-1.5 text-xs sm:text-sm text-slate-600">
-                <MapPin className="h-4 w-4 shrink-0 text-amber-600" />
-                <span>{property.publicLocation || property.location}</span>
+            <section id="location" className="scroll-mt-24 border-t border-slate-200 pt-6">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-3">
+                <div>
+                  <h2 className="text-xl font-bold text-slate-900 sm:text-2xl">Where you will stay</h2>
+                  <div className="mt-1 flex items-center gap-1.5 text-xs sm:text-sm text-slate-600">
+                    <MapPin className="h-4 w-4 shrink-0 text-amber-600" />
+                    <span>{property.publicLocation || property.location}</span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setMapOpen(true)}
+                  className="self-start sm:self-auto inline-flex items-center gap-1.5 text-xs font-bold text-[#1b2e4b] underline hover:text-[#243d64]"
+                >
+                  <Navigation className="h-3.5 w-3.5" />
+                  <span>Open interactive map</span>
+                </button>
               </div>
 
-              <div className="mt-4 relative h-[260px] sm:h-[340px] overflow-hidden rounded-2xl border border-slate-200 bg-slate-100">
+              <div className="relative h-[220px] sm:h-[260px] overflow-hidden rounded-2xl border border-slate-200 bg-slate-100">
                 {exactCoordinates ? (
                   <GuestLocationMap
                     latitude={exactCoordinates.latitude}
@@ -865,56 +1241,76 @@ export function PropertyPage() {
                 <button
                   type="button"
                   onClick={() => setMapOpen(true)}
-                  className="absolute bottom-3 right-3 rounded-xl bg-[#1b2e4b] px-4 py-2 text-xs font-semibold text-white shadow-md transition hover:bg-[#243d64] focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
+                  className="absolute bottom-3 right-3 rounded-xl bg-[#1b2e4b] px-3.5 py-1.5 text-xs font-semibold text-white shadow-md transition hover:bg-[#243d64] focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
                 >
-                  Open interactive map
+                  Open map
                 </button>
               </div>
 
               {property.transportDetails && (
-                <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50/60 p-4">
+                <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50/60 p-3.5">
                   <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
                     <Navigation className="h-3.5 w-3.5 text-slate-500" />
                     <span>Getting there</span>
                   </h3>
-                  <p className="mt-1.5 text-xs sm:text-sm leading-relaxed text-slate-600 whitespace-pre-line">
+                  <p className="mt-1 text-xs sm:text-sm leading-relaxed text-slate-600 whitespace-pre-line">
                     {property.transportDetails}
                   </p>
                 </div>
               )}
             </section>
 
-            {/* Cancellation Policy Section */}
-            <section
-              id="cancellation-policy"
-              className="scroll-mt-28 border-t border-slate-200 pt-8"
-            >
-              <h2 className="text-xl font-bold text-slate-900 sm:text-2xl">Cancellation policy</h2>
-              <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50/60 p-5">
-                <div className="flex items-start gap-3">
-                  <ShieldCheck className="h-5 w-5 shrink-0 text-emerald-600 mt-0.5" />
+            {/* House Rules & Cancellation Policy - Side by Side on Desktop */}
+            <section id="house-rules" className="scroll-mt-24 border-t border-slate-200 pt-6">
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                {/* Left Card: House Rules */}
+                <div className="rounded-2xl border border-slate-200 bg-slate-50/40 p-4 sm:p-5">
+                  <PropertyHouseRules
+                    property={property}
+                    availabilityAnchor={hasUnits ? "availability" : "stay-search"}
+                  />
+                </div>
+
+                {/* Right Card: Cancellation Policy */}
+                <div
+                  id="cancellation-policy"
+                  className="rounded-2xl border border-slate-200 bg-slate-50/40 p-4 sm:p-5 flex flex-col justify-between"
+                >
                   <div>
-                    <h3 className="text-sm font-bold text-slate-900">
-                      {property.cancellationPolicy || "Flexible Cancellation"}
-                    </h3>
-                    <p className="mt-1 text-xs sm:text-sm text-slate-600 leading-relaxed">
-                      Cancel up to 48 hours prior to check-in for a full refund minus processing
-                      fees. Review house rules and dates prior to confirmation.
-                    </p>
+                    <div className="flex items-center gap-2 mb-3">
+                      <ShieldCheck className="h-5 w-5 text-emerald-600" />
+                      <h2 className="text-lg font-bold text-slate-900">Cancellation policy</h2>
+                    </div>
+                    <div className="rounded-xl border border-slate-200 bg-white p-3.5">
+                      <h3 className="text-sm font-bold text-slate-900">
+                        {property.cancellationPolicy || "Flexible Cancellation"}
+                      </h3>
+                      <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
+                        Cancel up to 48 hours prior to check-in for a full refund minus processing
+                        fees. Review house rules and dates prior to confirmation.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="mt-4 flex items-center gap-2 text-xs font-medium text-slate-500">
+                    <Check className="h-4 w-4 text-emerald-600" />
+                    <span>Verified policy protected by StayCo guarantees</span>
                   </div>
                 </div>
               </div>
             </section>
 
+            {/* Meet Your Host Section */}
+            {stayDetails}
+
             {/* Guest Reviews Section */}
-            <div className="border-t border-slate-200 pt-8">
+            <div id="reviews" className="scroll-mt-24 border-t border-slate-200 pt-6">
               <GuestReviews availabilityAnchor={hasUnits ? "availability" : "stay-search"} />
             </div>
           </div>
 
-          {/* Right Column: Sticky Booking Widget (Only when not multi-unit) */}
+          {/* Right Column: Sticky Booking Widget (Only when single-unit property) */}
           {!hasUnits && (
-            <aside id="stay-search" className="min-w-0 scroll-mt-28">
+            <aside id="stay-search" className="min-w-0 scroll-mt-24">
               <div className="sticky top-24 rounded-2xl border border-slate-200/90 bg-white p-5 sm:p-6 shadow-xl shadow-slate-900/5">
                 {/* Price Display */}
                 <div className="flex items-baseline justify-between border-b border-slate-100 pb-4">
@@ -959,7 +1355,7 @@ export function PropertyPage() {
                         type="date"
                         min={earliestCheckIn}
                         value={checkIn}
-                        onChange={(event) => setCheckIn(event.target.value)}
+                        onChange={(event) => handleDateChange(event.target.value, checkOut)}
                         className="w-full bg-transparent text-xs font-semibold text-slate-900 outline-none mt-0.5 cursor-pointer"
                       />
                     </label>
@@ -972,7 +1368,7 @@ export function PropertyPage() {
                         type="date"
                         min={earliestCheckOut}
                         value={checkOut}
-                        onChange={(event) => setCheckOut(event.target.value)}
+                        onChange={(event) => handleDateChange(checkIn, event.target.value)}
                         className="w-full bg-transparent text-xs font-semibold text-slate-900 outline-none mt-0.5 cursor-pointer"
                       />
                     </label>
@@ -995,9 +1391,8 @@ export function PropertyPage() {
                         </span>
                       </div>
                       <ChevronDown
-                        className={`h-4 w-4 text-slate-400 transition-transform duration-200 ${
-                          guestPickerOpen ? "rotate-180" : ""
-                        }`}
+                        className={`h-4 w-4 text-slate-400 transition-transform duration-200 ${guestPickerOpen ? "rotate-180" : ""
+                          }`}
                       />
                     </button>
 
@@ -1057,6 +1452,12 @@ export function PropertyPage() {
                             setAdults(draftAdults);
                             setChildren(draftChildren);
                             setInfants(draftInfants);
+                            const params = new URLSearchParams(searchParams);
+                            params.set("adults", String(draftAdults));
+                            params.set("children", String(draftChildren));
+                            params.set("infants", String(draftInfants));
+                            params.set("guests", String(draftAdults + draftChildren));
+                            setSearchParams(params, { replace: true });
                             setGuestPickerOpen(false);
                           }}
                           className="mt-3.5 w-full rounded-xl bg-[#1b2e4b] py-2 text-xs font-semibold text-white shadow-xs outline-none transition hover:bg-[#243d64] focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
@@ -1135,8 +1536,8 @@ export function PropertyPage() {
                 ) : (
                   <button
                     type="button"
-                    disabled
-                    className="mt-4 flex w-full items-center justify-center rounded-xl bg-slate-200 py-3 text-sm font-semibold text-slate-400 cursor-not-allowed"
+                    onClick={openDatesModal}
+                    className="mt-4 flex w-full items-center justify-center rounded-xl bg-[#1b2e4b] py-3 text-sm font-semibold text-white shadow-xs outline-none transition hover:bg-[#243d64]"
                   >
                     Select dates to reserve
                   </button>
@@ -1151,7 +1552,7 @@ export function PropertyPage() {
         </div>
 
         {/* More Stays to Consider Carousel */}
-        <section className="mt-14 border-t border-slate-200 pt-10">
+        <section className="mt-10 border-t border-slate-200 pt-8">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
               <p className="text-xs font-bold uppercase tracking-wider text-amber-700">
@@ -1205,7 +1606,7 @@ export function PropertyPage() {
             aria-label="More stays to consider"
             aria-roledescription="carousel"
             tabIndex={0}
-            className="mt-5 flex snap-x snap-mandatory gap-4 overflow-x-auto pb-4 outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
+            className="mt-4 flex snap-x snap-mandatory gap-4 overflow-x-auto pb-4 outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
           >
             {recommended.map((item) => (
               <div
@@ -1269,31 +1670,32 @@ function GuestStepper({
 }) {
   return (
     <div
-      className={`flex items-center justify-between py-3 ${
-        last ? "" : "border-b border-slate-100"
-      }`}
+      className={`flex items-center justify-between py-2.5 ${last ? "" : "border-b border-slate-100"
+        }`}
     >
       <div>
-        <p className="text-sm font-semibold text-slate-900">{label}</p>
-        <p className="text-xs text-slate-500">{detail}</p>
+        <p className="text-xs sm:text-sm font-semibold text-slate-900">{label}</p>
+        <p className="text-[11px] text-slate-500">{detail}</p>
       </div>
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-2.5">
         <button
           type="button"
           aria-label={`Decrease ${label}`}
           onClick={onDecrease}
           disabled={!canDecrease}
-          className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-slate-700 outline-none transition hover:border-slate-300 hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-[#1b2e4b] disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-slate-50"
+          title={!canDecrease ? `Minimum ${label.toLowerCase()} reached` : undefined}
+          className="flex h-8 w-8 sm:h-8 sm:w-8 items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-slate-700 outline-none transition hover:border-slate-300 hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-[#1b2e4b] disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-slate-50 active:scale-95"
         >
           <Minus className="h-3.5 w-3.5" />
         </button>
-        <span className="w-5 text-center text-sm font-bold text-slate-900">{value}</span>
+        <span className="w-5 text-center text-xs sm:text-sm font-bold text-slate-900">{value}</span>
         <button
           type="button"
           aria-label={`Increase ${label}`}
           onClick={onIncrease}
           disabled={!canIncrease}
-          className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-slate-700 outline-none transition hover:border-slate-300 hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-[#1b2e4b] disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-slate-50"
+          title={!canIncrease ? `Maximum ${label.toLowerCase()} reached` : undefined}
+          className="flex h-8 w-8 sm:h-8 sm:w-8 items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-slate-700 outline-none transition hover:border-slate-300 hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-[#1b2e4b] disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-slate-50 active:scale-95"
         >
           <Plus className="h-3.5 w-3.5" />
         </button>
