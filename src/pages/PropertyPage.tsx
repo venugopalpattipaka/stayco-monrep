@@ -1,6 +1,7 @@
 import AmenityIcon from "@/components/AmenityIcon";
 import GuestLocationMap from "@/components/GuestLocationMap";
-import GuestReviews from "@/components/GuestReviews";
+import GuestReviews, { type GuestReview } from "@/components/GuestReviews";
+import { getPropertyGuestReviews } from "@/services/reviewService";
 import IndividualUnitPicker from "@/components/IndividualUnitPicker";
 import { Modal } from "@/components/Modal";
 import { PropertyCard } from "@/components/PropertyCard";
@@ -82,6 +83,16 @@ export function PropertyPage() {
   const [galleryMode, setGalleryMode] = useState<"grid" | "single" | null>(null);
   const [mapOpen, setMapOpen] = useState(searchParams.get("map") === "1");
   const [shareMessage, setShareMessage] = useState("");
+  const [liveReviews, setLiveReviews] = useState<GuestReview[]>([]);
+
+  useEffect(() => {
+    if (!property?.id) return;
+    void getPropertyGuestReviews(property.id).then((revs) => {
+      if (revs && revs.length > 0) {
+        setLiveReviews(revs);
+      }
+    });
+  }, [property?.id]);
   const [searchRevision, setSearchRevision] = useState(0);
   const [descriptionExpanded, setDescriptionExpanded] = useState(false);
   const guestPickerRef = useRef<HTMLDivElement>(null);
@@ -1304,7 +1315,10 @@ export function PropertyPage() {
 
             {/* Guest Reviews Section */}
             <div id="reviews" className="scroll-mt-24 border-t border-slate-200 pt-6">
-              <GuestReviews availabilityAnchor={hasUnits ? "availability" : "stay-search"} />
+              <GuestReviews
+                reviews={liveReviews}
+                availabilityAnchor={hasUnits ? "availability" : "stay-search"}
+              />
             </div>
           </div>
 
@@ -1526,13 +1540,31 @@ export function PropertyPage() {
 
                 {/* Primary CTA Link to Checkout */}
                 {estimate && !dateError ? (
-                  <Link
-                    to={`/checkout/${property.id}?checkIn=${encodeURIComponent(checkIn)}&checkOut=${encodeURIComponent(checkOut)}&guests=${guests}&adults=${adults}&children=${children}&infants=${infants}&propertyTitle=${encodeURIComponent(property.title)}&bookingMode=${property.instantBook ? "instant" : "request"}`}
-                    className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-[#1b2e4b] py-3 text-sm font-semibold text-white shadow-xs outline-none transition duration-150 hover:bg-[#243d64] hover:shadow-md focus-visible:ring-2 focus-visible:ring-[#1b2e4b] active:scale-[0.99]"
-                  >
-                    <span>Continue to checkout</span>
-                    <ArrowRight className="h-4 w-4" />
-                  </Link>
+                  hasUnits ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target =
+                          document.getElementById("availability") ||
+                          document.getElementById("stay-units");
+                        if (target) {
+                          target.scrollIntoView({ behavior: "smooth", block: "start" });
+                        }
+                      }}
+                      className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-[#1b2e4b] py-3 text-sm font-semibold text-white shadow-xs outline-none transition duration-150 hover:bg-[#243d64] hover:shadow-md focus-visible:ring-2 focus-visible:ring-[#1b2e4b] active:scale-[0.99]"
+                    >
+                      <span>Select a unit to reserve</span>
+                      <ArrowRight className="h-4 w-4" />
+                    </button>
+                  ) : (
+                    <Link
+                      to={`/checkout/${property.id}?checkIn=${encodeURIComponent(checkIn)}&checkOut=${encodeURIComponent(checkOut)}&guests=${guests}&adults=${adults}&children=${children}&infants=${infants}&propertyTitle=${encodeURIComponent(property.title)}&bookingMode=${property.instantBook ? "instant" : "request"}`}
+                      className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-[#1b2e4b] py-3 text-sm font-semibold text-white shadow-xs outline-none transition duration-150 hover:bg-[#243d64] hover:shadow-md focus-visible:ring-2 focus-visible:ring-[#1b2e4b] active:scale-[0.99]"
+                    >
+                      <span>Continue to checkout</span>
+                      <ArrowRight className="h-4 w-4" />
+                    </Link>
+                  )
                 ) : (
                   <button
                     type="button"
@@ -1635,13 +1667,22 @@ export function PropertyPage() {
           <button
             type="button"
             onClick={() => {
+              if (checkIn && checkOut && hasUnits) {
+                const target =
+                  document.getElementById("availability") ||
+                  document.getElementById("stay-units");
+                if (target) {
+                  target.scrollIntoView({ behavior: "smooth", block: "start" });
+                  return;
+                }
+              }
               document
                 .getElementById("stay-search")
                 ?.scrollIntoView({ behavior: "smooth", block: "start" });
             }}
             className="rounded-xl bg-[#1b2e4b] px-5 py-2.5 text-xs font-semibold text-white shadow-xs outline-none transition hover:bg-[#243d64] focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
           >
-            {checkIn && checkOut ? "Reserve" : "Check dates"}
+            {checkIn && checkOut ? (hasUnits ? "Select unit" : "Reserve") : "Check dates"}
           </button>
         </div>
       )}

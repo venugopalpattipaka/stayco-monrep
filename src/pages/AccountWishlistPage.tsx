@@ -5,24 +5,78 @@ import { AccountShell } from "@/pages/AccountProfilePage";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { properties } from "@/data/properties";
 import { getWishlistItems } from "@/services/wishlistService";
+import { toProperty } from "@/services/propertyService";
+import { firestore } from "@/lib/firebase";
+import { doc, getDoc } from "firebase/firestore";
 import { useEffect, useState } from "react";
-import type { WishlistDocument } from "@/types/firestore";
+import type { Property } from "@/types/property";
+import type { OwnerPropertyDraft } from "@/types/firestore";
 
 export function AccountWishlistPage() {
   const { user } = useAuth();
-  const [items, setItems] = useState<WishlistDocument[] | null>(null);
+  const [savedProperties, setSavedProperties] = useState<Property[] | null>(null);
   const [error, setError] = useState("");
+
   useEffect(() => {
     if (!user) return;
-    getWishlistItems(user.uid)
-      .then(setItems)
-      .catch((reason: unknown) =>
-        setError(reason instanceof Error ? reason.message : "Could not load saved stays."),
-      );
+    let active = true;
+
+    async function loadWishlist() {
+      try {
+        const items = await getWishlistItems(user!.uid);
+        if (!active) return;
+
+        const resolved: Property[] = [];
+        const missingIds: string[] = [];
+
+        // First pass: match with static catalogue
+        for (const item of items) {
+          const match = properties.find((p) => p.id === item.propertyId);
+          if (match) {
+            resolved.push(match);
+          } else {
+            missingIds.push(item.propertyId);
+          }
+        }
+
+        // Second pass: fetch any dynamic Firestore properties
+        if (missingIds.length > 0 && firestore) {
+          const fetched = await Promise.all(
+            missingIds.map(async (propId) => {
+              try {
+                const snap = await getDoc(doc(firestore!, "properties", propId));
+                if (snap.exists()) {
+                  return toProperty(snap.id, snap.data() as OwnerPropertyDraft & Record<string, unknown>);
+                }
+              } catch {
+                // Ignore individual fetch failure
+              }
+              return null;
+            }),
+          );
+
+          for (const p of fetched) {
+            if (p) resolved.push(p);
+          }
+        }
+
+        if (active) {
+          setSavedProperties(resolved);
+        }
+      } catch (reason: unknown) {
+        if (active) {
+          setError(reason instanceof Error ? reason.message : "Could not load saved stays.");
+          setSavedProperties([]);
+        }
+      }
+    }
+
+    void loadWishlist();
+    return () => {
+      active = false;
+    };
   }, [user]);
-  const saved = properties.filter((property) =>
-    items?.some((item) => item.propertyId === property.id),
-  );
+
   return (
     <AccountShell title="Wishlist">
       {error ? (
@@ -32,14 +86,14 @@ export function AccountWishlistPage() {
         >
           {error}
         </p>
-      ) : items === null ? (
+      ) : savedProperties === null ? (
         <div className="grid gap-5 md:grid-cols-2">
           <PropertyCardSkeleton />
           <PropertyCardSkeleton />
         </div>
-      ) : saved.length ? (
+      ) : savedProperties.length ? (
         <div className="grid gap-5 md:grid-cols-2">
-          {saved.map((property) => (
+          {savedProperties.map((property) => (
             <PropertyCard key={property.id} property={property} />
           ))}
         </div>

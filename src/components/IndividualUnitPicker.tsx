@@ -197,7 +197,26 @@ export default function IndividualUnitPicker({
       void Promise.race([request, timeout])
         .then((result) => {
           if (!active || currentRequest !== requestVersion.current) return;
-          const available = result.units.filter((unit) => unit.available);
+          const available = (result?.units ?? [])
+            .map((unit) => {
+              const matchedCatalogue = catalogue.find((item) => item.name === unit.unitName);
+              const resolvedUnitId =
+                unit.unitId && unit.unitId !== "undefined" && !unit.unitId.startsWith("unit_")
+                  ? unit.unitId
+                  : matchedCatalogue?.id && !matchedCatalogue.id.startsWith("unit_")
+                    ? matchedCatalogue.id
+                    : (matchedCatalogue as { unitId?: string })?.unitId || "";
+              const resolvedUnitTypeId =
+                unit.unitTypeId && unit.unitTypeId !== "undefined" && !unit.unitTypeId.startsWith("unit_")
+                  ? unit.unitTypeId
+                  : (matchedCatalogue as { unitTypeId?: string })?.unitTypeId || resolvedUnitId;
+              return {
+                ...unit,
+                unitId: resolvedUnitId,
+                unitTypeId: resolvedUnitTypeId,
+              };
+            })
+            .filter((unit) => unit.available);
           console.info("[availability.performance]", {
             durationMs: Math.round(performance.now() - startedAt),
             candidateUnits: result.units.length,
@@ -237,6 +256,25 @@ export default function IndividualUnitPicker({
       requestVersion.current += 1;
     };
   }, [propertyId, checkIn, checkOut, guests, bookingEnabled, user?.uid, validDates, revision]);
+
+  useEffect(() => {
+    if (!catalogue.length) return;
+    setUnits((current) => {
+      if (!current || !current.length) return current;
+      return current.map((unit) => {
+        const matched = catalogue.find((c) => c.name === unit.unitName);
+        if (!matched) return unit;
+        const matchedId = matched.id || (matched as { unitId?: string })?.unitId;
+        const matchedTypeId = (matched as { unitTypeId?: string })?.unitTypeId || matchedId;
+        return {
+          ...unit,
+          unitId: matchedId && !matchedId.startsWith("unit_") ? matchedId : unit.unitId,
+          unitTypeId:
+            matchedTypeId && !matchedTypeId.startsWith("unit_") ? matchedTypeId : unit.unitTypeId,
+        };
+      });
+    });
+  }, [catalogue]);
 
   // Submitted previews may include paused units; never use them as guest inventory.
   // Before dates are selected, use the approved property form as the immediate source of unit quantities.
@@ -290,60 +328,91 @@ export default function IndividualUnitPicker({
   const showLiveRows = Boolean(liveRows && units !== null);
 
   const rows = liveRows
-    ? (units ?? [])
-      .filter(
-        (unit) =>
-          (guestVisibleUnits.find((candidate) => candidate.name === unit.unitName)?.maxGuests ??
-            guests) >= guests,
-      )
-      .map((unit, index) => ({
-        id: unit.unitId,
-        selectionKey: `${unit.unitId}:${index}`,
-        name: unit.unitName,
-        images: guestVisibleUnits.find((candidate) => candidate.name === unit.unitName)?.images ?? [],
-        price: displayPrice(
-          guestVisibleUnits.find((candidate) => candidate.name === unit.unitName)
-            ?.pricePerNight ?? unit.totalAmount,
-        ),
-        capacity:
-          guestVisibleUnits.find((candidate) => candidate.name === unit.unitName)?.maxGuests ??
-          guests,
-        terms: `${unit.cancellationPolicy.name} cancellation`,
-        available: true,
-        quantity: 1,
-        bedrooms: guestVisibleUnits.find((candidate) => candidate.name === unit.unitName)?.bedrooms,
-        bathrooms: guestVisibleUnits.find((candidate) => candidate.name === unit.unitName)?.bathrooms,
-      }))
-      .sort(
-        (left, right) =>
-          Number(guestVisibleUnits.find((unit) => unit.name === right.name)?.bedrooms ?? 0) -
-          Number(guestVisibleUnits.find((unit) => unit.name === left.name)?.bedrooms ?? 0) ||
-          left.name.localeCompare(right.name),
-      )
+    ? (() => {
+        type LiveUnitGroup = {
+          firstUnit: AvailableUnit;
+          availableUnitIds: string[];
+          count: number;
+        };
+        const liveUnitGroups: LiveUnitGroup[] = [];
+        const groupByName = new Map<string, LiveUnitGroup>();
+
+        for (const unit of units ?? []) {
+          if (!unit.available) continue;
+          const existing = groupByName.get(unit.unitName);
+          if (!existing) {
+            const group: LiveUnitGroup = {
+              firstUnit: unit,
+              availableUnitIds: [unit.unitId],
+              count: 1,
+            };
+            groupByName.set(unit.unitName, group);
+            liveUnitGroups.push(group);
+          } else {
+            existing.availableUnitIds.push(unit.unitId);
+            existing.count += 1;
+          }
+        }
+
+        return liveUnitGroups
+          .filter(({ firstUnit }) => {
+            const candidate = guestVisibleUnits.find((c) => c.name === firstUnit.unitName);
+            return (candidate?.maxGuests ?? guests) >= guests;
+          })
+          .map(({ firstUnit, availableUnitIds, count }, index) => {
+            const guestItem = guestVisibleUnits.find((c) => c.name === firstUnit.unitName);
+            const catalogueItem = catalogue.find((c) => c.name === firstUnit.unitName);
+            const catalogueQty = availableQuantity(catalogueItem?.quantity);
+            const guestQty = availableQuantity(guestItem?.quantity);
+            const dynamicQty = Math.max(1, count, catalogueQty, guestQty);
+
+            return {
+              id: firstUnit.unitId,
+              availableUnitIds,
+              selectionKey: `${firstUnit.unitId}:${index}`,
+              name: firstUnit.unitName,
+              images: guestItem?.images ?? [],
+              price: displayPrice(guestItem?.pricePerNight ?? firstUnit.totalAmount),
+              capacity: guestItem?.maxGuests ?? guests,
+              terms: `${firstUnit.cancellationPolicy.name} cancellation`,
+              available: true,
+              quantity: dynamicQty,
+              bedrooms: guestItem?.bedrooms,
+              bathrooms: guestItem?.bathrooms,
+            };
+          })
+          .sort(
+            (left, right) =>
+              Number(guestVisibleUnits.find((unit) => unit.name === right.name)?.bedrooms ?? 0) -
+              Number(guestVisibleUnits.find((unit) => unit.name === left.name)?.bedrooms ?? 0) ||
+              left.name.localeCompare(right.name),
+          );
+      })()
     : matching.map((unit, index) => {
-      const catalogueQuantity = availableQuantity(
-        catalogue.find((item) => item.name === unit.name)?.quantity,
-      );
-      const submittedQuantity = availableQuantity("quantity" in unit ? unit.quantity : undefined);
-      return {
-        id: unit.name,
-        selectionKey: `${unit.name}:${index}`,
-        name: unit.name,
-        images:
-          unit.images?.length || catalogueLoading
-            ? unit.images ?? []
-            : fallbackImage
-              ? [fallbackImage]
-              : [],
-        price: displayPrice(unit.pricePerNight),
-        capacity: unit.maxGuests,
-        bedrooms: unit.bedrooms,
-        bathrooms: unit.bathrooms,
-        terms: "Check availability for cancellation terms",
-        available: false,
-        quantity: Math.max(catalogueQuantity, submittedQuantity),
-      };
-    });
+        const catalogueQuantity = availableQuantity(
+          catalogue.find((item) => item.name === unit.name)?.quantity,
+        );
+        const submittedQuantity = availableQuantity("quantity" in unit ? unit.quantity : undefined);
+        return {
+          id: unit.name,
+          availableUnitIds: [] as string[],
+          selectionKey: `${unit.name}:${index}`,
+          name: unit.name,
+          images:
+            unit.images?.length || catalogueLoading
+              ? unit.images ?? []
+              : fallbackImage
+                ? [fallbackImage]
+                : [],
+          price: displayPrice(unit.pricePerNight),
+          capacity: unit.maxGuests,
+          bedrooms: unit.bedrooms,
+          bathrooms: unit.bathrooms,
+          terms: "Check availability for cancellation terms",
+          available: false,
+          quantity: Math.max(1, catalogueQuantity, submittedQuantity),
+        };
+      });
 
   const [page, setPage] = useState(1);
   const pageSize = 5;
@@ -359,14 +428,14 @@ export default function IndividualUnitPicker({
   const selectedPreviewRows = rows.filter(
     (unit) => (selectedQuantities[unit.selectionKey] ?? 0) > 0,
   );
-  const selectedLiveUnit =
-    selectedPreviewRows.length === 1 && showLiveRows
-      ? units?.find((unit) => unit.unitId === selectedPreviewRows[0].id)
-      : undefined;
   const selectedPreviewCount = selectedPreviewRows.reduce(
     (total, unit) => total + (selectedQuantities[unit.selectionKey] ?? 0),
     0,
   );
+  const selectedLiveUnit =
+    selectedPreviewRows.length === 1 && selectedPreviewCount === 1 && showLiveRows
+      ? units?.find((unit) => unit.unitId === selectedPreviewRows[0].id)
+      : undefined;
   const selectedPreviewCapacity = selectedPreviewRows.reduce(
     (total, unit) => total + unit.capacity * (selectedQuantities[unit.selectionKey] ?? 0),
     0,
@@ -391,7 +460,30 @@ export default function IndividualUnitPicker({
           : "";
 
   function checkoutUrl(unit: AvailableUnit, pricePerNight = priceForAvailableUnit(unit)) {
-    return `/properties/${propertyId}?${new URLSearchParams({
+    const matchedCatalogue = catalogue.find((item) => item.name === unit.unitName);
+    const effectiveUnitId =
+      unit.unitId && unit.unitId !== "undefined" && !unit.unitId.startsWith("unit_")
+        ? unit.unitId
+        : matchedCatalogue?.id && !matchedCatalogue.id.startsWith("unit_")
+          ? matchedCatalogue.id
+          : (matchedCatalogue as { unitId?: string })?.unitId || "";
+    const effectiveUnitTypeId =
+      unit.unitTypeId && unit.unitTypeId !== "undefined" && !unit.unitTypeId.startsWith("unit_")
+        ? unit.unitTypeId
+        : (matchedCatalogue as { unitTypeId?: string })?.unitTypeId || effectiveUnitId;
+    const selection = [
+      {
+        name: unit.unitName,
+        quantity: 1,
+        ...(effectiveUnitId ? { unitId: effectiveUnitId } : {}),
+        ...(effectiveUnitTypeId ? { unitTypeId: effectiveUnitTypeId } : {}),
+        pricePerNight,
+        maxGuests:
+          guestVisibleUnits.find((candidate) => candidate.name === unit.unitName)?.maxGuests ??
+          guests,
+      },
+    ];
+    const queryParams: Record<string, string> = {
       checkout: "1",
       checkIn,
       checkOut,
@@ -400,12 +492,19 @@ export default function IndividualUnitPicker({
       children: String(children),
       infants: String(infants),
       propertyTitle,
-      unitId: unit.unitId,
-      unitTypeId: unit.unitTypeId,
       unitName: unit.unitName,
       unitPrice: String(pricePerNight),
       bookingMode: "instant",
-    })}`;
+      unitSelections: JSON.stringify(selection),
+      selectedUnits: JSON.stringify(selection),
+    };
+    if (effectiveUnitId && effectiveUnitId !== "undefined") {
+      queryParams.unitId = effectiveUnitId;
+    }
+    if (effectiveUnitTypeId && effectiveUnitTypeId !== "undefined") {
+      queryParams.unitTypeId = effectiveUnitTypeId;
+    }
+    return `/properties/${propertyId}?${new URLSearchParams(queryParams)}`;
   }
 
   function priceForAvailableUnit(unit: AvailableUnit) {
@@ -424,28 +523,52 @@ export default function IndividualUnitPicker({
   })}#availability`;
 
   const combinedCheckoutUrl = () => {
+    const isValid = (id: unknown): id is string =>
+      typeof id === "string" &&
+      id !== "undefined" &&
+      id !== "null" &&
+      id.trim().length > 0 &&
+      !id.includes(" ") &&
+      !id.startsWith("unit_");
+
     const selection = selectedPreviewRows.flatMap((unit) => {
       const quantity = selectedQuantities[unit.selectionKey] ?? 0;
-      const liveUnit = units?.find((candidate) => candidate.unitId === unit.id);
-      if (liveUnit)
-        return Array.from({ length: quantity }, () => ({
+      const liveUnit = units?.find(
+        (candidate) =>
+          (candidate.unitId && candidate.unitId === unit.id) ||
+          candidate.unitName === unit.name,
+      );
+      const matchedCatalogue = catalogue.find((candidate) => candidate.name === unit.name);
+      const effectiveUnitId =
+        isValid(liveUnit?.unitId)
+          ? liveUnit.unitId
+          : isValid(matchedCatalogue?.id)
+            ? matchedCatalogue.id
+            : isValid((matchedCatalogue as { unitId?: string })?.unitId)
+              ? (matchedCatalogue as { unitId?: string })?.unitId
+              : isValid(unit.id) && unit.id !== unit.name
+                ? unit.id
+                : undefined;
+      const effectiveUnitTypeId =
+        isValid(liveUnit?.unitTypeId)
+          ? liveUnit.unitTypeId
+          : isValid((matchedCatalogue as { unitTypeId?: string })?.unitTypeId)
+            ? (matchedCatalogue as { unitTypeId?: string })?.unitTypeId
+            : effectiveUnitId;
+      return Array.from({ length: quantity }, (_, qIndex) => {
+        const specificUnitId = unit.availableUnitIds?.[qIndex] || effectiveUnitId;
+        return {
           name: unit.name,
           quantity: 1,
-          unitId: liveUnit.unitId,
-          unitTypeId: liveUnit.unitTypeId,
+          ...(specificUnitId ? { unitId: specificUnitId } : {}),
+          ...(effectiveUnitTypeId ? { unitTypeId: effectiveUnitTypeId } : {}),
           pricePerNight: unit.price,
           maxGuests: unit.capacity,
-        }));
-      return [
-        {
-          name: unit.name,
-          quantity,
-          pricePerNight: unit.price,
-          maxGuests: unit.capacity,
-        },
-      ];
+        };
+      });
     });
-    return `/properties/${propertyId}?${new URLSearchParams({
+    const firstWithId = selection.find((s) => s.unitId);
+    const queryParams: Record<string, string> = {
       checkout: "1",
       checkIn,
       checkOut,
@@ -456,7 +579,13 @@ export default function IndividualUnitPicker({
       propertyTitle,
       bookingMode: "instant",
       unitSelections: JSON.stringify(selection),
-    })}`;
+      selectedUnits: JSON.stringify(selection),
+    };
+    if (firstWithId?.unitId) {
+      queryParams.unitId = firstWithId.unitId;
+      if (firstWithId.unitTypeId) queryParams.unitTypeId = firstWithId.unitTypeId;
+    }
+    return `/properties/${propertyId}?${new URLSearchParams(queryParams)}`;
   };
 
   useEffect(() => {
@@ -654,7 +783,8 @@ export default function IndividualUnitPicker({
         <div className="min-w-0">
           <div className="mb-3 flex items-center justify-between">
             <h3 className="text-xs font-bold uppercase tracking-wider text-slate-500">
-              Unit Comparison ({rows.length} {rows.length === 1 ? "unit" : "units"} available)
+              Unit Comparison ({rows.reduce((sum, r) => sum + r.quantity, 0)}{" "}
+              {rows.reduce((sum, r) => sum + r.quantity, 0) === 1 ? "unit" : "units"} available)
             </h3>
             <span className="text-xs text-slate-400">
               Compare rates, capacity & terms
@@ -759,6 +889,12 @@ export default function IndividualUnitPicker({
                                   <span>Fits {occupancyLabel || `${guests} guests`}</span>
                                 </div>
                               )}
+                              {unit.quantity > 0 && unit.quantity <= 2 && (
+                                <div className="inline-flex items-center gap-1 rounded-md bg-rose-50 px-2 py-0.5 text-[11px] font-bold text-rose-700 border border-rose-200">
+                                  <span className="h-1.5 w-1.5 rounded-full bg-rose-600 animate-pulse" />
+                                  <span>Only {unit.quantity} left at this rate!</span>
+                                </div>
+                              )}
                             </div>
 
                             <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-slate-600">
@@ -829,6 +965,10 @@ export default function IndividualUnitPicker({
                               <strong className="text-slate-900">Cancellation:</strong> {cancellationPolicy || unit.terms}
                             </p>
                           </div>
+                          <span className="inline-flex items-center gap-1 rounded-md bg-emerald-50/80 px-2 py-0.5 text-[10px] font-bold text-emerald-800 border border-emerald-200/70">
+                            <ShieldCheck className="h-3 w-3 text-emerald-600" />
+                            <span>Risk-free reservation: Free cancellation available</span>
+                          </span>
                           <p className="text-[11px] text-slate-400">
                             <strong className="text-slate-700">Reservation terms:</strong>{" "}
                             {unit.available
@@ -845,15 +985,8 @@ export default function IndividualUnitPicker({
                       {/* Select Unit Column */}
                       <td className="block border-t border-slate-100 bg-slate-50/70 p-3.5 sm:p-4 align-top md:table-cell md:border-t-0 md:bg-transparent">
                         <div className="flex flex-row md:flex-col items-center justify-between md:justify-center gap-3">
-                          <div className="flex items-center gap-2">
-                            <span className="text-xs font-bold text-slate-800 md:hidden">Quantity:</span>
-                            {isSelected && (
-                              <span className="inline-flex items-center gap-1 rounded-md bg-blue-100 px-2 py-0.5 text-[11px] font-bold text-blue-800">
-                                <Check className="h-3 w-3" />
-                                <span>{qty} selected</span>
-                              </span>
-                            )}
-                          </div>
+                          <span className="text-xs font-bold text-slate-800 md:hidden">Quantity:</span>
+
                           <div className="flex flex-col items-end md:items-center">
                             <label className="flex items-center gap-2 text-xs font-semibold md:justify-center">
                               <span className="sr-only">Select quantity of {unit.name}</span>
@@ -875,16 +1008,21 @@ export default function IndividualUnitPicker({
                                 className="min-h-10 rounded-xl border border-slate-300 bg-white px-3 text-sm font-bold text-slate-800 shadow-2xs outline-none transition hover:border-slate-400 focus:border-[#1b2e4b] focus-visible:ring-2 focus-visible:ring-[#1b2e4b] cursor-pointer"
                               >
                                 <option value={0}>0</option>
-                                {Array.from({ length: unit.quantity }, (_, index) => (
-                                  <option key={index + 1} value={index + 1}>
-                                    {index + 1}
-                                  </option>
-                                ))}
+                                {Array.from({ length: Math.max(0, unit.quantity) }, (_, index) => {
+                                  const count = index + 1;
+                                  const priceText = unit.price ? ` (${formatINR(unit.price * count)})` : "";
+                                  return (
+                                    <option key={count} value={count}>
+                                      {count}{priceText}
+                                    </option>
+                                  );
+                                })}
                               </select>
                               <span className="text-slate-500 whitespace-nowrap text-xs">of {unit.quantity}</span>
                             </label>
+
                             {isSelected && (
-                              <span className="hidden md:inline-flex mt-2 items-center gap-1 rounded-md bg-blue-100 px-2 py-0.5 text-[11px] font-semibold text-blue-800">
+                              <span className="mt-1.5 inline-flex items-center gap-1 rounded-md bg-blue-100 px-2 py-0.5 text-[11px] font-bold text-blue-800">
                                 <Check className="h-3 w-3" />
                                 <span>{qty} selected</span>
                               </span>

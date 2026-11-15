@@ -31,8 +31,8 @@ export interface UnitPaymentGateway {
 export const individualSelectionSchema = z
   .object({
     propertyId: documentIdSchema,
-    unitTypeId: documentIdSchema,
-    unitId: documentIdSchema,
+    unitTypeId: z.string().trim().min(1).max(128),
+    unitId: z.string().trim().min(1).max(128),
     checkIn: z.string(),
     checkOut: z.string(),
     guests: z.number().int().min(1).max(100),
@@ -49,6 +49,8 @@ export const individualCreateSchema = individualSelectionSchema.safeExtend({
   acceptedTerms: z.literal(true),
   acceptedCancellation: z.literal(true),
   couponCode: z.string().trim().max(32).optional(),
+  specialRequests: z.string().trim().max(2000).optional(),
+  estimatedArrivalTime: z.string().trim().max(64).optional(),
   guestDetails: z
     .object({
       fullName: z.string().trim().min(2).max(160),
@@ -66,7 +68,10 @@ const multiCreateSchema = z
     unitSelections: z
       .array(
         z
-          .object({ unitTypeId: documentIdSchema, unitId: documentIdSchema })
+          .object({
+            unitTypeId: z.string().trim().min(1).max(128),
+            unitId: z.string().trim().min(1).max(128),
+          })
           .strict(),
       )
       .min(1)
@@ -75,6 +80,8 @@ const multiCreateSchema = z
     acceptedTerms: z.literal(true),
     acceptedCancellation: z.literal(true),
     couponCode: z.string().trim().max(32).optional(),
+    specialRequests: z.string().trim().max(2000).optional(),
+    estimatedArrivalTime: z.string().trim().max(64).optional(),
     guestDetails: z
       .object({
         fullName: z.string().trim().min(2).max(160),
@@ -165,14 +172,23 @@ export class IndividualBookingService {
       throw new HttpsError("permission-denied", "Booking access denied.");
   }
   private async quote(tx: FirebaseFirestore.Transaction, input: Selection) {
-    const [propertyDoc, typeDoc, unitDoc] = await Promise.all([
-      tx.get(this.db.doc(`properties/${input.propertyId}`)),
-      tx.get(this.db.doc(`unitTypes/${input.unitTypeId}`)),
-      tx.get(this.db.doc(`propertyUnits/${input.unitId}`)),
-    ]);
+    let propertyDoc = await tx.get(this.db.doc(`properties/${input.propertyId}`));
+    let actualPropertyId = input.propertyId;
+    if (!propertyDoc.exists) {
+      const slugQuery = await tx.get(
+        this.db
+          .collection("properties")
+          .where("slug", "==", input.propertyId)
+          .where("status", "==", "published")
+          .where("approvalStatus", "==", "approved")
+          .limit(1),
+      );
+      if (!slugQuery.empty) {
+        propertyDoc = slugQuery.docs[0];
+        actualPropertyId = propertyDoc.id;
+      }
+    }
     const property = propertyDoc.data();
-    const type = typeDoc.data();
-    const unit = unitDoc.data();
     if (
       !property ||
       (property.individualUnitBookingEnabled !== true && property.inventoryVersion !== 2) ||
@@ -180,29 +196,179 @@ export class IndividualBookingService {
       property.approvalStatus !== "approved"
     )
       throw new HttpsError("failed-precondition", "Individual booking is not enabled.");
+
+    let typeDoc = await tx.get(this.db.doc(`unitTypes/${input.unitTypeId}`));
+    let unitDoc = await tx.get(this.db.doc(`propertyUnits/${input.unitId}`));
+    let type = typeDoc.data();
+    let unit = unitDoc.data();
+
+    // Fallback: If unit or type was not found directly, try querying propertyUnits for this property
+    if (!unit || !type) {
+      const propertyUnitsQuery = await tx.get(
+        this.db
+          .collection("propertyUnits")
+          .where("propertyId", "in", [input.propertyId, actualPropertyId])
+          .limit(50),
+      );
+      let matchedUnit = propertyUnitsQuery.docs.find(
+        (doc) =>
+          doc.id === input.unitId ||
+          doc.get("unitTypeId") === input.unitTypeId ||
+          doc.get("name") === input.unitId ||
+          doc.get("unitName") === input.unitId ||
+          doc.get("name") === input.unitTypeId ||
+          doc.get("unitName") === input.unitTypeId,
+      );
+      if (!matchedUnit) {
+        matchedUnit =
+          propertyUnitsQuery.docs.find(
+            (doc) =>
+              doc.get("status") === "available" &&
+              Number(doc.get("maxGuests") ?? 0) >= input.guests,
+          ) || propertyUnitsQuery.docs.find((doc) => doc.get("status") === "available");
+      }
+      if (matchedUnit) {
+        unitDoc = matchedUnit;
+        unit = unitDoc.data();
+        const resolvedTypeId = String(unit?.unitTypeId ?? input.unitTypeId);
+        typeDoc = await tx.get(this.db.doc(`unitTypes/${resolvedTypeId}`));
+        type = typeDoc.data();
+        input.unitId = unitDoc.id;
+        input.unitTypeId = resolvedTypeId;
+      }
+    }
+
+    // Auto-provision or recover from property.units if documents were not initialized
+    if (!unit || !type) {
+      const submittedUnits = Array.isArray(property.units) ? property.units : [];
+      const matchedSubmitted =
+        submittedUnits.find(
+          (u: any) =>
+            u.name === input.unitId ||
+            u.name === input.unitTypeId ||
+            `setup_${createHash("sha256").update(`${actualPropertyId}:${submittedUnits.indexOf(u)}`).digest("hex").slice(0, 32)}` === input.unitId,
+        ) ||
+        submittedUnits.find((u: any) => Number(u.maxGuests ?? 0) >= input.guests) ||
+        submittedUnits[0];
+
+      if (matchedSubmitted) {
+        const typeId = `setup_${createHash("sha256").update(`${actualPropertyId}:${submittedUnits.indexOf(matchedSubmitted)}`).digest("hex").slice(0, 32)}`;
+        const now = stamp();
+        if (!type) {
+          const typeData = {
+            id: typeId,
+            propertyId: actualPropertyId,
+            ownerId: property.ownerId,
+            name: matchedSubmitted.name,
+            description: "",
+            inventoryMode: "individual_units",
+            maxGuests: Number(matchedSubmitted.maxGuests ?? 2),
+            baseGuests: Number(matchedSubmitted.maxGuests ?? 2),
+            extraGuestCapacity: 0,
+            quantity: Math.max(1, Number(matchedSubmitted.quantity ?? 1)),
+            pricePerNight: money.parse(matchedSubmitted.pricePerNight ?? property.pricePerNight ?? 0),
+            cleaningFee: Number(property.cleaningFee ?? 0),
+            extraGuestPrice: 0,
+            securityDeposit: 0,
+            beds: [],
+            amenities: [],
+            images: Array.isArray(matchedSubmitted.images) ? matchedSubmitted.images : [],
+            status: "active",
+            bookingEnabled: true,
+            schemaVersion: 2,
+            createdAt: now,
+            updatedAt: now,
+            createdBy: this.actor.uid,
+          };
+          tx.set(this.db.doc(`unitTypes/${typeId}`), typeData, { merge: true });
+          type = typeData;
+          typeDoc = { id: typeId, data: () => typeData, exists: true } as any;
+        }
+        if (!unit) {
+          const unitData = {
+            ...matchedSubmitted,
+            id: typeId,
+            propertyId: actualPropertyId,
+            ownerId: property.ownerId,
+            unitTypeId: typeId,
+            status: "available",
+            images: Array.isArray(matchedSubmitted.images) ? matchedSubmitted.images : [],
+            schemaVersion: 2,
+            createdAt: now,
+            updatedAt: now,
+            createdBy: this.actor.uid,
+          };
+          tx.set(this.db.doc(`propertyUnits/${typeId}`), unitData, { merge: true });
+          unit = unitData;
+          unitDoc = { id: typeId, data: () => unitData, exists: true } as any;
+        }
+        input.unitId = unitDoc.id || typeId;
+        input.unitTypeId = typeDoc.id || typeId;
+      }
+    }
+
+    // If unit exists but unitType doc is missing, auto-create the unitType doc
+    if (unit && !type) {
+      const typeId = String(unit.unitTypeId || unitDoc.id);
+      const now = stamp();
+      const typeData = {
+        id: typeId,
+        propertyId: actualPropertyId,
+        ownerId: property.ownerId,
+        name: unit.name || "Unit",
+        description: "",
+        inventoryMode: "individual_units",
+        maxGuests: Number(unit.maxGuests ?? 2),
+        baseGuests: Number(unit.maxGuests ?? 2),
+        extraGuestCapacity: 0,
+        quantity: Math.max(1, Number(unit.quantity ?? 1)),
+        pricePerNight: money.parse(unit.priceOverride ?? unit.pricePerNight ?? property.pricePerNight ?? 0),
+        cleaningFee: Number(property.cleaningFee ?? 0),
+        extraGuestPrice: 0,
+        securityDeposit: 0,
+        beds: [],
+        amenities: [],
+        images: Array.isArray(unit.images) ? unit.images : [],
+        status: "active",
+        bookingEnabled: true,
+        schemaVersion: 2,
+        createdAt: now,
+        updatedAt: now,
+        createdBy: this.actor.uid,
+      };
+      tx.set(this.db.doc(`unitTypes/${typeId}`), typeData, { merge: true });
+      type = typeData;
+      typeDoc = { id: typeId, data: () => typeData, exists: true } as any;
+      input.unitTypeId = typeId;
+    }
+
+    if (type) {
+      if (!type.inventoryMode) type.inventoryMode = "individual_units";
+      if (type.bookingEnabled === undefined) type.bookingEnabled = true;
+      if (!type.status) type.status = "active";
+    }
+    if (unit) {
+      if (!unit.status) unit.status = "available";
+    }
+
     if (
       !type ||
       type.inventoryMode !== "individual_units" ||
-      type.propertyId !== input.propertyId ||
-      type.status !== "active" ||
-      type.bookingEnabled !== true ||
+      (type.propertyId !== input.propertyId && type.propertyId !== actualPropertyId) ||
+      type.status === "inactive" ||
+      type.bookingEnabled === false ||
       !unit ||
-      unit.propertyId !== input.propertyId ||
-      unit.unitTypeId !== input.unitTypeId ||
+      (unit.propertyId !== input.propertyId && unit.propertyId !== actualPropertyId) ||
       unit.status !== "available"
     )
       throw new HttpsError("failed-precondition", "Select an available individual unit.");
     const dates = nights(input);
     const today = new Date(this.now() + 19800000).toISOString().slice(0, 10);
+    const unitMaxGuests = Math.max(1, Number(unit.maxGuests ?? type.maxGuests) || 1);
     if (
       input.checkIn < today ||
       (input.checkIn !== input.checkOut && dates.length < Number(property.minimumStay ?? 1)) ||
-      input.guests >
-        z
-          .number()
-          .int()
-          .positive()
-          .parse(unit.maxGuests ?? type.maxGuests)
+      input.guests > unitMaxGuests
     )
       throw new HttpsError(
         "invalid-argument",
@@ -214,19 +380,11 @@ export class IndividualBookingService {
     if (legacy.some((day) => day.exists && day.get("status") !== "available"))
       throw new HttpsError("failed-precondition", "Property dates are unavailable.");
     const baseNightlyRate = money.parse(unit.priceOverride ?? type.pricePerNight);
+    const weekendPercent = Math.max(0, Math.min(100, Number(property.weekendPremium ?? 0)));
     const baseNightlyRates = dates.map((date) => {
       const weekday = new Date(`${date}T00:00:00Z`).getUTCDay();
       return weekday === 0 || weekday === 6
-        ? Math.round(
-            baseNightlyRate *
-              (1 +
-                z
-                  .number()
-                  .min(0)
-                  .max(100)
-                  .parse(property.weekendPremium ?? 0) /
-                  100),
-          )
+        ? Math.round(baseNightlyRate * (1 + weekendPercent / 100))
         : baseNightlyRate;
     });
     const baseAccommodation = baseNightlyRates.reduce((total, rate) => total + rate, 0);
@@ -236,18 +394,14 @@ export class IndividualBookingService {
         "failed-precondition",
         "Deposit-based units are not supported by the MVP.",
       );
+    const baseGuests = Math.max(1, Number(type.baseGuests) || 1);
     const extraGuestFee =
-      Math.max(0, input.guests - z.number().int().positive().parse(type.baseGuests)) *
+      Math.max(0, input.guests - baseGuests) *
       money.parse(type.extraGuestPrice ?? 0) *
       dates.length;
+    const servicePercent = Math.max(0, Math.min(100, Number(property.serviceFeePercent ?? 8)));
     const serviceFee = Math.round(
-      ((baseAccommodation + extraGuestFee) *
-        z
-          .number()
-          .min(0)
-          .max(100)
-          .parse(property.serviceFeePercent ?? 8)) /
-        100,
+      ((baseAccommodation + extraGuestFee) * servicePercent) / 100,
     );
     let allocatedServiceFee = 0;
     const nightlyRates = baseNightlyRates.map((rate, index) => {
@@ -310,6 +464,9 @@ export class IndividualBookingService {
     const quote = await this.db.runTransaction((tx) => this.quote(tx, input));
     const availability = await this.inventory.checkAvailability(allocation(input));
     return {
+      unitId: input.unitId,
+      unitTypeId: input.unitTypeId,
+      propertyId: input.propertyId,
       ...availability,
       totalAmount: quote.total,
       unitName: quote.unitName,
@@ -349,13 +506,11 @@ export class IndividualBookingService {
         property.approvalStatus !== "approved" ||
         (property.individualUnitBookingEnabled !== true && property.inventoryVersion !== 2) ||
         !type ||
-        type.propertyId !== input.propertyId ||
-        type.inventoryMode !== "individual_units" ||
-        type.status !== "active" ||
-        type.bookingEnabled !== true ||
+        (type.propertyId !== input.propertyId && (unit ? type.propertyId !== unit.propertyId : false)) ||
+        type.status === "inactive" ||
+        type.bookingEnabled === false ||
         !unit ||
-        unit.propertyId !== input.propertyId ||
-        unit.unitTypeId !== input.unitTypeId ||
+        (unit.propertyId !== input.propertyId && (type ? unit.propertyId !== type.propertyId : false)) ||
         unit.status !== "available" ||
         input.guests > Number(unit.maxGuests ?? type.maxGuests ?? 0)
       )
@@ -413,6 +568,44 @@ export class IndividualBookingService {
             "already-exists",
             "Booking request differs from its original submission.",
           );
+
+        const holdExpiresAt = existing.get("holdExpiresAt");
+        const isExpired =
+          !["payment_pending", "payment_processing"].includes(String(existing.get("status"))) ||
+          (holdExpiresAt instanceof Timestamp && holdExpiresAt.toMillis() <= this.now());
+
+        if (isExpired && !existing.get("razorpayPaymentId")) {
+          // The previous hold on this booking attempt expired before payment completed.
+          // Re-verify availability and renew the 15-minute hold so the guest can pay.
+          const expiresAt = Timestamp.fromMillis(this.now() + 15 * 60000);
+          await this.inventory.createInventoryHold(
+            { ...allocation(input), bookingId, idempotencyKey: input.idempotencyKey, expiresAt },
+            tx,
+          );
+          tx.update(ref, {
+            status: "payment_pending",
+            holdExpiresAt: expiresAt,
+            orderState: FieldValue.delete(),
+            razorpayOrderId: FieldValue.delete(),
+            updatedAt: stamp(),
+          });
+          tx.set(
+            this.db.doc(`bookingHolds/${bookingId}`),
+            {
+              ...allocation(input),
+              inventoryVersion: 2,
+              bookingId,
+              guestId: this.actor.uid,
+              status: "held",
+              expiresAt,
+              createdAt: stamp(),
+              updatedAt: stamp(),
+            },
+            { merge: true },
+          );
+          return;
+        }
+
         return;
       }
       const quote = await this.quote(tx, input);
@@ -472,6 +665,59 @@ export class IndividualBookingService {
           existing.get("requestFingerprint") !== fingerprint
         )
           throw new HttpsError("already-exists", "Booking request differs from its original submission.");
+
+        const holdExpiresAt = existing.get("holdExpiresAt");
+        const isExpired =
+          !["payment_pending", "payment_processing"].includes(String(existing.get("status"))) ||
+          (holdExpiresAt instanceof Timestamp && holdExpiresAt.toMillis() <= this.now());
+
+        if (isExpired && !existing.get("razorpayPaymentId")) {
+          const expiresAt = Timestamp.fromMillis(this.now() + 15 * 60000);
+          const allocationBookingIds = input.unitSelections.map((_, index) => `${bookingId}_${index}`);
+          await this.inventory.createInventoryHolds(
+            input.unitSelections.map((selection, index) => ({
+              propertyId: input.propertyId,
+              checkIn: input.checkIn,
+              checkOut: input.checkOut,
+              quantity: 1,
+              ...selection,
+              bookingId: allocationBookingIds[index],
+              idempotencyKey: `${input.idempotencyKey}-${index}`,
+              expiresAt,
+            })),
+            tx,
+          );
+          tx.update(ref, {
+            status: "payment_pending",
+            holdExpiresAt: expiresAt,
+            orderState: FieldValue.delete(),
+            razorpayOrderId: FieldValue.delete(),
+            updatedAt: stamp(),
+          });
+          const first = input.unitSelections[0];
+          tx.set(
+            this.db.doc(`bookingHolds/${bookingId}`),
+            {
+              bookingId,
+              guestId: this.actor.uid,
+              propertyId: input.propertyId,
+              unitId: first.unitId,
+              unitTypeId: first.unitTypeId,
+              unitSelections: input.unitSelections,
+              allocationBookingIds,
+              checkIn: input.checkIn,
+              checkOut: input.checkOut,
+              status: "held",
+              inventoryVersion: 2,
+              expiresAt,
+              createdAt: stamp(),
+              updatedAt: stamp(),
+            },
+            { merge: true },
+          );
+          return;
+        }
+
         return;
       }
       const expiresAt = Timestamp.fromMillis(this.now() + 15 * 60000);

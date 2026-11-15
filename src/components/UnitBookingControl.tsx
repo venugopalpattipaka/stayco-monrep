@@ -146,7 +146,13 @@ export default function UnitBookingControl({
             setError("");
             setConfirming(true);
           }}
-          className={`focus-ring ${compact ? "" : "mt-3"} rounded-full bg-[var(--color-navy)] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50`}
+          className={`focus-ring inline-flex items-center justify-center gap-1.5 rounded-xl font-semibold transition shadow-2xs cursor-pointer disabled:opacity-50 ${
+            compact
+              ? current
+                ? "bg-slate-100 border border-slate-300 px-3 py-1.5 text-xs text-slate-700 hover:bg-slate-200 hover:text-slate-900"
+                : "bg-emerald-600 px-3 py-1.5 text-xs text-white hover:bg-emerald-700"
+              : "mt-3 rounded-full bg-[var(--color-navy)] px-4 py-2 text-sm text-white"
+          }`}
         >
           {busy ? "Saving..." : current ? "Disable unit booking" : "Enable unit booking"}
         </button>

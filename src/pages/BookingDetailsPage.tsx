@@ -8,6 +8,12 @@ import { formatINR } from "@/utils/format";
 import { doc, getDoc, onSnapshot } from "firebase/firestore";
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import { ArrowLeft, Check, Download, MessageSquare, Printer, Receipt, Star } from "lucide-react";
+import { ReviewSubmissionModal } from "@/components/ReviewSubmissionModal";
+import { BookingCancellationModal } from "@/components/BookingCancellationModal";
+import { BookingChatDrawer } from "@/components/BookingChatDrawer";
+import { checkBookingHasReview } from "@/services/reviewService";
+import { toast } from "sonner";
 
 type BookingQuote = {
   nights?: number;
@@ -43,6 +49,8 @@ type BookingView = {
   currency: string;
   bookingMode: string;
   propertyId: string;
+  ownerId?: string;
+  guestId?: string;
   unitId?: string;
   unitTypeId?: string;
   quantity?: number;
@@ -53,6 +61,8 @@ type BookingView = {
     quantity?: number;
   }>;
   guestDetails?: { fullName?: string; email?: string; phone?: string };
+  specialRequests?: string;
+  estimatedArrivalTime?: string;
   quote?: BookingQuote;
   cancellationPolicySnapshot?: CancellationPolicySnapshot;
   checkedIn?: boolean;
@@ -85,6 +95,15 @@ export function BookingDetailsPage() {
   const [booking, setBooking] = useState<BookingView | null | undefined>(undefined);
   const [property, setProperty] = useState<BookingProperty | null>(null);
   const [checkInCode, setCheckInCode] = useState<string | null>(null);
+  const [hasReviewed, setHasReviewed] = useState(false);
+  const [reviewModalOpen, setReviewModalOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [cancelModalOpen, setCancelModalOpen] = useState(false);
+
+  useEffect(() => {
+    if (!bookingId || !user?.uid) return;
+    void checkBookingHasReview(bookingId, user.uid).then(setHasReviewed);
+  }, [bookingId, user?.uid]);
 
   useEffect(() => {
     if (!firestore || !bookingId) return;
@@ -193,14 +212,81 @@ export function BookingDetailsPage() {
   const propertyEmail = property?.email || property?.host?.email || business.supportEmail;
   const unitAmenities = property?.amenities ?? [];
 
+  function handlePrint() {
+    window.print();
+  }
+
+  function handleDownload() {
+    toast.info("In the print dialog, select 'Save as PDF' to download your confirmation document.");
+    window.print();
+  }
+
   return (
     <section className="booking-confirmation booking-document mx-auto max-w-6xl px-3 py-4 sm:px-6 sm:py-8">
-      <Link to="/account/bookings" className="booking-print-hide mb-4 inline-flex text-sm font-semibold text-[var(--color-navy)] hover:underline">&larr; All bookings</Link>
+      {/* Top Action Bar: Back Link + Download & Print buttons */}
+      <div className="booking-print-hide mb-4 flex flex-wrap items-center justify-between gap-3">
+        <Link
+          to="/account/bookings"
+          className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--color-navy)] hover:text-[#243d64] hover:underline"
+        >
+          <ArrowLeft className="size-4" aria-hidden="true" />
+          <span>All bookings</span>
+        </Link>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setChatOpen(true)}
+            className="focus-ring inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs sm:text-sm font-bold text-blue-900 shadow-2xs hover:bg-blue-100 transition active:scale-98 cursor-pointer"
+            title="Chat with property host"
+          >
+            <MessageSquare className="size-4 text-blue-700" aria-hidden="true" />
+            <span>Message Host</span>
+          </button>
+          {booking.status === "confirmed" ? (
+            <Link
+              to={`/booking-invoice?bookingId=${booking.id}`}
+              className="focus-ring inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 transition active:scale-98 cursor-pointer"
+              title="View and print official GST tax invoice"
+            >
+              <Receipt className="size-4 text-slate-500" aria-hidden="true" />
+              <span>Tax Invoice</span>
+            </Link>
+          ) : null}
+          <button
+            type="button"
+            onClick={handlePrint}
+            className="focus-ring inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 transition active:scale-98 cursor-pointer"
+            title="Print booking document"
+          >
+            <Printer className="size-4 text-slate-500" aria-hidden="true" />
+            <span>Print</span>
+          </button>
+          <button
+            type="button"
+            onClick={handleDownload}
+            className="focus-ring inline-flex items-center gap-2 rounded-xl bg-[var(--color-navy)] px-4 py-2 text-xs sm:text-sm font-semibold text-white shadow-xs hover:bg-[#243d64] transition active:scale-98 cursor-pointer"
+            title="Save as PDF"
+          >
+            <Download className="size-4" aria-hidden="true" />
+            <span>Download PDF</span>
+          </button>
+          {booking.status === "confirmed" ? (
+            <button
+              type="button"
+              onClick={() => setCancelModalOpen(true)}
+              className="focus-ring inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs sm:text-sm font-semibold text-rose-700 shadow-2xs hover:bg-rose-100 transition active:scale-98 cursor-pointer"
+              title="Cancel your reservation with transparent refund preview"
+            >
+              <span>Cancel</span>
+            </button>
+          ) : null}
+        </div>
+      </div>
       <article className="booking-document-card">
         <header className="booking-document-header">
           <div className="booking-document-brand">StayCo</div>
           <div className="text-right">
-            <h1>
+            <h1 aria-label="Booking Confirmation">
               {booking.status === "confirmed"
                 ? "Booking Confirmation"
                 : booking.status === "refund_pending"
@@ -298,6 +384,17 @@ export function BookingDetailsPage() {
           <p>Please review the property rules and cancellation policy before arrival.</p>
           <p className="booking-document-cancellation">{cancellation.description}</p>
           <ul className="booking-document-cancellation-list">{cancellation.costs.map((item) => <li key={item.label}>{item.label}: <strong>{formatINR(item.amount)}</strong></li>)}</ul>
+          {booking.status === "confirmed" ? (
+            <div className="booking-print-hide mt-3">
+              <button
+                type="button"
+                onClick={() => setCancelModalOpen(true)}
+                className="text-xs font-semibold text-rose-600 hover:text-rose-800 underline cursor-pointer"
+              >
+                Need to cancel this booking? Check refund & cancel online &rarr;
+              </button>
+            </div>
+          ) : null}
         </section>
         <section className="booking-document-help">
           <h2>Need Help?</h2>
@@ -307,6 +404,88 @@ export function BookingDetailsPage() {
         </section>
         <footer className="booking-document-footer">This confirmation contains the important information about your booking. Keep it available when you arrive at the property.</footer>
       </article>
+
+      {/* Guest Review Banner & Submission Trigger */}
+      {(booking.status === "confirmed" || booking.status === "completed") ? (
+        <div className="booking-print-hide mt-5 rounded-2xl border border-amber-200/80 bg-gradient-to-r from-amber-50/70 to-orange-50/50 p-4 sm:p-5 shadow-2xs">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-amber-500/15 text-amber-700 shadow-2xs">
+                <Star className="h-5 w-5 fill-amber-500 text-amber-500" />
+              </span>
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">
+                  {hasReviewed ? "Thank you for reviewing your stay!" : "How was your experience?"}
+                </h3>
+                <p className="text-xs text-slate-600 mt-0.5">
+                  {hasReviewed
+                    ? "Your verified review helps other travelers and improves host hospitality."
+                    : `Rate your stay at ${property?.name || property?.title || "this property"} to share your experience.`}
+                </p>
+              </div>
+            </div>
+            {!hasReviewed ? (
+              <button
+                type="button"
+                onClick={() => setReviewModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-4 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#243d64] transition active:scale-98 cursor-pointer"
+              >
+                <Star className="h-3.5 w-3.5 fill-current" />
+                <span>Write a Review</span>
+              </button>
+            ) : (
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-800">
+                <Check className="h-3.5 w-3.5" />
+                <span>Reviewed</span>
+              </span>
+            )}
+          </div>
+        </div>
+      ) : null}
+
+      {reviewModalOpen && user ? (
+        <ReviewSubmissionModal
+          bookingId={bookingId}
+          propertyId={booking.propertyId}
+          propertyName={property?.name || property?.title || "StayCo Stay"}
+          userId={user.uid}
+          userName={booking.guestDetails?.fullName || user.displayName || "Valued Guest"}
+          onClose={() => setReviewModalOpen(false)}
+          onSuccess={() => setHasReviewed(true)}
+        />
+      ) : null}
+
+      {chatOpen && user ? (
+        <BookingChatDrawer
+          bookingId={bookingId}
+          bookingReference={booking.bookingReference}
+          propertyId={booking.propertyId}
+          propertyName={property?.name || property?.title || "StayCo Stay"}
+          currentUserId={user.uid}
+          currentUserName={booking.guestDetails?.fullName || user.displayName || "Guest"}
+          currentUserRole="guest"
+          recipientId={booking.ownerId || "host"}
+          recipientName={property?.name || "Host"}
+          onClose={() => setChatOpen(false)}
+        />
+      ) : null}
+
+      {cancelModalOpen && (
+        <BookingCancellationModal
+          bookingId={bookingId}
+          bookingReference={booking.bookingReference}
+          propertyName={property?.name || property?.title || "StayCo Stay"}
+          checkIn={booking.checkIn}
+          totalAmount={booking.totalAmount}
+          cancellationPolicyDescription={cancellation.description}
+          refundableAmount={getEstimatedRefundAmount(booking, booking.totalAmount)}
+          onClose={() => setCancelModalOpen(false)}
+          onCancelled={() => {
+            setBooking((prev) => (prev ? { ...prev, status: "cancelled" } : null));
+          }}
+        />
+      )}
+
       {booking.inventoryVersion === 2 ? <div className="booking-print-hide mt-5"><UnitBookingActions bookingId={bookingId} status={booking.status} /></div> : null}
     </section>
   );
@@ -369,6 +548,19 @@ export function BookingDetailsPage() {
                 {propertyEmail ? <a className="font-semibold underline" href={`mailto:${propertyEmail}`}>Email property</a> : "Contact details not available"}
               </dd>
             </div>
+            {booking.estimatedArrivalTime && (
+              <ReservationRow label="Estimated arrival" value={booking.estimatedArrivalTime} />
+            )}
+            {booking.specialRequests && (
+              <div className="sm:col-span-2">
+                <dt className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--color-amber)]">
+                  Special requests
+                </dt>
+                <dd className="mt-1 rounded-xl bg-slate-50 p-2.5 text-xs text-slate-700 italic border border-slate-200/60">
+                  "{booking.specialRequests}"
+                </dd>
+              </div>
+            )}
             </dl>
           </div>
           {booking.status === "confirmed" ? (
@@ -415,13 +607,23 @@ export function BookingDetailsPage() {
               </span>
             </div>
             {booking.status === "confirmed" ? (
-              <button
-                type="button"
-                onClick={() => window.print()}
-                className="booking-print-hide focus-ring mt-4 w-full rounded-xl bg-[var(--color-navy)] px-4 py-3 text-sm font-semibold text-white hover:bg-[#29466f]"
-              >
-                Download confirmation summary
-              </button>
+              <div className="booking-print-hide mt-4 space-y-2">
+                <Link
+                  to={`/booking-invoice?bookingId=${booking.id}`}
+                  className="focus-ring flex w-full items-center justify-center gap-2 rounded-xl border border-[#1b2e4b] bg-white px-4 py-2.5 text-xs sm:text-sm font-semibold text-[#1b2e4b] hover:bg-slate-50 transition"
+                >
+                  <Receipt className="size-4" />
+                  <span>View Official Tax Invoice</span>
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="focus-ring flex w-full items-center justify-center gap-2 rounded-xl bg-[var(--color-navy)] px-4 py-3 text-xs sm:text-sm font-semibold text-white hover:bg-[#29466f] transition"
+                >
+                  <Download className="size-4" />
+                  <span>Download confirmation summary</span>
+                </button>
+              </div>
             ) : (
               <p className="mt-6 rounded-xl border border-[var(--color-border)] bg-white p-4 text-xs leading-5 text-[var(--color-muted-text)]">
                 Your booking status updates here automatically after an owner decision or verified
@@ -614,6 +816,25 @@ function getCancellationDetails(booking: BookingView, total: number) {
       ]
     : [{ label: "according to the property's cancellation policy", amount: total }];
   return { description, costs };
+}
+
+function getEstimatedRefundAmount(booking: BookingView, total: number): number {
+  const tiers = [...(booking.cancellationPolicySnapshot?.tiers ?? [])].sort(
+    (left, right) => right.hoursBeforeCheckIn - left.hoursBeforeCheckIn,
+  );
+  if (!tiers.length) return total;
+  const arrival = new Date(
+    `${booking.checkIn}T${booking.cancellationPolicySnapshot?.checkInTime || "14:00"}:00+05:30`,
+  ).getTime();
+  const now = Date.now();
+  const hoursRemaining = (arrival - now) / (1000 * 60 * 60);
+
+  for (const tier of tiers) {
+    if (hoursRemaining >= tier.hoursBeforeCheckIn) {
+      return Math.round((total * tier.refundPercent) / 100);
+    }
+  }
+  return 0;
 }
 
 function formatDeadline(value: Date) {

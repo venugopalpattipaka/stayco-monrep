@@ -24,7 +24,19 @@ export const unitDetails = onCall({ region: "asia-south1" }, async (request) => 
   const input = command.data;
   const db = getFirestore();
   if (input.action === "list") {
-    const property = await db.doc(`properties/${input.propertyId}`).get();
+    let property = await db.doc(`properties/${input.propertyId}`).get();
+    let actualPropertyId = input.propertyId;
+    if (!property.exists) {
+      const bySlug = await db
+        .collection("properties")
+        .where("slug", "==", input.propertyId)
+        .limit(1)
+        .get();
+      if (!bySlug.empty) {
+        property = bySlug.docs[0];
+        actualPropertyId = property.id;
+      }
+    }
     if (
       !property.exists ||
       property.get("status") !== "published" ||
@@ -33,12 +45,12 @@ export const unitDetails = onCall({ region: "asia-south1" }, async (request) => 
       throw new HttpsError("not-found", "Property is unavailable.");
     const units = await db
       .collection("propertyUnits")
-      .where("propertyId", "==", input.propertyId)
+      .where("propertyId", "==", actualPropertyId)
       .limit(100)
       .get();
     const types = await db
       .collection("unitTypes")
-      .where("propertyId", "==", input.propertyId)
+      .where("propertyId", "==", actualPropertyId)
       .get();
     const submittedUnits = Array.isArray(property.get("units"))
       ? (property.get("units") as Record<string, unknown>[])
@@ -74,6 +86,8 @@ export const unitDetails = onCall({ region: "asia-south1" }, async (request) => 
       return [
         {
           id: unit.id,
+          unitId: unit.id,
+          unitTypeId: String(unit.get("unitTypeId") ?? unit.id),
           ...projectUnitDetails(detailsSource),
           maxGuests,
           pricePerNight,

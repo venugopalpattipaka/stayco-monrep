@@ -2,6 +2,7 @@ import { getAuth } from "firebase-admin/auth";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { onDocumentWritten } from "firebase-functions/firestore";
 import { notifyIndividualConfirmation } from "./notifications.js";
+import { enqueueBookingNotifications, deliverAllPendingNotifications } from "./notifications/index.js";
 import { onSchedule } from "firebase-functions/scheduler";
 import { onCall, HttpsError } from "firebase-functions/https";
 import { defineSecret } from "firebase-functions/params";
@@ -231,9 +232,20 @@ export const queueBookingEmails = onDocumentWritten(
     // In-app delivery is independent of the email switch and rechecks current booking state.
     if (event.data.after.get("inventoryVersion") === 2)
       await notifyIndividualConfirmation(getFirestore(), event.params.id);
-    if (!(await active(event.time))) return;
-    const before = event.data.before.data();
+
+    const before = event.data.before?.data();
     const booking = event.data.after.data()!;
+
+    // Multi-channel notifications: Email, WhatsApp, and SMS triggered when booking is authoritatively confirmed & paid
+    if (
+      (before?.status !== "confirmed" || before?.paymentStatus !== "paid") &&
+      booking.status === "confirmed" &&
+      booking.paymentStatus === "paid"
+    ) {
+      await enqueueBookingNotifications(getFirestore(), event.params.id, event.id);
+    }
+
+    if (!(await active(event.time))) return;
     await queueAdminAlert("bookings", event.params.id, event.id, before, booking, event.time);
     for (const type of bookingEmailTypes(before?.status, booking.status)) {
       const recipients =
@@ -521,6 +533,7 @@ export const deliverWorkflowEmails = onSchedule(
         });
       }
     }
+    await deliverAllPendingNotifications(db).catch(() => null);
     await health.set(
       { lastCompletedAt: FieldValue.serverTimestamp(), status: "completed" },
       { merge: true },

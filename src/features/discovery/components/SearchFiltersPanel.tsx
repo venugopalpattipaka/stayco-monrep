@@ -3,11 +3,14 @@ import { propertyTypes } from "@/types/property";
 import {
   Car,
   Check,
+  Coffee,
   Flame,
+  PawPrint,
   Plus,
   RotateCcw,
   SlidersHorizontal,
   Star,
+  Tv,
   Utensils,
   Waves,
   Wifi,
@@ -17,7 +20,23 @@ import {
 } from "lucide-react";
 import { useMemo, useState } from "react";
 
-const amenityOptions = ["Wi-Fi", "Pool", "Kitchen", "Parking", "Air conditioning", "Heater"];
+const amenityOptions = [
+  "Wi-Fi",
+  "Pool",
+  "Kitchen",
+  "Parking",
+  "Air conditioning",
+  "Heater",
+  "Pet friendly",
+  "Power backup",
+];
+
+const pricePresets = [
+  { label: "Under ₹3k", min: null, max: 3000 },
+  { label: "₹3k - ₹7k", min: 3000, max: 7000 },
+  { label: "₹7k - ₹15k", min: 7000, max: 15000 },
+  { label: "₹15k+", min: 15000, max: null },
+];
 
 type Props = {
   filters: SearchFilters;
@@ -44,6 +63,12 @@ function getAmenityIcon(name: string) {
       return Wind;
     case "heater":
       return Flame;
+    case "pet friendly":
+      return PawPrint;
+    case "power backup":
+      return Zap;
+    case "tv":
+      return Tv;
     default:
       return Wifi;
   }
@@ -162,6 +187,34 @@ export function SearchFiltersPanel({ filters, onChange, onClear }: Props) {
               />
             </div>
           </div>
+        </div>
+
+        {/* Quick Price Presets */}
+        <div className="mt-2.5 flex flex-wrap gap-1.5">
+          {pricePresets.map((preset) => {
+            const isSelected =
+              filters.minPrice === preset.min && filters.maxPrice === preset.max;
+            return (
+              <button
+                key={preset.label}
+                type="button"
+                onClick={() => {
+                  if (isSelected) {
+                    onChange({ ...filters, minPrice: null, maxPrice: null });
+                  } else {
+                    onChange({ ...filters, minPrice: preset.min, maxPrice: preset.max });
+                  }
+                }}
+                className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
+                  isSelected
+                    ? "border-[#1b2e4b] bg-[#1b2e4b] text-white shadow-2xs"
+                    : "border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-300 hover:bg-slate-100"
+                }`}
+              >
+                {preset.label}
+              </button>
+            );
+          })}
         </div>
       </div>
 

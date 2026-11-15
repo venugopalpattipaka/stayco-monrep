@@ -12,26 +12,30 @@ html {
   scrollbar-gutter: stable;
 }
 
-html::-webkit-scrollbar {
-  width: 7px;
-  height: 7px;
+html, body, * {
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
 }
 
-html::-webkit-scrollbar-track {
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
   background: transparent;
 }
 
-html::-webkit-scrollbar-thumb {
+::-webkit-scrollbar-thumb {
   background-color: #cbd5e1;
   border-radius: 9999px;
-  border: 1px solid transparent;
 }
 
-html::-webkit-scrollbar-thumb:hover {
+::-webkit-scrollbar-thumb:hover {
   background-color: #94a3b8;
 }
 
-html::-webkit-scrollbar-thumb:active {
+::-webkit-scrollbar-thumb:active {
   background-color: #64748b;
 }
 

@@ -10,9 +10,18 @@ type PropertyCardProps = {
   search?: string;
 };
 
+function getOptimizedThumbnail(src?: string): string {
+  if (!src) return "";
+  if (src.includes("images.unsplash.com")) {
+    return src.replace(/w=\d+/, "w=640").replace(/q=\d+/, "q=75");
+  }
+  return src;
+}
+
 export function PropertyCard({ property, mode = "grid", search = "" }: PropertyCardProps) {
   const propertyLink = `/properties/${property.slug}${search}`;
   const displayedNightlyPrice = withCommission(property.pricePerNight, property.serviceFeePercent);
+  const cardImage = getOptimizedThumbnail(property.images[0]);
 
   if (mode === "list") {
     return (
@@ -26,7 +35,7 @@ export function PropertyCard({ property, mode = "grid", search = "" }: PropertyC
             aria-hidden="true"
           >
             <img
-              src={property.images[0]}
+              src={cardImage}
               alt={property.title}
               loading="lazy"
               decoding="async"
@@ -174,7 +183,7 @@ export function PropertyCard({ property, mode = "grid", search = "" }: PropertyC
           aria-hidden="true"
         >
           <img
-            src={property.images[0]}
+            src={cardImage}
             alt={property.title}
             loading="lazy"
             decoding="async"

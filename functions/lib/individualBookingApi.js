@@ -70,8 +70,20 @@ async function getCachedProperty(propertyId) {
     const cached = propertyAvailabilityCache.get(propertyId);
     if (cached && cached.expiresAt > Date.now())
         return cached.data;
-    const snapshot = await (0, firestore_1.getFirestore)().doc(`properties/${propertyId}`).get();
-    const data = snapshot.data() ?? {};
+    let snapshot = await (0, firestore_1.getFirestore)().doc(`properties/${propertyId}`).get();
+    let resolvedId = propertyId;
+    if (!snapshot.exists) {
+        const slugQuery = await (0, firestore_1.getFirestore)()
+            .collection("properties")
+            .where("slug", "==", propertyId)
+            .limit(1)
+            .get();
+        if (!slugQuery.empty) {
+            snapshot = slugQuery.docs[0];
+            resolvedId = snapshot.id;
+        }
+    }
+    const data = snapshot.exists ? { ...snapshot.data(), _resolvedId: resolvedId } : {};
     propertyAvailabilityCache.set(propertyId, { data, expiresAt: Date.now() + 30000 });
     return data;
 }
@@ -140,7 +152,7 @@ exports.individualBooking = (0, https_1.onCall)({
                     property.inventoryVersion === 2) &&
                     property.status === "published" &&
                     property.approvalStatus === "approved"
-                    ? propertyId
+                    ? String(property._resolvedId || propertyId)
                     : null;
             }))).filter((id) => Boolean(id)));
             if (!eligibleProperties.size) {
@@ -207,24 +219,27 @@ exports.individualBooking = (0, https_1.onCall)({
                 return cached.data;
             const db = (0, firestore_1.getFirestore)();
             const property = await getCachedProperty(input.propertyId);
+            const resolvedPropertyId = String(property._resolvedId || input.propertyId);
             if ((property.individualUnitBookingEnabled !== true && property.inventoryVersion !== 2) ||
                 property.status !== "published" ||
                 property.approvalStatus !== "approved")
                 throw new https_1.HttpsError("failed-precondition", "Individual booking is not enabled.");
             const units = await db
                 .collection("propertyUnits")
-                .where("propertyId", "==", input.propertyId)
+                .where("propertyId", "==", resolvedPropertyId)
                 .limit(100)
                 .get();
             const candidates = units.docs.filter((unit) => unit.get("status") === "available");
             const startedAt = Date.now();
             const selections = candidates.map((unit) => ({
                 ...input,
+                propertyId: resolvedPropertyId,
                 unitId: unit.id,
                 unitTypeId: String(unit.get("unitTypeId")),
             }));
             const flags = await service.availabilityFlags(selections);
-            const result = await service.availabilityBatch(selections.filter((_, index) => flags[index]));
+            const eligible = selections.filter((_, index) => flags[index]);
+            const result = await service.availabilityBatch(eligible);
             (0, logger_1.info)("individualBooking.availability", {
                 durationMs: Date.now() - startedAt,
                 candidateUnits: candidates.length,
@@ -233,7 +248,18 @@ exports.individualBooking = (0, https_1.onCall)({
                 availabilityBatches: Math.ceil(candidates.length / 8),
             });
             const response = {
-                units: result.filter((unit) => Boolean(unit?.available)),
+                units: result
+                    .map((item, index) => {
+                    if (!item || !item.available)
+                        return null;
+                    return {
+                        ...item,
+                        unitId: item.unitId || eligible[index].unitId,
+                        unitTypeId: item.unitTypeId || eligible[index].unitTypeId,
+                        propertyId: item.propertyId || eligible[index].propertyId,
+                    };
+                })
+                    .filter((unit) => Boolean(unit)),
             };
             // This cache is only for fast display. The create operation still
             // performs the authoritative transactional hold and revalidation.
@@ -255,8 +281,13 @@ exports.individualBooking = (0, https_1.onCall)({
     catch (error) {
         if (error instanceof https_1.HttpsError)
             throw error;
-        if (error instanceof zod_1.z.ZodError)
-            throw new https_1.HttpsError("invalid-argument", "Check the unit booking details and property configuration.");
+        if (error instanceof zod_1.z.ZodError) {
+            (0, logger_1.info)("individualBooking.validationError", {
+                issues: error.issues,
+            });
+            const details = error.issues.map((i) => `${i.path.join(".") || "field"}: ${i.message}`).join("; ");
+            throw new https_1.HttpsError("invalid-argument", `Check the unit booking details and property configuration: ${details}`);
+        }
         throw new https_1.HttpsError("internal", "The booking operation could not be completed. Retry with the same request.");
     }
 });

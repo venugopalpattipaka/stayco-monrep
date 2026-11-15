@@ -27,7 +27,11 @@ import {
   Sparkles,
   Tag,
   CheckCircle2,
+  RefreshCw,
 } from "lucide-react";
+import { ICalSyncModal } from "@/components/ICalSyncModal";
+
+const availabilityCache = new Map<string, AvailabilityDayDocument[]>();
 
 export function OwnerCalendarPage() {
   const { user } = useAuth();
@@ -43,6 +47,7 @@ export function OwnerCalendarPage() {
   const [bookingPurpose, setBookingPurpose] = useState("");
   const [isSaving, setIsSaving] = useState(false);
   const [calendarMonth, setCalendarMonth] = useState(() => new Date());
+  const [iCalModalOpen, setICalModalOpen] = useState(false);
 
   useEffect(() => {
     if (!user) return;
@@ -64,9 +69,16 @@ export function OwnerCalendarPage() {
 
   useEffect(() => {
     if (!propertyId) return;
+    const cached = availabilityCache.get(propertyId);
+    if (cached) setDays(cached);
     void getAvailabilityDays(propertyId)
-      .then(setDays)
-      .catch(() => setDays([]));
+      .then((fetchedDays) => {
+        availabilityCache.set(propertyId, fetchedDays);
+        setDays(fetchedDays);
+      })
+      .catch(() => {
+        if (!cached) setDays([]);
+      });
   }, [propertyId]);
 
   const selectedProperty = properties.find((property) => property.id === propertyId);
@@ -297,6 +309,15 @@ export function OwnerCalendarPage() {
                 </div>
 
                 <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setICalModalOpen(true)}
+                    className="mr-1 inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 transition active:scale-98 cursor-pointer"
+                    title="Sync with Airbnb, Booking.com, and iCal"
+                  >
+                    <RefreshCw className="h-3 w-3 text-blue-600" />
+                    <span>Sync iCal</span>
+                  </button>
                   <button
                     type="button"
                     onClick={() => setCalendarMonth(new Date())}
@@ -612,6 +633,19 @@ export function OwnerCalendarPage() {
             </div>
           </div>
         </div>
+
+        {iCalModalOpen && selectedProperty && (
+          <ICalSyncModal
+            propertyId={propertyId}
+            propertyName={selectedProperty.name || "StayCo Stay"}
+            unitId={activeUnitId}
+            unitName={unitOptions.find((u) => u.id === activeUnitId)?.name || "Default Unit"}
+            onClose={() => setICalModalOpen(false)}
+            onSyncComplete={() => {
+              void getAvailabilityDays(propertyId).then(setDays);
+            }}
+          />
+        )}
       </div>
     </OwnerShell>
   );

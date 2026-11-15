@@ -41,12 +41,14 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+let cachedOwnerProperties: OwnerPropertyDraft[] = [];
+
 export function OwnerPropertiesPage() {
   const { user } = useAuth();
   const navigate = useNavigate();
-  const [properties, setProperties] = useState<OwnerPropertyDraft[]>([]);
+  const [properties, setProperties] = useState<OwnerPropertyDraft[]>(() => cachedOwnerProperties);
   const [error, setError] = useState("");
-  const [isLoading, setIsLoading] = useState(true);
+  const [isLoading, setIsLoading] = useState(() => cachedOwnerProperties.length === 0);
 
   // Filters and views
   const [search, setSearch] = useState("");
@@ -67,22 +69,28 @@ export function OwnerPropertiesPage() {
     setExpandedUnits((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
+  // Dedicated unit management modal state
+  const [managingUnitsProperty, setManagingUnitsProperty] = useState<OwnerPropertyDraft | null>(null);
+
   // Draft deletion modal state
   const [deletingProperty, setDeletingProperty] = useState<OwnerPropertyDraft | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
   useEffect(() => {
-    setProperties([]);
-    setError("");
     if (!user) {
+      cachedOwnerProperties = [];
+      setProperties([]);
       setIsLoading(false);
       return;
     }
-    setIsLoading(true);
+    if (cachedOwnerProperties.length === 0) {
+      setIsLoading(true);
+    }
     try {
       return subscribeOwnerProperties(
         user.uid,
         (items) => {
+          cachedOwnerProperties = items;
           setProperties(items);
           setError("");
           setIsLoading(false);
@@ -277,11 +285,8 @@ export function OwnerPropertiesPage() {
               </span>
               <button
                 type="button"
-                onClick={() => {
-                  toggleExpandUnits(row.id);
-                  setViewMode("grid");
-                }}
-                className="block text-[11px] text-slate-400 hover:text-slate-700 underline mt-0.5"
+                onClick={() => setManagingUnitsProperty(row)}
+                className="block text-[11px] font-semibold text-blue-700 hover:text-blue-900 underline mt-0.5 cursor-pointer"
               >
                 Manage units
               </button>
@@ -758,9 +763,9 @@ export function OwnerPropertiesPage() {
                             </span>
                           </div>
 
-                          {/* Multi-unit Controls Toggle */}
+                          {/* Multi-unit Controls Header */}
                           {hasUnits && (
-                            <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-2.5">
+                            <div className="rounded-xl border border-blue-200/80 bg-blue-50/50 p-2.5">
                               <div className="flex items-center justify-between">
                                 <div className="flex items-center gap-1.5 text-xs font-bold text-[#1b2e4b]">
                                   <Building2 className="h-3.5 w-3.5 text-blue-600" />
@@ -769,30 +774,43 @@ export function OwnerPropertiesPage() {
                                     {property.units?.length === 1 ? "type" : "types"} configured
                                   </span>
                                 </div>
-                                <button
-                                  type="button"
-                                  onClick={() => toggleExpandUnits(property.id)}
-                                  className="inline-flex items-center gap-1 text-[11px] font-bold text-slate-700 underline hover:text-[#1b2e4b] outline-none"
-                                >
-                                  <span>{isExpanded ? "Hide" : "Manage"}</span>
-                                  {isExpanded ? (
-                                    <ChevronUp className="h-3 w-3" />
-                                  ) : (
-                                    <ChevronDown className="h-3 w-3" />
-                                  )}
-                                </button>
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => setManagingUnitsProperty(property)}
+                                    className="inline-flex items-center gap-1 rounded-lg bg-white border border-blue-200 px-2 py-0.5 text-[11px] font-bold text-blue-700 hover:bg-blue-100/60 transition shadow-2xs cursor-pointer"
+                                  >
+                                    <span>Manage</span>
+                                    <ArrowRight className="h-2.5 w-2.5" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleExpandUnits(property.id)}
+                                    className="p-0.5 text-slate-400 hover:text-slate-700 outline-none cursor-pointer"
+                                    title={isExpanded ? "Hide inline details" : "Show inline details"}
+                                  >
+                                    {isExpanded ? (
+                                      <ChevronUp className="h-3.5 w-3.5" />
+                                    ) : (
+                                      <ChevronDown className="h-3.5 w-3.5" />
+                                    )}
+                                  </button>
+                                </div>
                               </div>
 
                               {/* Collapsible Unit Inventory Controls */}
                               {isExpanded && (
-                                <div className="mt-3 pt-3 border-t border-slate-200/80 space-y-3">
-                                  <UnitBookingControl
-                                    key={`${property.id}:${property.individualUnitBookingEnabled}`}
-                                    propertyId={property.id}
-                                    enabled={property.individualUnitBookingEnabled === true}
-                                    inventoryReady={property.inventoryVersion === 2}
-                                    compact
-                                  />
+                                <div className="mt-3 pt-3 border-t border-blue-200/70 space-y-3">
+                                  <div className="flex items-center justify-between rounded-lg bg-white p-2 border border-slate-200 text-xs">
+                                    <span className="font-semibold text-slate-700">Property booking status</span>
+                                    <UnitBookingControl
+                                      key={`${property.id}:${property.individualUnitBookingEnabled}`}
+                                      propertyId={property.id}
+                                      enabled={property.individualUnitBookingEnabled === true}
+                                      inventoryReady={property.inventoryVersion === 2}
+                                      compact
+                                    />
+                                  </div>
                                   <IndividualUnitControls
                                     propertyId={property.id}
                                     previews={property.units}
@@ -931,6 +949,58 @@ export function OwnerPropertiesPage() {
           )}
         </div>
       </div>
+
+      {/* Manage Room Units Modal */}
+      {managingUnitsProperty && (
+        <Modal
+          size="xl"
+          title={managingUnitsProperty.name || "Manage Property Units"}
+          description="Review room types, update photos and amenities, and toggle booking availability."
+          onClose={() => setManagingUnitsProperty(null)}
+        >
+          <div className="space-y-4 py-1">
+            <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-4">
+              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div>
+                  <p className="text-xs font-bold uppercase tracking-wider text-blue-900">
+                    Property Booking Master Switch
+                  </p>
+                  <p className="text-xs text-blue-700 leading-relaxed mt-0.5">
+                    Enable or disable bookings across all units in this property simultaneously.
+                  </p>
+                </div>
+                <UnitBookingControl
+                  key={`${managingUnitsProperty.id}:${managingUnitsProperty.individualUnitBookingEnabled}`}
+                  propertyId={managingUnitsProperty.id}
+                  enabled={managingUnitsProperty.individualUnitBookingEnabled === true}
+                  inventoryReady={managingUnitsProperty.inventoryVersion === 2}
+                  compact
+                />
+              </div>
+            </div>
+
+            <div>
+              <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 mb-2">
+                Configured Room Units ({managingUnitsProperty.units?.length || 0})
+              </h4>
+              <IndividualUnitControls
+                propertyId={managingUnitsProperty.id}
+                previews={managingUnitsProperty.units}
+              />
+            </div>
+
+            <div className="flex justify-end pt-3 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => setManagingUnitsProperty(null)}
+                className="rounded-xl bg-[#1b2e4b] px-5 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#243d64] transition cursor-pointer"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        </Modal>
+      )}
 
       {/* Delete Draft Confirmation Modal */}
       {deletingProperty && (

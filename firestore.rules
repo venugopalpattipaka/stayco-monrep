@@ -138,6 +138,19 @@ service cloud.firestore {
           && get(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.status == 'confirmed';
         allow update, delete: if false;
       }
+    match /bookingMessages/{id} {
+      allow read: if signedIn() && (
+        resource.data.senderId == request.auth.uid ||
+        resource.data.recipientId == request.auth.uid ||
+        canOperate() || canSupport()
+      );
+      allow create: if signedIn()
+        && request.resource.data.senderId == request.auth.uid
+        && request.resource.data.text is string
+        && request.resource.data.text.size() >= 1
+        && request.resource.data.text.size() <= 2000;
+      allow update, delete: if false;
+    }
     match /notifications/{id} {
       allow read: if isSelf(resource.data.userId) || canManagePlatform();
       allow update: if isSelf(resource.data.userId)

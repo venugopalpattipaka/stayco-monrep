@@ -1,0 +1,200 @@
+"use strict";
+Object.defineProperty(exports, "__esModule", { value: true });
+exports.buildBookingEmailContent = buildBookingEmailContent;
+exports.buildBookingWhatsAppMessage = buildBookingWhatsAppMessage;
+exports.buildBookingSmsMessage = buildBookingSmsMessage;
+function escapeHtml(value) {
+    return value.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+}
+function formatINR(amount) {
+    return new Intl.NumberFormat("en-IN", {
+        style: "currency",
+        currency: "INR",
+        maximumFractionDigits: 0,
+    }).format(amount);
+}
+function buildBookingEmailContent(recipient, context) {
+    const isHost = recipient.role === "host";
+    const heading = isHost
+        ? `New Booking Confirmed: ${context.propertyName}`
+        : `Booking Confirmed! You're Going to ${context.propertyName}`;
+    const greeting = `Hello ${recipient.name || (isHost ? "Host" : "Guest")},`;
+    const subtext = isHost
+        ? "A new booking has been confirmed and paid. Please review the guest details and stay schedule below."
+        : "Your reservation is confirmed and your payment was successfully processed. We're excited to host you!";
+    const formattedAmount = formatINR(context.totalAmountRupees);
+    const locationText = context.propertyLocation ? ` (${context.propertyLocation})` : "";
+    const htmlContent = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>${escapeHtml(heading)}</title>
+</head>
+<body style="margin:0;padding:0;background-color:#f6f3ed;color:#1b2e4b;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#f6f3ed;">
+    <tr>
+      <td align="center" style="padding:32px 16px;">
+        <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background-color:#ffffff;border:1px solid #e2e8f0;border-radius:20px;overflow:hidden;box-shadow:0 4px 12px rgba(27,46,75,0.06);">
+          <!-- Header Banner -->
+          <tr>
+            <td style="padding:28px 32px;background-color:#1b2e4b;color:#ffffff;">
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
+                <tr>
+                  <td>
+                    <span style="font-family:Georgia,serif;font-size:28px;font-weight:bold;letter-spacing:1px;color:#ffffff;">StayCo</span>
+                    <span style="display:block;font-size:10px;text-transform:uppercase;letter-spacing:2px;color:#e8c593;margin-top:4px;">Creating Memories</span>
+                  </td>
+                  <td align="right">
+                    <span style="display:inline-block;padding:6px 14px;background-color:rgba(232,197,147,0.2);color:#e8c593;font-size:12px;font-weight:bold;border-radius:20px;border:1px solid rgba(232,197,147,0.4);">
+                      CONFIRMED
+                    </span>
+                  </td>
+                </tr>
+              </table>
+            </td>
+          </tr>
+
+          <!-- Body Content -->
+          <tr>
+            <td style="padding:32px;">
+              <h1 style="font-family:Georgia,serif;font-size:24px;color:#1b2e4b;margin:0 0 16px 0;line-height:1.3;">
+                ${escapeHtml(heading)}
+              </h1>
+              <p style="font-size:15px;line-height:1.6;color:#475569;margin:0 0 24px 0;">
+                ${escapeHtml(greeting)}<br>${escapeHtml(subtext)}
+              </p>
+
+              <!-- Reservation Details Card -->
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background-color:#f8fafc;border:1px solid #e2e8f0;border-radius:14px;margin-bottom:28px;">
+                <tr>
+                  <td style="padding:20px;">
+                    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="font-size:14px;">
+                      <tr>
+                        <td style="padding:8px 0;color:#64748b;width:40%;">Booking Reference:</td>
+                        <td style="padding:8px 0;font-weight:bold;color:#1b2e4b;">${escapeHtml(context.bookingReference)}</td>
+                      </tr>
+                      <tr>
+                        <td style="padding:8px 0;color:#64748b;">Property:</td>
+                        <td style="padding:8px 0;font-weight:bold;color:#1b2e4b;">${escapeHtml(context.propertyName)}${escapeHtml(locationText)}</td>
+                      </tr>
+                      <tr>
+                        <td style="padding:8px 0;color:#64748b;">Unit Reserved:</td>
+                        <td style="padding:8px 0;color:#1b2e4b;">${escapeHtml(context.unitName)}</td>
+                      </tr>
+                      <tr>
+                        <td style="padding:8px 0;color:#64748b;">Check-in:</td>
+                        <td style="padding:8px 0;font-weight:bold;color:#0f766e;">${escapeHtml(context.checkIn)}</td>
+                      </tr>
+                      <tr>
+                        <td style="padding:8px 0;color:#64748b;">Check-out:</td>
+                        <td style="padding:8px 0;font-weight:bold;color:#0f766e;">${escapeHtml(context.checkOut)}</td>
+                      </tr>
+                      <tr>
+                        <td style="padding:8px 0;color:#64748b;">Guests:</td>
+                        <td style="padding:8px 0;color:#1b2e4b;">${context.guestCount} ${context.guestCount === 1 ? "Guest" : "Guests"}</td>
+                      </tr>
+                      <tr style="border-top:1px solid #e2e8f0;">
+                        <td style="padding:12px 0 8px 0;color:#64748b;font-weight:bold;">Total Amount:</td>
+                        <td style="padding:12px 0 8px 0;font-size:18px;font-weight:bold;color:#1b2e4b;">${escapeHtml(formattedAmount)}</td>
+                      </tr>
+                      <tr>
+                        <td style="padding:6px 0;color:#64748b;">Payment Status:</td>
+                        <td style="padding:6px 0;font-weight:bold;color:#16a34a;">PAID</td>
+                      </tr>
+                      ${context.paymentReference ? `
+                      <tr>
+                        <td style="padding:6px 0;color:#64748b;">Payment Reference:</td>
+                        <td style="padding:6px 0;font-family:monospace;font-size:12px;color:#64748b;">${escapeHtml(context.paymentReference)}</td>
+                      </tr>` : ""}
+                    </table>
+                  </td>
+                </tr>
+              </table>
+
+              <!-- Call to Action Button -->
+              <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:28px;">
+                <tr>
+                  <td align="center">
+                    <a href="${escapeHtml(context.bookingDetailsUrl)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:14px 32px;background-color:#1b2e4b;color:#ffffff;font-size:15px;font-weight:bold;text-decoration:none;border-radius:12px;box-shadow:0 2px 8px rgba(27,46,75,0.2);">
+                      View Complete Booking Details
+                    </a>
+                  </td>
+                </tr>
+              </table>
+
+              <!-- Support & Help -->
+              <div style="border-top:1px solid #e2e8f0;padding-top:20px;font-size:13px;line-height:1.6;color:#64748b;">
+                <p style="margin:0 0 8px 0;">
+                  <strong>Need help or have questions?</strong><br>
+                  Reach out to our customer care team at <a href="mailto:${escapeHtml(context.supportEmail)}" style="color:#1b2e4b;text-decoration:underline;">${escapeHtml(context.supportEmail)}</a>.
+                </p>
+                <p style="margin:0;font-size:11px;color:#94a3b8;">
+                  Please keep your Booking Reference (${escapeHtml(context.bookingReference)}) handy when contacting support.
+                </p>
+              </div>
+            </td>
+          </tr>
+
+          <!-- Footer -->
+          <tr>
+            <td style="padding:20px 32px;background-color:#f8fafc;border-top:1px solid #e2e8f0;font-size:12px;color:#94a3b8;text-align:center;">
+              StayCo · Thoughtful stays. Lasting memories.<br>
+              This is an automated transactional confirmation.
+            </td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>`;
+    const textContent = `${heading.toUpperCase()}
+
+${greeting}
+${subtext}
+
+BOOKING DETAILS:
+- Booking Reference: ${context.bookingReference}
+- Property: ${context.propertyName}${locationText}
+- Unit: ${context.unitName}
+- Check-in: ${context.checkIn}
+- Check-out: ${context.checkOut}
+- Guests: ${context.guestCount}
+- Total Amount: ${formattedAmount} (Paid)
+${context.paymentReference ? `- Payment Reference: ${context.paymentReference}\n` : ""}
+View your booking online:
+${context.bookingDetailsUrl}
+
+Need support? Contact us at ${context.supportEmail}.
+StayCo · Thoughtful stays. Lasting memories.`;
+    return {
+        subject: `Confirmed: StayCo stay at ${context.propertyName} (${context.bookingReference})`,
+        htmlContent,
+        textContent,
+    };
+}
+function buildBookingWhatsAppMessage(recipient, context) {
+    const formattedAmount = formatINR(context.totalAmountRupees);
+    const locationText = context.propertyLocation ? ` (${context.propertyLocation})` : "";
+    const name = recipient.name || "Guest";
+    return `*StayCo - Booking Confirmation* 🌿
+
+Dear ${name}, your booking at *${context.propertyName}* is confirmed!
+
+📋 *Booking ID:* ${context.bookingReference}
+🏡 *Property:* ${context.propertyName}${locationText}
+🛏️ *Unit:* ${context.unitName}
+📅 *Check-in:* ${context.checkIn}
+📅 *Check-out:* ${context.checkOut}
+👥 *Guests:* ${context.guestCount}
+💰 *Total Amount:* ${formattedAmount} (Paid)
+${context.paymentReference ? `💳 *Payment Ref:* ${context.paymentReference}\n` : ""}🔗 *View Booking Details:*
+${context.bookingDetailsUrl}
+
+Need help? Contact our support at ${context.supportEmail}.
+We wish you a wonderful stay with StayCo!`;
+}
+function buildBookingSmsMessage(context) {
+    return `StayCo: Your booking is confirmed. Booking ID: ${context.bookingReference}. Property: ${context.propertyName}. Check-in: ${context.checkIn}. Check-out: ${context.checkOut}. View details: ${context.bookingDetailsUrl}`;
+}

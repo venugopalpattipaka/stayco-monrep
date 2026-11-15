@@ -1,5 +1,6 @@
 import { CloseIcon } from "@/components/icons";
 import { useEffect, useRef, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
 
 export type ModalProps = {
@@ -98,7 +99,7 @@ export function Modal({
       ? "max-w-2xl lg:max-w-3xl"
       : "max-w-md sm:max-w-lg";
 
-  return (
+  const modalContent = (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(10,18,35,0.6)] p-2 sm:p-4 backdrop-blur-xs overscroll-contain"
       role="presentation"
@@ -114,7 +115,7 @@ export function Modal({
         aria-labelledby="modal-title"
         aria-describedby={description ? "modal-description" : undefined}
         className={cn(
-          "w-full bg-white shadow-[0_20px_60px_rgba(10,18,35,0.25)] flex flex-col transition-all duration-200",
+          "w-full bg-white shadow-[0_20px_60px_rgba(10,18,35,0.25)] flex flex-col overflow-hidden transition-all duration-200",
           fullScreen
             ? "fixed inset-0 h-[100dvh] rounded-none overflow-hidden"
             : cn(
@@ -156,19 +157,24 @@ export function Modal({
             <button
               type="button"
               onClick={onClose}
-              className="focus-ring flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-full border border-[var(--color-border)] text-[var(--color-navy)] transition hover:bg-[var(--color-surface)] active:scale-95"
+              className="focus-ring flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-full border border-[var(--color-border)] text-[var(--color-navy)] transition hover:bg-[var(--color-surface)] active:scale-95 cursor-pointer"
               aria-label="Close dialog"
             >
               <CloseIcon />
             </button>
           </div>
         )}
-        <div className="flex-1 overflow-y-auto overscroll-contain pr-0.5 -mr-0.5">
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain pr-1">
           {children}
         </div>
       </div>
     </div>
   );
+
+  if (typeof document !== "undefined") {
+    return createPortal(modalContent, document.body);
+  }
+  return modalContent;
 }
 
 export default Modal;

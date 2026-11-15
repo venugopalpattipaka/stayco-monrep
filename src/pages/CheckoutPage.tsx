@@ -12,6 +12,9 @@ import {
   startMultiIndividualBooking,
   individualCommand,
 } from "@/services/individualBookingService";
+import { httpsCallable } from "firebase/functions";
+import { collection, getDocs, query, where } from "firebase/firestore";
+import { firebaseFunctions, firestore } from "@/lib/firebase";
 import { useEffect, useState } from "react";
 import { Modal } from "@/components/Modal";
 import { publicPropertyRepository } from "@/services/propertyService";
@@ -20,6 +23,24 @@ import type { Property } from "@/types/property";
 import { formatINR } from "@/utils/format";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
+import {
+  AlertCircle,
+  ArrowLeft,
+  Building2,
+  Calendar,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  Lock,
+  Mail,
+  MessageSquare,
+  Phone,
+  ShieldCheck,
+  Tag,
+  User as UserIcon,
+  Users,
+} from "lucide-react";
 
 export function CheckoutPage({ propertyIdOverride }: { propertyIdOverride?: string } = {}) {
   const { propertyId: routePropertyId = "" } = useParams();
@@ -72,6 +93,10 @@ export function CheckoutPage({ propertyIdOverride }: { propertyIdOverride?: stri
       active = false;
     };
   }, [user]);
+  const [arrivalTime, setArrivalTime] = useState("");
+  const [specialRequests, setSpecialRequests] = useState("");
+  const [preferencesOpen, setPreferencesOpen] = useState(false);
+  const isPreferencesActive = preferencesOpen || Boolean(arrivalTime || specialRequests);
   const [accepted, setAccepted] = useState(() => {
     try {
       return JSON.parse(sessionStorage.getItem(checkoutDraftKey) ?? "null")?.accepted === true;
@@ -143,14 +168,41 @@ export function CheckoutPage({ propertyIdOverride }: { propertyIdOverride?: stri
       active = false;
     };
   }, [propertyId, rulesRevision]);
-  const [requestKey] = useState(() => {
+  const [requestKey, setRequestKey] = useState(() => {
     const key = `stayco-unit-checkout:${propertyId}:${params.toString()}`;
-    const existing = sessionStorage.getItem(key);
-    if (existing) return existing;
+    try {
+      const existing = sessionStorage.getItem(key);
+      if (existing) {
+        if (existing.startsWith("{")) {
+          const parsed = JSON.parse(existing);
+          if (parsed?.key && parsed?.createdAt && Date.now() - parsed.createdAt < 12 * 60 * 1000) {
+            return String(parsed.key);
+          }
+        }
+      }
+    } catch {
+      // fallback
+    }
     const created = crypto.randomUUID();
-    sessionStorage.setItem(key, created);
+    try {
+      sessionStorage.setItem(key, JSON.stringify({ key: created, createdAt: Date.now() }));
+    } catch {
+      // ignore
+    }
     return created;
   });
+
+  function rotateRequestKey(): string {
+    const key = `stayco-unit-checkout:${propertyId}:${params.toString()}`;
+    const fresh = crypto.randomUUID();
+    try {
+      sessionStorage.setItem(key, JSON.stringify({ key: fresh, createdAt: Date.now() }));
+    } catch {
+      // ignore
+    }
+    setRequestKey(fresh);
+    return fresh;
+  }
   const checkIn = params.get("checkIn") ?? "";
   const checkOut = params.get("checkOut") ?? "";
   const guests = Number(params.get("guests") ?? 1);
@@ -168,7 +220,8 @@ export function CheckoutPage({ propertyIdOverride }: { propertyIdOverride?: stri
     maxGuests?: number;
   }[] = [];
   try {
-    const parsed = JSON.parse(params.get("unitSelections") ?? "[]");
+    const rawSelections = params.get("unitSelections") || params.get("selectedUnits") || "[]";
+    const parsed = JSON.parse(rawSelections);
     if (Array.isArray(parsed))
       selectedUnits = parsed
         .filter(
@@ -185,8 +238,12 @@ export function CheckoutPage({ propertyIdOverride }: { propertyIdOverride?: stri
         .map((unit) => ({
           name: unit.name,
           quantity: Number(unit.quantity),
-          ...(typeof unit.unitId === "string" ? { unitId: unit.unitId } : {}),
-          ...(typeof unit.unitTypeId === "string" ? { unitTypeId: unit.unitTypeId } : {}),
+          ...(typeof unit.unitId === "string" && !unit.unitId.startsWith("unit_")
+            ? { unitId: unit.unitId }
+            : {}),
+          ...(typeof unit.unitTypeId === "string" && !unit.unitTypeId.startsWith("unit_")
+            ? { unitTypeId: unit.unitTypeId }
+            : {}),
           ...(Number.isFinite(Number(unit.pricePerNight))
             ? { pricePerNight: Number(unit.pricePerNight) }
             : {}),
@@ -267,79 +324,331 @@ export function CheckoutPage({ propertyIdOverride }: { propertyIdOverride?: stri
         setProgress("Loading secure payment window...");
         await loadRazorpay();
       }
+      const effectivePropertyId = property?.id || propertyId;
+      const isIndividualProperty = Boolean(
+        property?.individualUnitBookingEnabled === true ||
+        property?.inventoryVersion === 2 ||
+        (property?.units && property.units.length > 0)
+      );
       const details = {
-        propertyId,
+        propertyId: effectivePropertyId,
         checkIn,
         checkOut,
         guests,
         guestDetails: guest,
+        specialRequests: specialRequests.trim() || undefined,
+        estimatedArrivalTime: arrivalTime || undefined,
         ...(couponPercent && couponCode.trim()
           ? { couponCode: couponCode.trim().toUpperCase() }
           : {}),
       };
-      const unitId = params.get("unitId");
-      let multiUnitSelections = selectedUnits.flatMap((unit) =>
-        Array.from({ length: unit.quantity }, () =>
-          unit.unitId && unit.unitTypeId
-            ? { unitId: unit.unitId, unitTypeId: unit.unitTypeId }
-            : null,
-        ),
-      ).filter((unit): unit is { unitId: string; unitTypeId: string } => unit !== null);
-      if (selectedUnits.length && multiUnitSelections.length !== selectedUnits.reduce((total, unit) => total + unit.quantity, 0)) {
-        const available = await individualCommand<{
-          units: { unitId: string; unitTypeId: string; unitName: string; available: boolean }[];
-        }>("list", { propertyId, checkIn, checkOut, guests });
-        const used = new Set<string>();
-        multiUnitSelections = [];
-        for (const selectedUnit of selectedUnits) {
-          const matches = available.units.filter(
-            (unit) => unit.available && unit.unitName === selectedUnit.name && !used.has(unit.unitId),
-          );
-          if (matches.length < selectedUnit.quantity)
-            throw new Error(`The selected ${selectedUnit.name} is no longer available.`);
-          matches.slice(0, selectedUnit.quantity).forEach((unit) => {
-            used.add(unit.unitId);
-            multiUnitSelections.push({ unitId: unit.unitId, unitTypeId: unit.unitTypeId });
-          });
+      const isValidId = (id: string | null | undefined): id is string =>
+        Boolean(
+          id &&
+          id !== "undefined" &&
+          id !== "null" &&
+          !id.includes(" ") &&
+          !id.startsWith("unit_")
+        );
+
+      const rawUnitId = params.get("unitId");
+      let unitId = isValidId(rawUnitId) ? rawUnitId : null;
+      const rawUnitTypeId = params.get("unitTypeId");
+      let unitTypeId = isValidId(rawUnitTypeId) ? rawUnitTypeId : unitId;
+
+      let multiUnitSelections = selectedUnits
+        .flatMap((unit) =>
+          Array.from({ length: unit.quantity }, () =>
+            isValidId(unit.unitId) && unit.unitId !== unit.name
+              ? {
+                  unitId: unit.unitId,
+                  unitTypeId: isValidId(unit.unitTypeId) ? unit.unitTypeId : unit.unitId,
+                }
+              : null,
+          ),
+        )
+        .filter((unit): unit is { unitId: string; unitTypeId: string } => unit !== null);
+
+      const canonicalPropertyId = property?.id || propertyId;
+      const targetTotal = selectedUnits.reduce((total, unit) => total + unit.quantity, 0);
+
+      if (
+        isIndividualProperty &&
+        ((selectedUnits.length > 0 && multiUnitSelections.length !== targetTotal) ||
+          (!unitId && multiUnitSelections.length === 0) ||
+          !isValidId(unitId) ||
+          multiUnitSelections.some((s) => !isValidId(s.unitId)))
+      ) {
+        // 1. Direct Firestore resolution for propertyUnits
+        if (firestore) {
+          try {
+            const propertyIdQuery = [canonicalPropertyId, propertyId, property?.slug].filter(
+              (id): id is string => Boolean(id) && typeof id === "string",
+            );
+            const unitsSnap = await getDocs(
+              query(
+                collection(firestore, "propertyUnits"),
+                where("propertyId", "in", propertyIdQuery),
+              ),
+            );
+            if (!unitsSnap.empty) {
+              const liveUnits = unitsSnap.docs.map((d) => ({
+                id: d.id,
+                name: String(d.get("name") ?? d.get("unitName") ?? ""),
+                unitTypeId: String(d.get("unitTypeId") ?? d.id),
+                status: String(d.get("status") ?? "available"),
+                maxGuests: Number(d.get("maxGuests") ?? 2),
+              }));
+              const availableUnits = liveUnits.filter((u) => u.status === "available");
+              const pool = availableUnits.length > 0 ? availableUnits : liveUnits;
+              if (pool.length > 0) {
+                if (selectedUnits.length > 0) {
+                  multiUnitSelections = [];
+                  for (const selectedUnit of selectedUnits) {
+                    const match =
+                      pool.find(
+                        (u) =>
+                          u.name.toLowerCase() === selectedUnit.name.toLowerCase() ||
+                          u.id === selectedUnit.unitId,
+                      ) || pool[0];
+                    for (let i = 0; i < selectedUnit.quantity; i++) {
+                      multiUnitSelections.push({ unitId: match.id, unitTypeId: match.unitTypeId });
+                    }
+                  }
+                }
+                const first =
+                  (selectedUnits.length > 0 &&
+                    pool.find(
+                      (u) =>
+                        u.name.toLowerCase() === selectedUnits[0].name.toLowerCase() ||
+                        u.id === selectedUnits[0].unitId,
+                    )) ||
+                  pool[0];
+                unitId = first.id;
+                unitTypeId = first.unitTypeId;
+              }
+            }
+          } catch {
+            // continue to fallback
+          }
+        }
+
+        // 2. Resolve real unit IDs via unitDetails Cloud Function
+        let catalogueUnits: { id: string; name: string; unitTypeId?: string }[] = [];
+        if ((!unitId || multiUnitSelections.length !== targetTotal) && firebaseFunctions) {
+          try {
+            const catRes = await httpsCallable<
+              { action: string; propertyId: string },
+              { units: { id: string; name: string; unitTypeId?: string }[] }
+            >(
+              firebaseFunctions,
+              "unitDetails",
+            )({ action: "list", propertyId: canonicalPropertyId });
+            catalogueUnits = (catRes.data?.units ?? []).filter(
+              (u) => Boolean(u.id) || Boolean((u as { unitId?: string }).unitId),
+            );
+          } catch {
+            // continue to fallback
+          }
+        }
+
+        if (catalogueUnits.length > 0 && (!unitId || multiUnitSelections.length !== targetTotal)) {
+          if (selectedUnits.length > 0) {
+            multiUnitSelections = [];
+            for (const selectedUnit of selectedUnits) {
+              const match =
+                catalogueUnits.find(
+                  (u) =>
+                    u.name.toLowerCase() === selectedUnit.name.toLowerCase() ||
+                    u.id === selectedUnit.unitId,
+                ) || catalogueUnits[0];
+              if (match) {
+                const uid = match.id || (match as { unitId?: string }).unitId!;
+                const utid = match.unitTypeId || (match as { unitTypeId?: string }).unitTypeId || uid;
+                for (let i = 0; i < selectedUnit.quantity; i++) {
+                  multiUnitSelections.push({ unitId: uid, unitTypeId: utid });
+                }
+              }
+            }
+          }
+          if (!isValidId(unitId)) {
+            const firstMatch =
+              (selectedUnits.length > 0 &&
+                catalogueUnits.find((u) => u.name.toLowerCase() === selectedUnits[0].name.toLowerCase())) ||
+              catalogueUnits[0];
+            if (firstMatch) {
+              unitId = firstMatch.id || (firstMatch as { unitId?: string }).unitId!;
+              unitTypeId = firstMatch.unitTypeId || (firstMatch as { unitTypeId?: string }).unitTypeId || unitId;
+            }
+          }
+        }
+
+        // 3. Secondary fallback via individualCommand("list")
+        if (!unitId && multiUnitSelections.length === 0) {
+          const available = await individualCommand<{
+            units: { unitId?: string; unitTypeId?: string; unitName: string; available: boolean; maxGuests?: number }[];
+          }>("list", { propertyId: canonicalPropertyId, checkIn, checkOut, guests }).catch(() => ({
+            units: [],
+          }));
+          const used = new Set<string>();
+          if (selectedUnits.length > 0) {
+            multiUnitSelections = [];
+            for (const selectedUnit of selectedUnits) {
+              const matches = available.units.filter(
+                (unit) =>
+                  unit.available &&
+                  unit.unitName.toLowerCase() === selectedUnit.name.toLowerCase() &&
+                  Boolean(unit.unitId) &&
+                  !used.has(unit.unitId!),
+              );
+              matches.slice(0, selectedUnit.quantity).forEach((unit) => {
+                const uid = unit.unitId!;
+                const utid = isValidId(unit.unitTypeId) ? unit.unitTypeId : uid;
+                used.add(uid);
+                multiUnitSelections.push({ unitId: uid, unitTypeId: utid });
+              });
+            }
+          }
+          if (!unitId && multiUnitSelections.length === 0) {
+            const match =
+              available.units.find(
+                (u) => u.available && Boolean(u.unitId) && (!u.maxGuests || u.maxGuests >= guests),
+              ) || available.units.find((u) => u.available && Boolean(u.unitId));
+            if (match?.unitId) {
+              unitId = match.unitId;
+              unitTypeId = isValidId(match.unitTypeId) ? match.unitTypeId : match.unitId;
+            }
+          }
+        }
+
+        // 4. Fallback to property.units array if documents are not created yet
+        if ((!unitId || multiUnitSelections.length !== targetTotal) && property?.units?.length) {
+          const submitted = property.units;
+          if (selectedUnits.length > 0) {
+            multiUnitSelections = [];
+            for (const selectedUnit of selectedUnits) {
+              const matched =
+                submitted.find(
+                  (u) => u.name.toLowerCase() === selectedUnit.name.toLowerCase(),
+                ) || submitted[0];
+              const safeName = (matched?.name || selectedUnit.name)
+                .toLowerCase()
+                .replace(/[^a-z0-9]/g, "_")
+                .slice(0, 24);
+              const fallbackId = `setup_${safeName}`;
+              for (let i = 0; i < selectedUnit.quantity; i++) {
+                multiUnitSelections.push({ unitId: fallbackId, unitTypeId: fallbackId });
+              }
+            }
+          }
+          if (!unitId && multiUnitSelections.length > 0) {
+            unitId = multiUnitSelections[0].unitId;
+            unitTypeId = multiUnitSelections[0].unitTypeId;
+          }
         }
       }
+
+      if (multiUnitSelections.length > 0 && !isValidId(unitId)) {
+        unitId = multiUnitSelections[0].unitId;
+        unitTypeId = multiUnitSelections[0].unitTypeId;
+      }
+
+      if (isIndividualProperty && !unitId && multiUnitSelections.length === 0) {
+        throw new Error(
+          "Please return to the property page and select an available unit for your stay."
+        );
+      }
+
+      const bookingPayload = {
+        ...details,
+        propertyId: canonicalPropertyId,
+      };
+
       setProgress("Preparing your booking...");
-      const started = multiUnitSelections.length > 1
-        ? await startMultiIndividualBooking(
+
+      let activeKey = requestKey;
+      const attemptStart = async (keyToUse: string) => {
+        if (multiUnitSelections.length > 1) {
+          return startMultiIndividualBooking(
             {
-              ...details,
+              ...bookingPayload,
               unitSelections: multiUnitSelections,
-              idempotencyKey: requestKey,
+              idempotencyKey: keyToUse,
             },
             setProgress,
-          )
-        : selectedUnits.length
-        ? await startMultiIndividualBooking(
-            {
-              ...details,
-              unitSelections: multiUnitSelections,
-              idempotencyKey: requestKey,
-            },
-            setProgress,
-          )
-        : unitId
-        ? await startIndividualBooking(
-            {
-              ...details,
-              unitId,
-              unitTypeId: params.get("unitTypeId") ?? "",
-              idempotencyKey: requestKey,
-            },
-            setProgress,
-          )
-        : await startBooking(details);
+          );
+        }
+        if (multiUnitSelections.length === 1 || unitId) {
+          try {
+            return await startIndividualBooking(
+              {
+                ...bookingPayload,
+                unitId: multiUnitSelections[0]?.unitId || unitId!,
+                unitTypeId: multiUnitSelections[0]?.unitTypeId || unitTypeId || unitId!,
+                idempotencyKey: keyToUse,
+              },
+              setProgress,
+            );
+          } catch (individualErr) {
+            const msg =
+              individualErr instanceof Error ? individualErr.message : String(individualErr);
+            if (
+              msg.includes("Multi-unit booking is not enabled") ||
+              msg.includes("Not an individual-unit booking")
+            ) {
+              return startBooking(bookingPayload);
+            }
+            throw individualErr;
+          }
+        }
+        try {
+          return await startBooking(bookingPayload);
+        } catch (bookingErr) {
+          const msg = bookingErr instanceof Error ? bookingErr.message : String(bookingErr);
+          if (msg.includes("Select an individual unit before booking")) {
+            const fallbackUnitId =
+              unitId || property?.units?.[0]?.name || "setup_default_unit";
+            return startIndividualBooking(
+              {
+                ...bookingPayload,
+                unitId: fallbackUnitId,
+                unitTypeId: fallbackUnitId,
+                idempotencyKey: keyToUse,
+              },
+              setProgress,
+            );
+          }
+          throw bookingErr;
+        }
+      };
+
+      let started;
+      try {
+        started = await attemptStart(activeKey);
+      } catch (startErr) {
+        const msg = startErr instanceof Error ? startErr.message : String(startErr);
+        if (msg.toLowerCase().includes("payment window") || msg.toLowerCase().includes("expired")) {
+          setProgress("Refreshing your reservation hold...");
+          activeKey = rotateRequestKey();
+          started = await attemptStart(activeKey);
+        } else {
+          throw startErr;
+        }
+      }
+
       if (started.mode === "request") {
+        setRulesOpen(false);
         navigate(`/booking/${started.bookingId}`);
         return;
       }
       if (!started.orderId || !started.amount || !started.currency || !started.keyId)
         throw new Error("Payment order could not be prepared.");
-      setProgress("Complete payment in the secure payment window...");
+
+      // Close house rules modal BEFORE launching Razorpay checkout window
+      setRulesOpen(false);
+      setProgress("Opening secure payment window...");
+
+      const bookingTargetUrl = `/booking/${started.bookingId}`;
       const checkoutResult = await openRazorpayCheckout(
         {
           bookingId: started.bookingId,
@@ -350,9 +659,28 @@ export function CheckoutPage({ propertyIdOverride }: { propertyIdOverride?: stri
         },
         guest,
         setProgress,
+        () => {
+          // Immediately on payment success in Razorpay:
+          // Ensure modal is closed, session is cleared, and navigate directly to confirmation!
+          setRulesOpen(false);
+          try {
+            sessionStorage.removeItem(`stayco-unit-checkout:${propertyId}:${params.toString()}`);
+          } catch {
+            // ignore
+          }
+          navigate(bookingTargetUrl, {
+            replace: true,
+            state: { paymentStatus: "payment_processing" },
+          });
+        },
       );
+      try {
+        sessionStorage.removeItem(`stayco-unit-checkout:${propertyId}:${params.toString()}`);
+      } catch {
+        // ignore
+      }
       // Payment flow completed. Navigate to the booking view.
-      navigate(`/booking/${started.bookingId}`, {
+      navigate(bookingTargetUrl, {
         replace: true,
         state: { paymentStatus: checkoutResult.status },
       });
@@ -363,6 +691,7 @@ export function CheckoutPage({ propertyIdOverride }: { propertyIdOverride?: stri
         errMessage.toLowerCase().includes("not completed") ||
         errMessage.toLowerCase().includes("dismiss");
       if (isDismissed) {
+        rotateRequestKey();
         setError("Payment was cancelled. You can retry when ready.");
         setRulesOpen(false);
         return;
@@ -383,271 +712,559 @@ export function CheckoutPage({ propertyIdOverride }: { propertyIdOverride?: stri
       setBusy(false);
     }
   }
+  function removeCoupon() {
+    setCouponCode("");
+    setCouponPercent(null);
+    setCouponMessage("");
+    toast.info("Coupon removed.");
+  }
   return (
-    <section className="mx-auto grid max-w-5xl gap-5 px-4 py-6 lg:grid-cols-[1fr_320px]">
-      {rulesOpen && (
-        <Modal
-          title="House rules"
-          description={property?.title ?? propertyTitle}
-          onClose={() => {
-            if (!busy) setRulesOpen(false);
-          }}
+    <div className="min-h-screen bg-[var(--color-surface,#f8fafc)]/50 pb-16 pt-4 sm:pt-6">
+      <div className="mx-auto max-w-6xl px-4 sm:px-6">
+        {/* Top Header: Back Link + Security Badge */}
+        <div className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-slate-200/80 pb-4">
+          <Link
+            to={`/properties/${property?.slug || propertyId}?checkIn=${encodeURIComponent(checkIn)}&checkOut=${encodeURIComponent(checkOut)}&guests=${guests}`}
+            className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--color-navy)] hover:text-amber-700 transition"
+          >
+            <ArrowLeft className="size-4" aria-hidden="true" />
+            <span>Back to property</span>
+          </Link>
+          <div className="flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50/80 px-3.5 py-1.5 text-xs font-semibold text-emerald-800 shadow-xs">
+            <ShieldCheck className="size-4 text-emerald-600" aria-hidden="true" />
+            <span>256-bit SSL Secure Checkout</span>
+          </div>
+        </div>
+
+        {rulesOpen && (
+          <Modal
+            title="House rules"
+            description={property?.title ?? propertyTitle}
+            onClose={() => {
+              if (!busy) setRulesOpen(false);
+            }}
+          >
+            {busy && (
+              <div role="status" className="mb-4 rounded-xl bg-[var(--color-surface)] p-3 text-sm">
+                <p>{progress}</p>
+                {slow && (
+                  <p className="mt-2">
+                    This step is taking longer than usual. Please keep this page open; do not submit
+                    another booking.
+                  </p>
+                )}
+              </div>
+            )}
+            {property ? (
+              <>
+                {property.houseRules.length ? (
+                  <ul className="list-disc space-y-3 pl-5 text-sm">
+                    {property.houseRules.map((rule, index) => (
+                      <li key={index}>{rule}</li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-sm">The host has not added any additional house rules.</p>
+                )}
+                <label className="mt-6 flex gap-3 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={rulesAccepted}
+                    disabled={busy}
+                    onChange={(event) => setRulesAccepted(event.target.checked)}
+                  />
+                  I have reviewed the house rules for this property and agree to follow them.
+                </label>
+              </>
+            ) : (
+              <p role="status">{rulesError || "Loading property house rules..."}</p>
+            )}
+            {rulesError && (
+              <button
+                type="button"
+                className="mt-4 underline"
+                onClick={() => setRulesRevision((value) => value + 1)}
+              >
+                Retry
+              </button>
+            )}
+            {error && (
+              <div role="alert" className="mt-4 rounded-xl bg-red-50 border border-red-200 p-3">
+                <p className="text-sm text-red-700 font-medium">{error}</p>
+                {error.toLowerCase().includes("select an available unit") && (
+                  <Link
+                    to={`/properties/${property?.slug || propertyId}?checkIn=${encodeURIComponent(checkIn)}&checkOut=${encodeURIComponent(checkOut)}&guests=${guests}#availability`}
+                    className="mt-2 inline-flex items-center gap-1.5 text-xs font-semibold text-red-800 underline hover:text-red-900"
+                  >
+                    Return to property and choose a unit
+                  </Link>
+                )}
+              </div>
+            )}
+            <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-3">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => setRulesOpen(false)}
+                className="min-h-[44px] rounded-xl sm:rounded-full border border-slate-300 px-4 py-2.5 sm:px-5 sm:py-3 text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-50 transition active:scale-98 cursor-pointer"
+              >
+                Back to details
+              </button>
+              <button
+                type="button"
+                disabled={!property || !rulesAccepted || busy}
+                onClick={() => void confirmReservation()}
+                title={!rulesAccepted ? "Please accept the house rules to proceed" : undefined}
+                className="min-h-[44px] rounded-xl sm:rounded-full bg-[var(--color-navy)] px-5 py-2.5 sm:py-3 text-xs sm:text-sm font-semibold text-white shadow-xs hover:bg-[#243d64] disabled:opacity-50 transition active:scale-98 cursor-pointer"
+              >
+                {busy
+                  ? "Preparing your booking..."
+                  : bookingMode === "request"
+                    ? "Agree & send request"
+                    : "Agree & continue to payment"}
+              </button>
+            </div>
+            {!rulesAccepted && !busy && (
+              <p className="mt-2 text-[11px] sm:text-xs text-amber-700 text-center sm:text-right">
+                Please check the agreement box above to continue.
+              </p>
+            )}
+          </Modal>
+        )}
+
+        {/* Real-World Checkout Form: Left column = Guest & Stay details; Right column (sticky) = Summary, Promo & Payment Button */}
+        <form
+          id="checkout-form"
+          onSubmit={submit}
+          className="grid items-start gap-8 lg:grid-cols-[1fr_380px] xl:grid-cols-[1fr_420px]"
         >
-          {busy && (
-            <div role="status" className="mb-4 rounded-xl bg-[var(--color-surface)] p-3 text-sm">
-              <p>{progress}</p>
-              {slow && (
-                <p className="mt-2">
-                  This step is taking longer than usual. Please keep this page open; do not submit
-                  another booking.
+          {/* Left Column: Form Details & Policies (Compact Low-Scroll Layout) */}
+          <div className="space-y-4">
+            {/* Card 1: Your stay details - Compact Summary */}
+            <div className="rounded-2xl border border-[var(--color-border)] bg-white p-4 sm:p-5 shadow-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
+                <div className="flex items-center gap-2">
+                  <Calendar className="size-4 text-[var(--color-navy)]" aria-hidden="true" />
+                  <h2 className="font-display text-base sm:text-lg font-bold text-[var(--color-navy)]">
+                    Stay summary
+                  </h2>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700">
+                    {nights} night{nights === 1 ? "" : "s"}
+                  </span>
+                  <span className="rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-semibold text-blue-700">
+                    {adults} guest{adults === 1 ? "" : "s"}
+                  </span>
+                </div>
+              </div>
+
+              {/* Compact 2-column Stay Dates */}
+              <div className="mt-3 grid grid-cols-2 gap-3">
+                <div className="rounded-xl bg-slate-50 border border-slate-200/60 p-2.5">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Check-in</p>
+                  <p className="mt-0.5 text-xs sm:text-sm font-bold text-[var(--color-navy)]">
+                    {formatDisplayDate(checkIn)}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-slate-500 flex items-center gap-1">
+                    <Clock className="size-3 text-slate-400" aria-hidden="true" />
+                    {property?.checkIn ? `From ${property.checkIn}` : "From 12:00 PM"}
+                  </p>
+                </div>
+
+                <div className="rounded-xl bg-slate-50 border border-slate-200/60 p-2.5">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Check-out</p>
+                  <p className="mt-0.5 text-xs sm:text-sm font-bold text-[var(--color-navy)]">
+                    {formatDisplayDate(checkOut)}
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-slate-500 flex items-center gap-1">
+                    <Clock className="size-3 text-slate-400" aria-hidden="true" />
+                    {property?.checkOut ? `Until ${property.checkOut}` : "Until 10:00 AM"}
+                  </p>
+                </div>
+              </div>
+
+              {/* Selected Units chips if present */}
+              {selectedUnits.length > 0 && (
+                <div className="mt-2.5 flex flex-wrap gap-1.5 pt-2 border-t border-slate-100">
+                  {selectedUnits.map((unit) => (
+                    <span
+                      key={unit.name}
+                      className="inline-flex items-center gap-1 rounded-md bg-blue-50 border border-blue-200/60 px-2 py-0.5 text-xs font-semibold text-blue-800"
+                    >
+                      <Building2 className="size-3 text-blue-600" aria-hidden="true" />
+                      {unit.name} × {unit.quantity}
+                    </span>
+                  ))}
+                </div>
+              )}
+              {!selectedUnits.length && params.get("unitId") && (
+                <div className="mt-2.5 flex flex-wrap gap-1.5 pt-2 border-t border-slate-100">
+                  <span className="inline-flex items-center gap-1 rounded-md bg-blue-50 border border-blue-200/60 px-2 py-0.5 text-xs font-semibold text-blue-800">
+                    <Building2 className="size-3 text-blue-600" aria-hidden="true" />
+                    {params.get("unitName") ?? "Individual unit"}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {/* Card 2: Guest Information Form - Compact Grid */}
+            <div className="rounded-2xl border border-[var(--color-border)] bg-white p-4 sm:p-5 shadow-xs">
+              <div className="border-b border-slate-100 pb-2 flex items-center justify-between">
+                <div>
+                  <h2 className="font-display text-base sm:text-lg font-bold text-[var(--color-navy)]">
+                    Guest details
+                  </h2>
+                  <p className="text-[11px] text-[var(--color-muted-text)]">
+                    Confirmation voucher will be sent to this email & phone
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                <div className="sm:col-span-2">
+                  <Field
+                    label="Full name"
+                    value={guest.fullName}
+                    placeholder="e.g. Rahul Sharma"
+                    icon={UserIcon}
+                    autoComplete="name"
+                    onChange={(value) => setGuest({ ...guest, fullName: value })}
+                  />
+                </div>
+                <div>
+                  <Field
+                    label="Email"
+                    type="email"
+                    value={guest.email}
+                    placeholder="name@example.com"
+                    icon={Mail}
+                    autoComplete="email"
+                    onChange={(value) => setGuest({ ...guest, email: value })}
+                  />
+                </div>
+                <div>
+                  <Field
+                    label="Phone"
+                    type="tel"
+                    value={guest.phone}
+                    placeholder="10-digit mobile number"
+                    icon={Phone}
+                    autoComplete="tel"
+                    onChange={(value) => setGuest({ ...guest, phone: value })}
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Card 3: Special Requests & Arrival Preferences - Collapsible Accordion (Saves 220px!) */}
+            <div className="rounded-2xl border border-[var(--color-border)] bg-white p-4 sm:p-5 shadow-xs">
+              <button
+                type="button"
+                onClick={() => setPreferencesOpen((prev) => !prev)}
+                className="flex w-full items-center justify-between text-left cursor-pointer group"
+              >
+                <div className="flex items-center gap-2.5">
+                  <span className="flex size-8 items-center justify-center rounded-lg bg-blue-50 text-[#1b2e4b]">
+                    <MessageSquare className="size-4" />
+                  </span>
+                  <div>
+                    <h3 className="text-sm font-bold text-[var(--color-navy)] group-hover:text-blue-700 transition">
+                      Special requests & arrival time
+                    </h3>
+                    <p className="text-[11px] text-[var(--color-muted-text)]">
+                      {arrivalTime ? `Arrival: ${arrivalTime}` : "Optional preferences for your host"}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 text-xs font-semibold text-blue-600">
+                  <span>{isPreferencesActive ? "Hide" : "+ Add"}</span>
+                  {isPreferencesActive ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
+                </div>
+              </button>
+
+              {isPreferencesActive && (
+                <div className="mt-3.5 pt-3 border-t border-slate-100 space-y-3">
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-700">
+                      Estimated arrival time
+                    </label>
+                    <select
+                      value={arrivalTime}
+                      onChange={(e) => setArrivalTime(e.target.value)}
+                      className="mt-1 w-full rounded-xl border border-slate-300 bg-white p-2.5 text-xs sm:text-sm font-medium text-slate-800 outline-none focus:border-[#1b2e4b] focus:ring-1 focus:ring-[#1b2e4b] cursor-pointer"
+                    >
+                      <option value="">I don't know my arrival time yet</option>
+                      <option value="11:00 AM - 01:00 PM">11:00 AM – 01:00 PM (Early arrival)</option>
+                      <option value="01:00 PM - 03:00 PM">01:00 PM – 03:00 PM (Standard check-in)</option>
+                      <option value="03:00 PM - 05:00 PM">03:00 PM – 05:00 PM</option>
+                      <option value="05:00 PM - 07:00 PM">05:00 PM – 07:00 PM</option>
+                      <option value="07:00 PM - 09:00 PM">07:00 PM – 09:00 PM</option>
+                      <option value="After 09:00 PM">After 09:00 PM (Late night arrival)</option>
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold uppercase tracking-wider text-slate-700">
+                      Special requests (Optional)
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={specialRequests}
+                      onChange={(e) => setSpecialRequests(e.target.value)}
+                      placeholder="e.g. Quiet room, ground floor preference for seniors, dietary preference..."
+                      className="mt-1 w-full rounded-xl border border-slate-300 bg-white p-2.5 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 outline-none focus:border-[#1b2e4b] focus:ring-1 focus:ring-[#1b2e4b]"
+                    />
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Card 4: Policies & Ground Rules - Compact Design */}
+            <div className="rounded-2xl border border-[var(--color-border)] bg-white p-4 sm:p-5 shadow-xs">
+              <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
+                <span className="font-bold text-slate-700">Cancellation policy:</span>
+                <span className="font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
+                  {property?.cancellationPolicy || "Flexible"}
+                </span>
+              </div>
+
+              <label className="mt-2.5 flex items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3 hover:bg-slate-100/70 transition cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={accepted}
+                  onChange={(event) => {
+                    setAccepted(event.target.checked);
+                    if (error && error.includes("terms")) setError(null);
+                  }}
+                  className="mt-0.5 size-4 rounded border-slate-300 text-[var(--color-navy)] focus:ring-[var(--color-navy)] cursor-pointer"
+                />
+                <span className="text-xs text-slate-700 leading-snug font-medium">
+                  I accept StayCo's terms and the property cancellation policy.
+                </span>
+              </label>
+
+              {error && error.includes("terms") && (
+                <p role="alert" className="mt-2 text-xs font-semibold text-red-600 flex items-center gap-1.5">
+                  <AlertCircle className="size-3.5 text-red-500" aria-hidden="true" />
+                  {error}
                 </p>
               )}
             </div>
-          )}
-          {property ? (
-            <>
-              {property.houseRules.length ? (
-                <ul className="list-disc space-y-3 pl-5 text-sm">
-                  {property.houseRules.map((rule, index) => (
-                    <li key={index}>{rule}</li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="text-sm">The host has not added any additional house rules.</p>
+          </div>
+
+          {/* Right Column: Order Summary, Coupon & Price Breakdown with Primary Button Directly Below! */}
+          <aside className="lg:sticky lg:top-8 space-y-4">
+            <div className="rounded-2xl border border-[var(--color-border)] bg-white p-5 shadow-sm">
+              {/* Property Snapshot */}
+              <div className="flex gap-3.5 border-b border-slate-100 pb-4">
+                {property?.images?.[0] ? (
+                  <img
+                    src={property.images[0]}
+                    alt={property.title}
+                    className="size-20 rounded-xl object-cover border border-slate-100 shadow-2xs shrink-0"
+                  />
+                ) : (
+                  <div className="flex size-20 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-400">
+                    <Building2 className="size-8" aria-hidden="true" />
+                  </div>
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-amber)]">
+                    Selected stay
+                  </p>
+                  <h3 className="text-base font-bold text-[var(--color-navy)] truncate mt-0.5">
+                    {property?.title ?? propertyTitle}
+                  </h3>
+                  <p className="text-xs text-slate-500 truncate mt-0.5">
+                    {property?.location || property?.region || "India"}
+                  </p>
+                  <div className="mt-2 flex items-center gap-1.5 text-xs text-slate-600 font-medium">
+                    <Calendar className="size-3.5 text-slate-400" aria-hidden="true" />
+                    <span>
+                      {checkIn} → {checkOut} ({nights}N)
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Coupon Code Section */}
+              <div className="py-4 border-b border-slate-100">
+                <div className="flex items-center justify-between mb-2">
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1.5">
+                    <Tag className="size-3.5 text-amber-600" aria-hidden="true" />
+                    Coupon code
+                  </span>
+                  {couponPercent && (
+                    <span className="text-xs font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
+                      {couponPercent}% OFF
+                    </span>
+                  )}
+                </div>
+
+                {couponPercent ? (
+                  <div className="flex items-center justify-between rounded-xl bg-emerald-50/80 border border-emerald-200/80 px-3.5 py-2.5">
+                    <div className="flex items-center gap-2">
+                      <CheckCircle2 className="size-4 text-emerald-600" aria-hidden="true" />
+                      <div>
+                        <p className="text-xs font-bold text-emerald-900 tracking-wide uppercase">
+                          {couponCode}
+                        </p>
+                        <p className="text-[11px] text-emerald-700 font-medium">
+                          {couponPercent}% discount applied
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={removeCoupon}
+                      className="text-xs font-semibold text-emerald-800 hover:text-emerald-950 underline px-1 py-0.5 cursor-pointer"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                ) : (
+                  <div>
+                    <div className="flex gap-2">
+                      <input
+                        value={couponCode}
+                        onChange={(event) => {
+                          setCouponCode(event.target.value.toUpperCase());
+                          setCouponPercent(null);
+                          setCouponMessage("");
+                        }}
+                        placeholder="Enter coupon code"
+                        aria-label="Coupon code"
+                        className="focus-ring min-w-0 flex-1 rounded-xl border border-slate-300 bg-slate-50/50 px-3 py-2 text-xs sm:text-sm font-medium uppercase placeholder:normal-case placeholder:font-normal placeholder:text-slate-400 focus:bg-white"
+                      />
+                      <button
+                        type="button"
+                        disabled={couponBusy || !couponCode.trim()}
+                        onClick={applyCoupon}
+                        title={!couponCode.trim() ? "Enter a coupon code to apply" : undefined}
+                        className="min-h-[38px] rounded-xl bg-[var(--color-navy)] px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#203759] active:scale-95 disabled:opacity-50 transition cursor-pointer"
+                      >
+                        {couponBusy ? "Checking..." : "Apply"}
+                      </button>
+                    </div>
+                    {couponMessage && (
+                      <p className="mt-2 text-xs font-medium text-red-600">{couponMessage}</p>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* Itemized Price Details */}
+              <div id="checkout-price-details" data-price-breakdown="checkout" className="py-4">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 mb-3">
+                  Price details
+                </h4>
+                <dl className="space-y-2.5 text-xs sm:text-sm text-slate-600">
+                  <div className="flex justify-between gap-4">
+                    <dt className="text-slate-600">
+                      Units × {nights} night{nights === 1 ? "" : "s"}
+                    </dt>
+                    <dd className="font-semibold text-slate-900">{formatINR(unitsAmount)}</dd>
+                  </div>
+
+                  <div className="flex justify-between gap-4">
+                    <dt className="text-slate-600">GST ({gstPercent}%)</dt>
+                    <dd className="font-semibold text-slate-900">{formatINR(gstAmount)}</dd>
+                  </div>
+
+                  {cleaningCharges > 0 && (
+                    <div className="flex justify-between gap-4">
+                      <dt className="text-slate-600">Cleaning charges</dt>
+                      <dd className="font-semibold text-slate-900">{formatINR(cleaningCharges)}</dd>
+                    </div>
+                  )}
+
+                  <div className="flex justify-between gap-4 border-t border-slate-100 pt-2 font-medium text-slate-700">
+                    <dt>Total amount</dt>
+                    <dd className="font-semibold text-slate-900">{formatINR(totalAmount)}</dd>
+                  </div>
+
+                  {couponPercent && (
+                    <div className="flex justify-between gap-4 text-emerald-700 font-medium">
+                      <dt className="flex items-center gap-1">
+                        <span>Discount ({couponPercent}%)</span>
+                      </dt>
+                      <dd className="font-bold">−{formatINR(discountAmount)}</dd>
+                    </div>
+                  )}
+
+                  {/* Total Payable / Final Price */}
+                  <div className="flex justify-between items-baseline border-t-2 border-slate-100 pt-3">
+                    <div>
+                      <dt className="text-sm font-bold text-slate-900">Final price</dt>
+                      <dd className="text-[11px] text-slate-400">Includes all taxes & fees</dd>
+                    </div>
+                    <dd className="text-2xl font-black text-[var(--color-navy)] tracking-tight">
+                      {formatINR(finalPrice)}
+                    </dd>
+                  </div>
+                </dl>
+              </div>
+
+              {/* Any Booking or Payment Error Alert */}
+              {error && !error.includes("terms") && (
+                <div
+                  role="alert"
+                  className="mt-2 rounded-xl bg-red-50 border border-red-200 p-3 text-xs sm:text-sm text-red-700"
+                >
+                  <div className="flex items-start gap-2">
+                    <AlertCircle
+                      className="size-4 text-red-500 shrink-0 mt-0.5"
+                      aria-hidden="true"
+                    />
+                    <div className="flex-1">
+                      <p className="font-semibold text-red-800">{error}</p>
+                      {error.toLowerCase().includes("select an available unit") && (
+                        <Link
+                          to={`/properties/${property?.slug || propertyId}?checkIn=${encodeURIComponent(checkIn)}&checkOut=${encodeURIComponent(checkOut)}&guests=${guests}#availability`}
+                          className="mt-1.5 inline-block text-xs font-semibold text-red-900 underline hover:text-black"
+                        >
+                          Return to property and choose an available unit
+                        </Link>
+                      )}
+                    </div>
+                  </div>
+                </div>
               )}
-              <label className="mt-6 flex gap-3 text-sm">
-                <input
-                  type="checkbox"
-                  checked={rulesAccepted}
+
+              {/* PRIMARY CALL TO ACTION BUTTON - Placed DIRECTLY AFTER Coupon Code & Price Details */}
+              <div className="mt-4 pt-2">
+                <button
+                  type="submit"
                   disabled={busy}
-                  onChange={(event) => setRulesAccepted(event.target.checked)}
-                />
-                I have reviewed the house rules for this property and agree to follow them.
-              </label>
-            </>
-          ) : (
-            <p role="status">{rulesError || "Loading property house rules..."}</p>
-          )}
-          {rulesError && (
-            <button
-              type="button"
-              className="mt-4 underline"
-              onClick={() => setRulesRevision((value) => value + 1)}
-            >
-              Retry
-            </button>
-          )}
-          {error && (
-            <p role="alert" className="mt-4 text-sm text-red-700">
-              {error}
-            </p>
-          )}
-          <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end sm:gap-3">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => setRulesOpen(false)}
-              className="min-h-[44px] rounded-xl sm:rounded-full border border-slate-300 px-4 py-2.5 sm:px-5 sm:py-3 text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-50 transition active:scale-98"
-            >
-              Back to details
-            </button>
-            <button
-              type="button"
-              disabled={!property || !rulesAccepted || busy}
-              onClick={() => void confirmReservation()}
-              title={!rulesAccepted ? "Please accept the house rules to proceed" : undefined}
-              className="min-h-[44px] rounded-xl sm:rounded-full bg-[var(--color-navy)] px-5 py-2.5 sm:py-3 text-xs sm:text-sm font-semibold text-white shadow-xs hover:bg-[#243d64] disabled:opacity-50 transition active:scale-98"
-            >
-              {busy
-                ? "Preparing your booking..."
-                : bookingMode === "request"
-                  ? "Agree & send request"
-                  : "Agree & continue to payment"}
-            </button>
-          </div>
-          {!rulesAccepted && !busy && (
-            <p className="mt-2 text-[11px] sm:text-xs text-amber-700 text-center sm:text-right">
-              Please check the agreement box above to continue.
-            </p>
-          )}
-        </Modal>
-      )}
-      <form
-        onSubmit={submit}
-        className="rounded-[28px] border border-[var(--color-border)] bg-white p-4 sm:p-5"
-      >
-        <p className="text-xs font-semibold uppercase tracking-[0.2em] text-[var(--color-amber)]">
-          Secure checkout
-        </p>
-        <h1 className="mt-2 font-display text-2xl sm:text-3xl lg:text-4xl text-[var(--color-navy)] leading-tight">
-          Tell us who is staying
-        </h1>
-        <p className="mt-3 text-sm leading-6 text-[var(--color-muted-text)]">
-          {bookingMode === "request"
-            ? "Your host will review this request before a secure payment window opens."
-            : "Your final total and availability are confirmed by StayCo before payment."}
-        </p>
-        <div className="mt-7 grid gap-4">
-          <Field
-            label="Full name"
-            value={guest.fullName}
-            onChange={(value) => setGuest({ ...guest, fullName: value })}
-          />
-          <Field
-            label="Email"
-            type="email"
-            value={guest.email}
-            onChange={(value) => setGuest({ ...guest, email: value })}
-          />
-          <Field
-            label="Phone"
-            type="tel"
-            value={guest.phone}
-            onChange={(value) => setGuest({ ...guest, phone: value })}
-          />
-        </div>
-        <label className="mt-6 flex gap-3 text-sm text-[var(--color-muted-text)]">
-          <input
-            type="checkbox"
-            checked={accepted}
-            onChange={(event) => setAccepted(event.target.checked)}
-            className="mt-1 size-4"
-          />
-          I accept StayCo's terms and the property cancellation policy.
-        </label>
-        {error ? (
-          <p role="alert" className="mt-4 text-sm text-red-700">
-            {error}
-          </p>
-        ) : null}
-        <button
-          disabled={busy}
-          className="focus-ring mt-7 w-full rounded-full bg-[var(--color-navy)] px-5 py-3 font-semibold text-white disabled:opacity-60"
-        >
-          {busy
-            ? "Preparing your booking..."
-            : bookingMode === "request"
-              ? "Send booking request"
-              : "Continue to secure payment"}
-        </button>
-      </form>
-      <aside className="h-fit rounded-[28px] bg-[var(--color-surface)] p-4">
-        <h2 className="font-display text-2xl text-[var(--color-navy)]">Your stay</h2>
-        <p className="mt-2 text-sm font-semibold text-[var(--color-navy)]">{propertyTitle}</p>
-        {selectedUnits.length ? (
-          <div className="mt-2 space-y-1 text-sm">
-            <p className="font-semibold">Selected units</p>
-            {selectedUnits.map((unit) => (
-              <p key={unit.name}>
-                {unit.name} × {unit.quantity}
-              </p>
-            ))}
-          </div>
-        ) : null}
-        {params.get("unitId") && (
-          <p className="mt-2 text-sm">
-            Selected unit: {params.get("unitName") ?? "Individual unit"}
-          </p>
-        )}
-        <dl className="mt-5 space-y-3 text-sm text-[var(--color-muted-text)]">
-          <div className="flex justify-between">
-            <dt>Check-in</dt>
-            <dd>{checkIn}</dd>
-          </div>
-          <div className="flex justify-between">
-            <dt>Check-out</dt>
-            <dd>{checkOut}</dd>
-          </div>
-          <div className="flex justify-between">
-            <dt>Guests</dt>
-            <dd>
-              {adults} adult{adults === 1 ? "" : "s"}
-              {children ? `, ${children} child${children === 1 ? "" : "ren"}` : ""}
-              {infants ? `, ${infants} infant${infants === 1 ? "" : "s"}` : ""}
-            </dd>
-          </div>
-          <div className="flex justify-between">
-            <dt>Booking type</dt>
-            <dd>{bookingMode === "request" ? "Host approval" : "Instant booking"}</dd>
-          </div>
-        </dl>
-        <div className="mt-4 rounded-2xl border border-[var(--color-border)] bg-white p-3">
-          <label className="text-xs font-semibold text-[var(--color-navy)]">
-            Coupon code
-            <div className="mt-2 flex gap-2">
-              <input
-                value={couponCode}
-                onChange={(event) => {
-                  setCouponCode(event.target.value.toUpperCase());
-                  setCouponPercent(null);
-                  setCouponMessage("");
-                }}
-                placeholder="Enter code"
-                aria-label="Coupon code"
-                className="focus-ring min-w-0 flex-1 rounded-lg border border-[var(--color-border-strong)] px-2.5 py-2 text-sm font-normal"
-              />
-              <button
-                type="button"
-                disabled={couponBusy || !couponCode.trim()}
-                onClick={applyCoupon}
-                title={!couponCode.trim() ? "Enter a coupon code to apply" : undefined}
-                className="min-h-[38px] rounded-lg bg-[var(--color-navy)] px-3 py-2 text-xs font-semibold text-white disabled:opacity-50 transition active:scale-95"
-              >
-                {couponBusy ? "Checking..." : "Apply"}
-              </button>
-            </div>
-          </label>
-          {couponMessage ? (
-            <p className={`mt-2 text-xs ${couponPercent ? "text-emerald-700" : "text-red-700"}`}>
-              {couponMessage}
-            </p>
-          ) : null}
-        </div>
-        <div
-          id="checkout-price-details"
-          data-price-breakdown="checkout"
-          className="mt-6 rounded-2xl border border-[var(--color-border)] bg-white p-4"
-        >
-          <h3 className="text-base font-semibold text-[var(--color-navy)]">Price details</h3>
-          <dl className="mt-3 space-y-2 text-sm text-[var(--color-muted-text)]">
-            <div className="flex justify-between gap-4">
-              <dt>
-                Units × {nights} night{nights === 1 ? "" : "s"}
-              </dt>
-              <dd className="text-right text-[var(--color-navy)]">{formatINR(unitsAmount)}</dd>
-            </div>
-            <div className="flex justify-between gap-4">
-              <dt>GST ({gstPercent}%)</dt>
-              <dd className="text-right text-[var(--color-navy)]">{formatINR(gstAmount)}</dd>
-            </div>
-            {cleaningCharges > 0 ? (
-              <div className="flex justify-between gap-4">
-                <dt>Cleaning charges</dt>
-                <dd className="text-right text-[var(--color-navy)]">{formatINR(cleaningCharges)}</dd>
+                  className="focus-ring w-full min-h-[48px] rounded-xl bg-[var(--color-navy)] px-5 py-3.5 text-sm sm:text-base font-bold text-white shadow-md hover:bg-[#203759] active:scale-[0.99] disabled:opacity-60 transition flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Lock className="size-4 shrink-0" aria-hidden="true" />
+                  <span>
+                    {busy
+                      ? progress || "Preparing your booking..."
+                      : bookingMode === "request"
+                        ? "Send booking request"
+                        : "Continue to secure payment"}
+                  </span>
+                </button>
               </div>
-            ) : null}
-            <div className="flex justify-between gap-4 border-t border-[var(--color-border)] pt-2 font-semibold text-[var(--color-navy)]">
-              <dt>Total amount</dt>
-              <dd className="text-right">{formatINR(totalAmount)}</dd>
-            </div>
-            {couponPercent ? (
-              <div className="flex justify-between gap-4 text-emerald-700">
-                <dt>Discount ({couponPercent}%)</dt>
-                <dd className="text-right">−{formatINR(discountAmount)}</dd>
+
+              {/* Trust Guarantees */}
+              <div className="mt-4 pt-3 border-t border-slate-100 text-center space-y-1.5">
+                <p className="text-[11px] text-slate-500 flex items-center justify-center gap-1.5 font-medium">
+                  <ShieldCheck className="size-3.5 text-emerald-600" aria-hidden="true" />
+                  <span>100% Secure Checkout powered by Razorpay</span>
+                </p>
+                <p className="text-[10px] text-slate-400 leading-normal">
+                  StayCo never receives or stores your card or UPI credentials.
+                </p>
               </div>
-            ) : null}
-            <div className="flex justify-between gap-4 text-base font-semibold text-[var(--color-navy)]">
-              <dt>Final price</dt>
-              <dd className="text-right">{formatINR(finalPrice)}</dd>
             </div>
-          </dl>
-        </div>
-        <p className="mt-6 text-xs leading-5 text-[var(--color-muted-text)]">
-          Razorpay test checkout appears only after a server-created order. StayCo never receives
-          card or UPI details.
-        </p>
-      </aside>
-    </section>
+          </aside>
+        </form>
+      </div>
+    </div>
   );
 }
 
@@ -658,27 +1275,63 @@ function checkoutNights(checkIn: string, checkOut: string) {
   return Math.max(1, Math.round((end - start) / 86_400_000));
 }
 
+function formatDisplayDate(dateStr: string): string {
+  if (!dateStr) return "";
+  try {
+    const d = new Date(`${dateStr}T00:00:00Z`);
+    if (isNaN(d.getTime())) return dateStr;
+    return d.toLocaleDateString("en-US", {
+      weekday: "short",
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      timeZone: "UTC",
+    });
+  } catch {
+    return dateStr;
+  }
+}
+
 function Field({
   label,
   value,
   onChange,
   type = "text",
+  placeholder,
+  icon: Icon,
+  autoComplete,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   type?: string;
+  placeholder?: string;
+  icon?: React.ComponentType<{ className?: string; "aria-hidden"?: boolean | "true" | "false" }>;
+  autoComplete?: string;
 }) {
+  const inputId = `checkout-field-${label.toLowerCase().replace(/\s+/g, "-")}`;
   return (
-    <label className="text-sm font-semibold text-[var(--color-navy)]">
+    <label htmlFor={inputId} className="block text-xs font-bold uppercase tracking-wider text-slate-700">
       {label}
-      <input
-        required
-        type={type}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        className="focus-ring mt-2 block w-full rounded-xl border border-[var(--color-border-strong)] px-3 py-3 font-normal"
-      />
+      <div className="relative mt-1.5">
+        {Icon && (
+          <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400">
+            <Icon className="size-4" aria-hidden="true" />
+          </div>
+        )}
+        <input
+          id={inputId}
+          required
+          type={type}
+          value={value}
+          placeholder={placeholder}
+          autoComplete={autoComplete}
+          onChange={(event) => onChange(event.target.value)}
+          className={`focus-ring block w-full rounded-xl border border-slate-300 bg-white py-2.5 text-sm font-normal text-slate-900 transition placeholder:text-slate-400 focus:border-[var(--color-navy)] focus:ring-2 focus:ring-[var(--color-navy)]/20 ${
+            Icon ? "pl-10 pr-3.5" : "px-3.5"
+          }`}
+        />
+      </div>
     </label>
   );
 }

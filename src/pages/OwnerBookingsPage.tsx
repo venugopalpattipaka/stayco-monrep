@@ -22,10 +22,15 @@ import {
   XCircle,
   AlertTriangle,
   Building,
+  MessageSquare,
 } from "lucide-react";
+import { BookingChatDrawer } from "@/components/BookingChatDrawer";
 
 type OwnerBooking = {
   id: string;
+  guestId?: string;
+  propertyId?: string;
+  propertyName?: string;
   status: string;
   checkIn: string;
   checkOut: string;
@@ -38,6 +43,8 @@ type OwnerBooking = {
     email?: string;
     phone?: string;
   };
+  specialRequests?: string;
+  estimatedArrivalTime?: string;
   checkedIn?: boolean;
 };
 
@@ -72,6 +79,7 @@ export function OwnerBookingsPage() {
   const [statusFilter, setStatusFilter] = useState<
     "all" | "requested" | "confirmed" | "checked_in" | "completed" | "cancelled"
   >("all");
+  const [activeChatBooking, setActiveChatBooking] = useState<OwnerBooking | null>(null);
 
   useEffect(() => {
     if (!firestore || !user) return;
@@ -440,6 +448,22 @@ export function OwnerBookingsPage() {
                       </div>
                     </div>
 
+                    {(booking.specialRequests || booking.estimatedArrivalTime) && (
+                      <div className="mt-3.5 rounded-xl bg-amber-50/70 border border-amber-200/80 p-3 text-xs text-slate-800">
+                        {booking.estimatedArrivalTime && (
+                          <p className="font-semibold text-amber-900">
+                            Estimated Arrival: <span className="font-bold text-slate-900">{booking.estimatedArrivalTime}</span>
+                          </p>
+                        )}
+                        {booking.specialRequests && (
+                          <p className="mt-1 text-slate-700">
+                            <span className="font-bold text-amber-900">Special Request: </span>
+                            <span className="italic">"{booking.specialRequests}"</span>
+                          </p>
+                        )}
+                      </div>
+                    )}
+
                     {/* Operational Action Controls */}
                     <div className="mt-5 flex flex-wrap items-center justify-between gap-4 border-t border-slate-100 pt-4">
                       {/* Left: Request Decisions OR Check-in Verification Form */}
@@ -520,14 +544,24 @@ export function OwnerBookingsPage() {
                         )}
                       </div>
 
-                      {/* Right: Link to full details */}
-                      <Link
-                        to={`/booking/${booking.id}`}
-                        className="inline-flex items-center gap-1 text-xs font-semibold text-[#1b2e4b] hover:text-[#243d64] hover:underline"
-                      >
-                        <span>View complete reservation receipt</span>
-                        <ExternalLink className="h-3 w-3" />
-                      </Link>
+                      {/* Right: Message Guest & Link to full details */}
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setActiveChatBooking(booking)}
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 transition active:scale-98 cursor-pointer"
+                        >
+                          <MessageSquare className="h-3.5 w-3.5 text-blue-600" />
+                          <span>Message Guest</span>
+                        </button>
+                        <Link
+                          to={`/booking/${booking.id}`}
+                          className="inline-flex items-center gap-1 text-xs font-semibold text-[#1b2e4b] hover:text-[#243d64] hover:underline"
+                        >
+                          <span>View Receipt</span>
+                          <ExternalLink className="h-3 w-3" />
+                        </Link>
+                      </div>
                     </div>
                   </div>
                 </article>
@@ -558,6 +592,20 @@ export function OwnerBookingsPage() {
               </button>
             )}
           </div>
+        )}
+        {activeChatBooking && user && (
+          <BookingChatDrawer
+            bookingId={activeChatBooking.id}
+            bookingReference={activeChatBooking.bookingReference}
+            propertyId={activeChatBooking.propertyId || "unknown"}
+            propertyName={activeChatBooking.propertyName || activeChatBooking.unitName || "StayCo Stay"}
+            currentUserId={user.uid}
+            currentUserName={user.displayName || "Host"}
+            currentUserRole="owner"
+            recipientId={activeChatBooking.guestId || "guest"}
+            recipientName={activeChatBooking.guestDetails?.fullName || "Guest"}
+            onClose={() => setActiveChatBooking(null)}
+          />
         )}
       </div>
     </OwnerShell>

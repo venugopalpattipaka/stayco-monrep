@@ -62,7 +62,14 @@ function matches(property: Property, filters: SearchFilters) {
     (!filters.reviewScores.length ||
       (property.reviewScore !== undefined &&
         filters.reviewScores.some((score) => property.reviewScore! >= score))) &&
-    filters.amenities.every((amenity) => property.amenities.includes(amenity)) &&
+    filters.amenities.every((amenity) =>
+      property.amenities.some(
+        (a) =>
+          a.toLowerCase() === amenity.toLowerCase() ||
+          a.toLowerCase().includes(amenity.toLowerCase()) ||
+          amenity.toLowerCase().includes(a.toLowerCase()),
+      ),
+    ) &&
     (!filters.instantBook || property.instantBook)
   );
 }
@@ -81,7 +88,7 @@ function sort(items: Property[], sortBy: SearchFilters["sort"]) {
         )
       : items;
 }
-function toProperty(id: string, value: OwnerPropertyDraft & Record<string, unknown>): Property {
+export function toProperty(id: string, value: OwnerPropertyDraft & Record<string, unknown>): Property {
   const imageUrls = value.images?.map((image) => image.url) ?? [];
   const addressDetails =
     value.addressDetails && typeof value.addressDetails === "object"
@@ -222,7 +229,7 @@ async function filterAvailable(items: Property[], filters: SearchFilters) {
             checkOut: filters.checkOut,
             guests: Math.max(1, filters.guests ?? 1),
           }),
-          new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 8000)),
+          new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 4000)),
         ]).catch(() => null)
       : Promise.resolve(null),
   ]);
@@ -326,9 +333,17 @@ export const firestorePropertyRepository: PropertyRepository = {
       // not have the optional compound slug index yet.
     }
     const requestedSlug = normalizePropertySlug(slug);
-    // Resolve the slug from the same published catalogue query used by search.
-    // This keeps detail links working for older records and avoids relying on a
-    // separate slug index that may not exist in every Firebase environment.
+
+    // Instant local catalogue resolution before multi-page network scan
+    const staticMatch = properties.find(
+      (property) =>
+        property.slug === slug ||
+        property.id === slug ||
+        normalizePropertySlug(property.slug) === requestedSlug,
+    );
+    if (staticMatch) return staticMatch;
+
+    // Resolve the slug from the published catalogue query if it's a dynamic Firestore property.
     let cursor: DocumentSnapshot | undefined;
     for (let page = 0; page < 6; page += 1) {
       const constraints: QueryConstraint[] = [

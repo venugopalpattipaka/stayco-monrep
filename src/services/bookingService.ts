@@ -21,6 +21,9 @@ export async function startBooking(input: {
   checkOut: string;
   guests: number;
   guestDetails: GuestDetails;
+  specialRequests?: string;
+  estimatedArrivalTime?: string;
+  couponCode?: string;
 }) {
   if (!firebaseFunctions || !isFirebaseConfigured)
     throw new Error("Bookings need a configured Firebase project.");
@@ -132,6 +135,7 @@ export async function openRazorpayCheckout(
   order: Required<Pick<BookingStart, "bookingId" | "orderId" | "amount" | "currency" | "keyId">>,
   guest: GuestDetails,
   onProgress?: (message: string) => void,
+  onPaymentSuccess?: (paymentData: { orderId: string; paymentId: string; signature: string }) => void,
 ): Promise<RazorpayCheckoutResult> {
   await loadRazorpay();
   const Checkout = (window as RazorpayWindow).Razorpay;
@@ -150,6 +154,17 @@ export async function openRazorpayCheckout(
         contact: guest.phone,
       },
       handler: async (response: RazorpayResponse) => {
+        if (onPaymentSuccess) {
+          try {
+            onPaymentSuccess({
+              orderId: response.razorpay_order_id,
+              paymentId: response.razorpay_payment_id,
+              signature: response.razorpay_signature,
+            });
+          } catch {
+            // ignore navigation errors in handler
+          }
+        }
         try {
           if (onProgress) onProgress("Verifying payment with StayCo...");
           const verified = await verifyBookingPayment({

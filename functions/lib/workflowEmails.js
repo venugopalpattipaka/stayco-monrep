@@ -9,6 +9,7 @@ const auth_1 = require("firebase-admin/auth");
 const firestore_1 = require("firebase-admin/firestore");
 const firestore_2 = require("firebase-functions/firestore");
 const notifications_js_1 = require("./notifications.js");
+const index_js_1 = require("./notifications/index.js");
 const scheduler_1 = require("firebase-functions/scheduler");
 const https_1 = require("firebase-functions/https");
 const params_1 = require("firebase-functions/params");
@@ -186,10 +187,16 @@ exports.queueBookingEmails = (0, firestore_2.onDocumentWritten)({ document: "boo
     // In-app delivery is independent of the email switch and rechecks current booking state.
     if (event.data.after.get("inventoryVersion") === 2)
         await (0, notifications_js_1.notifyIndividualConfirmation)((0, firestore_1.getFirestore)(), event.params.id);
+    const before = event.data.before?.data();
+    const booking = event.data.after.data();
+    // Multi-channel notifications: Email, WhatsApp, and SMS triggered when booking is authoritatively confirmed & paid
+    if ((before?.status !== "confirmed" || before?.paymentStatus !== "paid") &&
+        booking.status === "confirmed" &&
+        booking.paymentStatus === "paid") {
+        await (0, index_js_1.enqueueBookingNotifications)((0, firestore_1.getFirestore)(), event.params.id, event.id);
+    }
     if (!(await active(event.time)))
         return;
-    const before = event.data.before.data();
-    const booking = event.data.after.data();
     await queueAdminAlert("bookings", event.params.id, event.id, before, booking, event.time);
     for (const type of bookingEmailTypes(before?.status, booking.status)) {
         const recipients = type === "booking_request"
@@ -431,6 +438,7 @@ exports.deliverWorkflowEmails = (0, scheduler_1.onSchedule)({
             });
         }
     }
+    await (0, index_js_1.deliverAllPendingNotifications)(db).catch(() => null);
     await health.set({ lastCompletedAt: firestore_1.FieldValue.serverTimestamp(), status: "completed" }, { merge: true });
 });
 const inputSchema = zod_1.z.discriminatedUnion("action", [

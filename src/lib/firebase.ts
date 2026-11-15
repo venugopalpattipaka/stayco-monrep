@@ -1,6 +1,12 @@
 import { getApp, getApps, initializeApp } from "firebase/app";
 import { connectAuthEmulator, getAuth } from "firebase/auth";
-import { connectFirestoreEmulator, getFirestore } from "firebase/firestore";
+import {
+  connectFirestoreEmulator,
+  getFirestore,
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+} from "firebase/firestore";
 import { connectFunctionsEmulator, getFunctions } from "firebase/functions";
 import { connectStorageEmulator, getStorage } from "firebase/storage";
 
@@ -24,7 +30,21 @@ export const isPhoneAuthEnabled = import.meta.env.VITE_FIREBASE_PHONE_AUTH_ENABL
 
 const app = isFirebaseConfigured ? (getApps().length ? getApp() : initializeApp(config)) : null;
 export const firebaseAuth = app ? getAuth(app) : null;
-export const firestore = app ? getFirestore(app) : null;
+export const firestore = (() => {
+  if (!app) return null;
+  if (typeof window !== "undefined" && typeof window.indexedDB !== "undefined") {
+    try {
+      return initializeFirestore(app, {
+        localCache: persistentLocalCache({
+          tabManager: persistentMultipleTabManager(),
+        }),
+      });
+    } catch {
+      // Fallback if already initialized or in restricted environment
+    }
+  }
+  return getFirestore(app);
+})();
 export const firebaseStorage = app ? getStorage(app) : null;
 export const firebaseFunctions = app ? getFunctions(app, "asia-south1") : null;
 

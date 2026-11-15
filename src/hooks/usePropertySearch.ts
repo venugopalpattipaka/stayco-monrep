@@ -116,7 +116,7 @@ export function usePropertySearch(filters: SearchFilters) {
         setGuestCoordinates(null);
         setLocationMessage("Location access was not granted. Showing all destinations.");
       },
-      { enableHighAccuracy: false, maximumAge: 300000, timeout: 10000 },
+      { enableHighAccuracy: false, maximumAge: 600000, timeout: 3000 },
     );
   }, [filters.destination]);
 

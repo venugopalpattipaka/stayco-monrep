@@ -61,14 +61,26 @@ export function unitBookingWorker() {
   return unitBookingService({ uid: "individual-booking-worker", role: "super_admin" });
 }
 
-const propertyAvailabilityCache = new Map<string, { expiresAt: number; data: FirebaseFirestore.DocumentData }>();
+const propertyAvailabilityCache = new Map<string, { expiresAt: number; data: Record<string, any> }>();
 const availabilityListCache = new Map<string, { expiresAt: number; data: { units: unknown[] } }>();
 const availabilitySearchCache = new Map<string, { expiresAt: number; data: { propertyIds: string[] } }>();
-async function getCachedProperty(propertyId: string) {
+async function getCachedProperty(propertyId: string): Promise<Record<string, any>> {
   const cached = propertyAvailabilityCache.get(propertyId);
   if (cached && cached.expiresAt > Date.now()) return cached.data;
-  const snapshot = await getFirestore().doc(`properties/${propertyId}`).get();
-  const data = snapshot.data() ?? {};
+  let snapshot = await getFirestore().doc(`properties/${propertyId}`).get();
+  let resolvedId = propertyId;
+  if (!snapshot.exists) {
+    const slugQuery = await getFirestore()
+      .collection("properties")
+      .where("slug", "==", propertyId)
+      .limit(1)
+      .get();
+    if (!slugQuery.empty) {
+      snapshot = slugQuery.docs[0];
+      resolvedId = snapshot.id;
+    }
+  }
+  const data: Record<string, any> = snapshot.exists ? { ...snapshot.data(), _resolvedId: resolvedId } : {};
   propertyAvailabilityCache.set(propertyId, { data, expiresAt: Date.now() + 30_000 });
   return data;
 }
@@ -154,7 +166,7 @@ export const individualBooking = onCall(
                   property.inventoryVersion === 2) &&
                   property.status === "published" &&
                   property.approvalStatus === "approved"
-                  ? propertyId
+                  ? String(property._resolvedId || propertyId)
                   : null;
               }),
             )
@@ -221,6 +233,7 @@ export const individualBooking = onCall(
         if (cached && cached.expiresAt > Date.now()) return cached.data;
         const db = getFirestore();
         const property = await getCachedProperty(input.propertyId);
+        const resolvedPropertyId = String(property._resolvedId || input.propertyId);
         if (
           (property.individualUnitBookingEnabled !== true && property.inventoryVersion !== 2) ||
           property.status !== "published" ||
@@ -229,20 +242,20 @@ export const individualBooking = onCall(
           throw new HttpsError("failed-precondition", "Individual booking is not enabled.");
         const units = await db
           .collection("propertyUnits")
-          .where("propertyId", "==", input.propertyId)
+          .where("propertyId", "==", resolvedPropertyId)
           .limit(100)
           .get();
         const candidates = units.docs.filter((unit) => unit.get("status") === "available");
         const startedAt = Date.now();
         const selections = candidates.map((unit) => ({
           ...input,
+          propertyId: resolvedPropertyId,
           unitId: unit.id,
           unitTypeId: String(unit.get("unitTypeId")),
         }));
         const flags = await service.availabilityFlags(selections);
-        const result = await service.availabilityBatch(
-          selections.filter((_, index) => flags[index]),
-        );
+        const eligible = selections.filter((_, index) => flags[index]);
+        const result = await service.availabilityBatch(eligible);
         info("individualBooking.availability", {
           durationMs: Date.now() - startedAt,
           candidateUnits: candidates.length,
@@ -251,9 +264,17 @@ export const individualBooking = onCall(
           availabilityBatches: Math.ceil(candidates.length / 8),
         });
         const response = {
-          units: result.filter(
-            (unit): unit is NonNullable<typeof unit> => Boolean(unit?.available),
-          ),
+          units: result
+            .map((item, index) => {
+              if (!item || !item.available) return null;
+              return {
+                ...item,
+                unitId: item.unitId || eligible[index].unitId,
+                unitTypeId: item.unitTypeId || eligible[index].unitTypeId,
+                propertyId: item.propertyId || eligible[index].propertyId,
+              };
+            })
+            .filter((unit): unit is NonNullable<typeof unit> => Boolean(unit)),
         };
         // This cache is only for fast display. The create operation still
         // performs the authoritative transactional hold and revalidation.
@@ -273,11 +294,16 @@ export const individualBooking = onCall(
       return await service.cancel(bookingId, command.action === "cancelPreview");
     } catch (error) {
       if (error instanceof HttpsError) throw error;
-      if (error instanceof z.ZodError)
+      if (error instanceof z.ZodError) {
+        info("individualBooking.validationError", {
+          issues: error.issues,
+        });
+        const details = error.issues.map((i) => `${i.path.join(".") || "field"}: ${i.message}`).join("; ");
         throw new HttpsError(
           "invalid-argument",
-          "Check the unit booking details and property configuration.",
+          `Check the unit booking details and property configuration: ${details}`,
         );
+      }
       throw new HttpsError(
         "internal",
         "The booking operation could not be completed. Retry with the same request.",

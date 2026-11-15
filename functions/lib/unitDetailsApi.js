@@ -27,19 +27,31 @@ exports.unitDetails = (0, https_1.onCall)({ region: "asia-south1" }, async (requ
     const input = command.data;
     const db = (0, firestore_1.getFirestore)();
     if (input.action === "list") {
-        const property = await db.doc(`properties/${input.propertyId}`).get();
+        let property = await db.doc(`properties/${input.propertyId}`).get();
+        let actualPropertyId = input.propertyId;
+        if (!property.exists) {
+            const bySlug = await db
+                .collection("properties")
+                .where("slug", "==", input.propertyId)
+                .limit(1)
+                .get();
+            if (!bySlug.empty) {
+                property = bySlug.docs[0];
+                actualPropertyId = property.id;
+            }
+        }
         if (!property.exists ||
             property.get("status") !== "published" ||
             property.get("approvalStatus") !== "approved")
             throw new https_1.HttpsError("not-found", "Property is unavailable.");
         const units = await db
             .collection("propertyUnits")
-            .where("propertyId", "==", input.propertyId)
+            .where("propertyId", "==", actualPropertyId)
             .limit(100)
             .get();
         const types = await db
             .collection("unitTypes")
-            .where("propertyId", "==", input.propertyId)
+            .where("propertyId", "==", actualPropertyId)
             .get();
         const submittedUnits = Array.isArray(property.get("units"))
             ? property.get("units")
@@ -67,6 +79,8 @@ exports.unitDetails = (0, https_1.onCall)({ region: "asia-south1" }, async (requ
             return [
                 {
                     id: unit.id,
+                    unitId: unit.id,
+                    unitTypeId: String(unit.get("unitTypeId") ?? unit.id),
                     ...(0, unitDetails_js_1.projectUnitDetails)(detailsSource),
                     maxGuests,
                     pricePerNight,

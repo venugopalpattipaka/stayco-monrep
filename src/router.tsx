@@ -60,6 +60,8 @@ const RoleManagementPage = lazyNamed(() => import("@/pages/RoleManagementPage"),
 const AdminUnavailablePage = lazyNamed(() => import("@/pages/AdminUnavailablePage"), "AdminUnavailablePage");
 const AdminDashboardPage = lazyNamed(() => import("@/pages/AdminDashboardPage"), "AdminDashboardPage");
 const AdminStaffProfilePage = lazyNamed(() => import("@/pages/AdminStaffProfilePage"), "AdminStaffProfilePage");
+const AdminOwnerDetailPage = lazyNamed(() => import("@/pages/AdminOwnerDetailPage"), "AdminOwnerDetailPage");
+const AdminGuestDetailPage = lazyNamed(() => import("@/pages/AdminGuestDetailPage"), "AdminGuestDetailPage");
 const AdminPropertyDetailPage = lazyNamed(() => import("@/pages/AdminPropertyDetailPage"), "AdminPropertyDetailPage");
 const CouponManagementPage = lazy(() => import("@/pages/CouponManagementPage"));
 const GuestBookingInvoice = lazy(() => import("@/GuestBookingInvoice"));
@@ -201,10 +203,7 @@ export const router = createBrowserRouter([
         path: "admin/owners/:id",
         element: (
           <AdminRoute permission="owners.read">
-            <AdminUnavailablePage
-              title="Owner detail"
-              detail="Owner verification and session controls will be enabled with their audited Cloud Functions in the owner-administration milestone."
-            />
+            <AdminOwnerDetailPage />
           </AdminRoute>
         ),
       },
@@ -220,10 +219,7 @@ export const router = createBrowserRouter([
         path: "admin/guests/:id",
         element: (
           <AdminRoute permission="guests.read">
-            <AdminUnavailablePage
-              title="Guest detail"
-              detail="Guest suspension, data export, and deletion requests require controlled workflows and are not enabled yet."
-            />
+            <AdminGuestDetailPage />
           </AdminRoute>
         ),
       },
