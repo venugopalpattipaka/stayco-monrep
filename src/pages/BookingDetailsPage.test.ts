@@ -8,9 +8,10 @@ const state = vi.hoisted(() => ({
   user: { uid: "guest", email: "guest@example.com" },
 }));
 vi.mock("@/features/auth/AuthProvider", () => ({ useAuth: () => ({ user: state.user }) }));
-vi.mock("@/lib/firebase", () => ({ firestore: {} }));
+vi.mock("@/lib/firebase", () => ({ firestore: {}, isFirebaseConfigured: true }));
 vi.mock("firebase/firestore", () => ({
   doc: () => ({}),
+  getDocFromCache: async () => ({ exists: () => false }),
   onSnapshot: (_ref: unknown, callback: (value: unknown) => void) => {
     callback({ id: "legacy-booking", exists: () => true, data: () => state.booking });
     return () => {};

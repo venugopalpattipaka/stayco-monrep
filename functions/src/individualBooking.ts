@@ -171,7 +171,13 @@ export class IndividualBookingService {
     )
       throw new HttpsError("permission-denied", "Booking access denied.");
   }
-  private async quote(tx: FirebaseFirestore.Transaction, input: Selection) {
+  private async quote(
+    tx: {
+      get: FirebaseFirestore.Transaction["get"];
+      set: FirebaseFirestore.Transaction["set"];
+    },
+    input: Selection,
+  ) {
     let propertyDoc = await tx.get(this.db.doc(`properties/${input.propertyId}`));
     let actualPropertyId = input.propertyId;
     if (!propertyDoc.exists) {
@@ -459,10 +465,21 @@ export class IndividualBookingService {
       },
     };
   }
-  async availability(raw: unknown) {
+  async availability(
+    raw: unknown,
+    preloadedDocs?: Map<string, FirebaseFirestore.DocumentSnapshot>,
+  ) {
     const input = individualSelectionSchema.parse(raw);
-    const quote = await this.db.runTransaction((tx) => this.quote(tx, input));
-    const availability = await this.inventory.checkAvailability(allocation(input));
+    const directReader = {
+      get: ((target: FirebaseFirestore.DocumentReference) => {
+        const cached = preloadedDocs?.get(target.path);
+        if (cached) return Promise.resolve(cached);
+        return target.get();
+      }) as FirebaseFirestore.Transaction["get"],
+      set: ((target: any, data: any, opts?: any) => target.set(data, opts)) as FirebaseFirestore.Transaction["set"],
+    };
+    const quote = await this.quote(directReader, input);
+    const availability = await this.inventory.checkAvailability(allocation(input), directReader as any);
     return {
       unitId: input.unitId,
       unitTypeId: input.unitTypeId,
@@ -474,8 +491,9 @@ export class IndividualBookingService {
       quote: quote.breakdown,
     };
   }
-  async availabilityFlags(inputs: Selection[]) {
-    if (!inputs.length) return [];
+  async availabilityResolution(inputs: Selection[]) {
+    if (!inputs.length)
+      return { flags: [] as boolean[], documents: new Map<string, FirebaseFirestore.DocumentSnapshot>() };
     const parsed = inputs.map((input) => individualSelectionSchema.parse(input));
     const refs = new Map<string, FirebaseFirestore.DocumentReference>();
     const addRef = (path: string) => {
@@ -496,7 +514,7 @@ export class IndividualBookingService {
 
     const snapshots = await this.db.getAll(...refs.values());
     const documents = new Map(snapshots.map((snapshot) => [snapshot.ref.path, snapshot]));
-    return parsed.map((input) => {
+    const flags = parsed.map((input) => {
       const property = documents.get(`properties/${input.propertyId}`)?.data();
       const type = documents.get(`unitTypes/${input.unitTypeId}`)?.data();
       const unit = documents.get(`propertyUnits/${input.unitId}`)?.data();
@@ -531,19 +549,23 @@ export class IndividualBookingService {
         );
       });
     });
+    return { flags, documents };
   }
-  async availabilityBatch(inputs: Selection[]) {
+  async availabilityFlags(inputs: Selection[]) {
+    const { flags } = await this.availabilityResolution(inputs);
+    return flags;
+  }
+  async availabilityBatch(
+    inputs: Selection[],
+    preloadedDocs?: Map<string, FirebaseFirestore.DocumentSnapshot>,
+  ) {
     if (!inputs.length) return [];
-    // Availability is a read-only display operation. Running every unit in one
-    // large transaction causes repeated reads of the same property/type docs
-    // and makes the request slow or prone to transaction retries as inventory
-    // changes. Booking creation still performs the authoritative transaction.
     const results: (Awaited<ReturnType<IndividualBookingService["availability"]>> | null)[] = [];
     const batchSize = 32;
     for (let index = 0; index < inputs.length; index += batchSize) {
       const batch = await Promise.all(
         inputs.slice(index, index + batchSize).map((input) =>
-          this.availability(input).catch(() => null),
+          this.availability(input, preloadedDocs).catch(() => null),
         ),
       );
       results.push(...batch);

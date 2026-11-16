@@ -7,10 +7,11 @@ const api = vi.hoisted(() => ({ call: vi.fn() }));
 const auth = vi.hoisted(() => ({ user: { uid: "guest" } as { uid: string } | null }));
 vi.mock("@/features/auth/AuthProvider", () => ({ useAuth: () => auth }));
 vi.mock("@/services/individualBookingService", () => ({ individualCommand: api.call }));
-import IndividualUnitPicker from "./IndividualUnitPicker";
+import IndividualUnitPicker, { clearAvailabilityCacheForTesting } from "./IndividualUnitPicker";
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  clearAvailabilityCacheForTesting();
   auth.user = { uid: "guest" };
 });
 const props = {

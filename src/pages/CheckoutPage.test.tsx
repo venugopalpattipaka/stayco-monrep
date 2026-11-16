@@ -66,3 +66,27 @@ it("blocks payment when house rules cannot be loaded", async () => {
   );
   expect(api.start).not.toHaveBeenCalled();
 });
+it("bypasses house rules agreement and proceeds directly when property has no house rules", async () => {
+  api.property.mockResolvedValue({
+    title: "Vruksha Vihaar Nature Stay",
+    houseRules: [],
+  });
+  api.start.mockResolvedValue({ mode: "request", bookingId: "b-no-rules" });
+  render(
+    <MemoryRouter
+      initialEntries={["/checkout/p?checkIn=2030-01-10&checkOut=2030-01-12&unitId=u&unitTypeId=t"]}
+    >
+      <Routes>
+        <Route path="/checkout/:propertyId" element={<CheckoutPage />} />
+        <Route path="/booking/:id" element={<p>Booking created directly</p>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  await screen.findByText(/Vruksha Vihaar/);
+  fireEvent.change(screen.getByLabelText("Phone"), { target: { value: "9876543210" } });
+  fireEvent.click(screen.getByLabelText(/I accept StayCo/));
+  fireEvent.click(screen.getByRole("button", { name: "Continue to secure payment" }));
+
+  await screen.findByText("Booking created directly");
+  expect(api.start).toHaveBeenCalledTimes(1);
+});

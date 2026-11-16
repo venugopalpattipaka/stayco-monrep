@@ -332,35 +332,39 @@ export default function GuestBookingInvoice() {
     <main className="min-h-screen bg-[#f7f8fa] px-4 py-8 text-[#182230] sm:px-8 print:bg-white print:p-0">
       <div className="mx-auto max-w-4xl">
         {/* Navigation & Action Header (Hidden in Print) */}
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-4 print:hidden">
+        <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between print:hidden">
           <div className="flex items-center gap-3">
             {bookingId ? (
               <Link
                 to={`/booking/${bookingId}`}
-                className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 transition"
+                className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 transition active:scale-95 shrink-0"
               >
-                <ArrowLeft className="h-4 w-4" />
+                <ArrowLeft className="h-4 w-4 text-slate-600" />
                 <span>Back to Booking</span>
               </Link>
             ) : (
               <Link
                 to="/account/bookings"
-                className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 transition"
+                className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 transition active:scale-95 shrink-0"
               >
-                <ArrowLeft className="h-4 w-4" />
+                <ArrowLeft className="h-4 w-4 text-slate-600" />
                 <span>All Bookings</span>
               </Link>
             )}
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#7b8798]">Official Document</p>
-              <h1 className="mt-0.5 text-2xl font-bold tracking-tight text-slate-900">Tax Invoice</h1>
+            <div className="border-l border-slate-200 pl-3">
+              <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">
+                Official Document
+              </p>
+              <h1 className="text-base sm:text-xl font-bold tracking-tight text-slate-900 leading-tight">
+                Tax Invoice
+              </h1>
             </div>
           </div>
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => window.print()}
-              className="inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50 cursor-pointer"
+              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50 active:scale-95 cursor-pointer"
             >
               <Printer className="h-4 w-4 text-slate-500" />
               <span>Print</span>
@@ -368,7 +372,7 @@ export default function GuestBookingInvoice() {
             <button
               type="button"
               onClick={() => window.print()}
-              className="inline-flex items-center gap-2 rounded-xl bg-[#1b2e4b] px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition hover:bg-[#243d64] cursor-pointer"
+              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 rounded-xl bg-[#1b2e4b] px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-[#243d64] active:scale-95 cursor-pointer"
             >
               <Download className="h-4 w-4" />
               <span>Download PDF</span>
@@ -379,49 +383,76 @@ export default function GuestBookingInvoice() {
         {/* Invoice Card */}
         <section className="overflow-hidden rounded-3xl bg-white shadow-[0_12px_45px_rgba(27,39,56,0.08)] print:rounded-none print:shadow-none border border-slate-200/80 print:border-none">
           {/* Header & Company Details */}
-          <div className="flex flex-wrap items-start justify-between gap-8 border-b border-[#e8ebef] px-6 py-8 sm:px-10">
-            <div>
-              <div className="flex items-center gap-3">
-                <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#1b2e4b] text-xl font-bold text-white shadow-xs">
-                  S
-                </span>
-                <div>
-                  <p className="text-xl font-bold text-[#1b2e4b] tracking-tight">StayCo</p>
-                  <p className="text-xs text-[#7b8798] font-medium">Boutique Stays & Holiday Villas</p>
+          <div className="border-b border-[#e8ebef] p-5 sm:p-8 lg:p-10">
+            <div className="flex flex-col gap-6 sm:flex-row sm:items-start sm:justify-between">
+              {/* Left Column: Brand Logo & Corporate Credentials */}
+              <div className="space-y-4 max-w-lg">
+                <div className="flex items-center gap-3">
+                  <img
+                    src="/brand/StayCo-transparent.png"
+                    alt="StayCo"
+                    className="h-9 sm:h-11 w-auto max-w-[170px] sm:max-w-[210px] object-contain shrink-0"
+                  />
+                  <div className="border-l border-slate-200 pl-3">
+                    <p className="text-xs font-bold text-[#1b2e4b] tracking-tight">StayCo</p>
+                    <p className="text-[11px] text-[#7b8798] font-medium leading-tight">
+                      Boutique Stays & Holiday Villas
+                    </p>
+                  </div>
+                </div>
+
+                <div className="rounded-2xl border border-slate-200/80 bg-slate-50/80 p-3.5 sm:border-none sm:bg-transparent sm:p-0">
+                  <h2 className="text-xs sm:text-sm font-bold text-slate-900 leading-snug">
+                    StayCo Technologies Private Limited
+                  </h2>
+                  <p className="mt-1 text-xs leading-relaxed text-slate-600">
+                    18 Residency Road, Ashok Nagar<br className="hidden sm:inline" />
+                    {" "}Bengaluru, Karnataka 560025, India
+                  </p>
+                  <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[11px] sm:text-xs">
+                    <span className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 font-medium text-slate-700 shadow-2xs">
+                      <span className="font-bold text-slate-900">GSTIN:</span> 29AABCS1234F1ZQ
+                    </span>
+                    <span className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 font-medium text-slate-700 shadow-2xs">
+                      <span className="font-bold text-slate-900">SAC Code:</span> 996311 (Accommodation)
+                    </span>
+                  </div>
                 </div>
               </div>
-              <p className="mt-6 max-w-xs text-xs sm:text-sm leading-relaxed text-[#6e7b8c]">
-                StayCo Technologies Private Limited<br />
-                18 Residency Road, Ashok Nagar<br />
-                Bengaluru, Karnataka 560025, India<br />
-                <span className="font-semibold text-slate-800">GSTIN:</span> 29AABCS1234F1ZQ<br />
-                <span className="font-semibold text-slate-800">SAC Code:</span> 996311 (Accommodation)
-              </p>
-            </div>
-            <div className="min-w-[210px] text-left sm:text-right">
-              <p className="text-2xl font-bold tracking-tight text-[#1b2e4b]">TAX INVOICE</p>
-              <dl className="mt-4 space-y-2 text-xs sm:text-sm">
-                <div className="flex justify-between gap-8 sm:justify-end">
-                  <dt className="text-[#7b8798]">Invoice No.</dt>
-                  <dd className="font-mono font-bold text-slate-900">{invoiceNumber}</dd>
+
+              {/* Right Column: Invoice Details Badge & Metadata */}
+              <div className="rounded-2xl border border-blue-100 bg-blue-50/50 p-4 sm:border-none sm:bg-transparent sm:p-0 sm:text-right shrink-0">
+                <div className="flex items-center justify-between sm:justify-end gap-2">
+                  <span className="rounded-md bg-[#1b2e4b] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white shadow-2xs sm:hidden">
+                    Official Document
+                  </span>
+                  <p className="text-xl sm:text-2xl font-black tracking-tight text-[#1b2e4b]">
+                    TAX INVOICE
+                  </p>
                 </div>
-                <div className="flex justify-between gap-8 sm:justify-end">
-                  <dt className="text-[#7b8798]">Issue Date</dt>
-                  <dd className="font-semibold text-slate-800">{issueDate}</dd>
-                </div>
-                <div className="flex justify-between gap-8 sm:justify-end">
-                  <dt className="text-[#7b8798]">Booking ID</dt>
-                  <dd className="font-mono font-bold text-slate-900">{bookingRef}</dd>
-                </div>
-              </dl>
+                <dl className="mt-3 space-y-1.5 sm:space-y-2 text-xs sm:text-sm">
+                  <div className="flex items-center justify-between gap-4 sm:justify-end">
+                    <dt className="text-slate-500 font-medium">Invoice No.</dt>
+                    <dd className="font-mono font-bold text-slate-900 text-xs sm:text-sm">{invoiceNumber}</dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-4 sm:justify-end">
+                    <dt className="text-slate-500 font-medium">Issue Date</dt>
+                    <dd className="font-semibold text-slate-800 text-xs sm:text-sm">{issueDate}</dd>
+                  </div>
+                  <div className="flex items-center justify-between gap-4 sm:justify-end">
+                    <dt className="text-slate-500 font-medium">Booking ID</dt>
+                    <dd className="font-mono font-bold text-slate-900 text-xs sm:text-sm truncate max-w-[170px] sm:max-w-none">{bookingRef}</dd>
+                  </div>
+                </dl>
+              </div>
             </div>
           </div>
 
           {/* Billed To & Stay Details */}
-          <div className="grid gap-6 border-b border-[#e8ebef] px-6 py-7 sm:grid-cols-2 sm:px-10">
+          <div className="grid gap-6 border-b border-[#e8ebef] px-4 py-5 sm:px-10 sm:py-7 sm:grid-cols-2">
             <div>
               <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#8a95a3]">Billed to</p>
-              <p className="mt-2.5 text-base font-bold text-slate-900">{guestName}</p>
+              <p className="mt-2 text-sm sm:text-base font-bold text-slate-900">{guestName}</p>
               {guestEmail ? <p className="mt-0.5 text-xs text-[#6e7b8c]">{guestEmail}</p> : null}
               <p className="mt-2 text-xs text-emerald-700 font-semibold inline-flex items-center gap-1">
                 <CheckCircle2 className="h-3.5 w-3.5" />
@@ -430,7 +461,7 @@ export default function GuestBookingInvoice() {
             </div>
             <div className="sm:text-right">
               <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#8a95a3]">Stay details</p>
-              <p className="mt-2.5 text-base font-bold text-slate-900">{propertyName}</p>
+              <p className="mt-2 text-sm sm:text-base font-bold text-slate-900">{propertyName}</p>
               <p className="mt-0.5 text-xs text-[#6e7b8c] max-w-sm sm:ml-auto">{propertyAddress}</p>
               <p className="mt-1.5 text-xs font-semibold text-slate-700">
                 {checkInDate} — {checkOutDate} · {nights} night{nights > 1 ? "s" : ""}
@@ -439,8 +470,8 @@ export default function GuestBookingInvoice() {
           </div>
 
           {/* Line Items Table */}
-          <div className="overflow-x-auto px-6 py-7 sm:px-10">
-            <table className="w-full min-w-[560px] border-collapse text-left text-sm">
+          <div className="overflow-x-auto px-4 py-5 sm:px-10 sm:py-7">
+            <table className="w-full min-w-[520px] sm:min-w-[560px] border-collapse text-left text-sm">
               <thead>
                 <tr className="border-b border-[#dfe4ea] text-xs uppercase tracking-[0.12em] text-[#8a95a3]">
                   <th className="pb-3.5 font-bold">Description</th>
@@ -452,10 +483,10 @@ export default function GuestBookingInvoice() {
               <tbody className="divide-y divide-slate-100">
                 {invoiceLines.map((line, idx) => (
                   <tr key={`${line.description}-${idx}`} className="text-slate-800">
-                    <td className="py-4 font-medium">{line.description}</td>
-                    <td className="py-4 text-center text-[#6e7b8c] font-medium">{line.quantity}</td>
-                    <td className="py-4 text-right text-[#6e7b8c]">{money(line.rate)}</td>
-                    <td className="py-4 text-right font-semibold text-slate-900">{money(line.amount)}</td>
+                    <td className="py-3.5 font-medium">{line.description}</td>
+                    <td className="py-3.5 text-center text-[#6e7b8c] font-medium">{line.quantity}</td>
+                    <td className="py-3.5 text-right text-[#6e7b8c]">{money(line.rate)}</td>
+                    <td className="py-3.5 text-right font-semibold text-slate-900">{money(line.amount)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -485,7 +516,7 @@ export default function GuestBookingInvoice() {
           </div>
 
           {/* Payment & Tax Summary Footer */}
-          <div className="grid gap-6 border-t border-[#e8ebef] bg-[#fbfcfd] px-6 py-7 text-xs sm:text-sm sm:grid-cols-2 sm:px-10">
+          <div className="grid gap-6 border-t border-[#e8ebef] bg-[#fbfcfd] px-4 py-5 text-xs sm:text-sm sm:grid-cols-2 sm:px-10 sm:py-7">
             <div>
               <p className="font-bold text-slate-800">Payment status</p>
               <div className="mt-2 flex items-center gap-2">

@@ -66,6 +66,12 @@ function formatStayDate(value: string) {
   }).format(new Date(year, month - 1, day));
 }
 
+const globalAvailabilityCache = new Map<string, { units: AvailableUnit[]; timestamp: number }>();
+
+export function clearAvailabilityCacheForTesting() {
+  globalAvailabilityCache.clear();
+}
+
 export default function IndividualUnitPicker({
   propertyId,
   propertyTitle,
@@ -159,22 +165,55 @@ export default function IndividualUnitPicker({
   const [reserveChecking, setReserveChecking] = useState(false);
   const requestVersion = useRef(0);
   const lastPropertyId = useRef(propertyId);
+  const availabilityCacheRef = useRef<
+    Map<string, { units: AvailableUnit[]; timestamp: number }>
+  >(new Map());
+  const activeRequestPromiseRef = useRef<Promise<unknown> | null>(null);
   const validDates = Boolean(checkIn && checkOut && checkOut >= checkIn && !dateError);
 
   useEffect(() => {
     let active = true;
     if (lastPropertyId.current !== propertyId) {
       setUnits(null);
+      availabilityCacheRef.current.clear();
       lastPropertyId.current = propertyId;
     }
     setError("");
     setReserveMessage("");
     setBusy(false);
+    setSelectedQuantities({});
+    if (!bookingEnabled || !user || !validDates) {
+      setUnits(null);
+      return;
+    }
+
+    const cacheKey = `${propertyId}:${checkIn}:${checkOut}:${guests}`;
+    if (revision === 0) {
+      const cached =
+        globalAvailabilityCache.get(cacheKey) || availabilityCacheRef.current.get(cacheKey);
+      if (cached && Date.now() - cached.timestamp < 120_000) {
+        setUnits(cached.units);
+        setBusy(false);
+        if (resumeUnit) {
+          const unit = cached.units.find((item) => item.unitId === resumeUnit);
+          if (unit) {
+            navigate(checkoutUrl(unit), { replace: true });
+            return;
+          }
+          setReserveMessage(
+            "Your selected unit is no longer available. Please choose another unit or change your dates.",
+          );
+          const next = new URLSearchParams(searchParams);
+          next.delete("reserveUnit");
+          setSearchParams(next, { replace: true });
+        }
+        return;
+      }
+    }
+
     // Do not keep showing a previous date/guest result while the new search
     // is being validated. Results are rendered only after the fresh response.
     setUnits(null);
-    setSelectedQuantities({});
-    if (!bookingEnabled || !user || !validDates) return;
     const currentRequest = ++requestVersion.current;
     setBusy(true);
     // Debounce date/guest changes so a calendar interaction does not create a
@@ -187,6 +226,7 @@ export default function IndividualUnitPicker({
         checkOut,
         guests,
       });
+      activeRequestPromiseRef.current = request;
       let timeoutId = 0;
       const timeout = new Promise<never>((_, reject) => {
         timeoutId = window.setTimeout(
@@ -201,13 +241,13 @@ export default function IndividualUnitPicker({
             .map((unit) => {
               const matchedCatalogue = catalogue.find((item) => item.name === unit.unitName);
               const resolvedUnitId =
-                unit.unitId && unit.unitId !== "undefined" && !unit.unitId.startsWith("unit_")
+                unit.unitId && unit.unitId !== "undefined" && unit.unitId !== "null"
                   ? unit.unitId
-                  : matchedCatalogue?.id && !matchedCatalogue.id.startsWith("unit_")
+                  : matchedCatalogue?.id
                     ? matchedCatalogue.id
                     : (matchedCatalogue as { unitId?: string })?.unitId || "";
               const resolvedUnitTypeId =
-                unit.unitTypeId && unit.unitTypeId !== "undefined" && !unit.unitTypeId.startsWith("unit_")
+                unit.unitTypeId && unit.unitTypeId !== "undefined" && unit.unitTypeId !== "null"
                   ? unit.unitTypeId
                   : (matchedCatalogue as { unitTypeId?: string })?.unitTypeId || resolvedUnitId;
               return {
@@ -222,6 +262,8 @@ export default function IndividualUnitPicker({
             candidateUnits: result.units.length,
             availableUnits: available.length,
           });
+          globalAvailabilityCache.set(cacheKey, { units: available, timestamp: Date.now() });
+          availabilityCacheRef.current.set(cacheKey, { units: available, timestamp: Date.now() });
           setUnits(available);
           if (resumeUnit) {
             const unit = available.find((item) => item.unitId === resumeUnit);
@@ -249,7 +291,7 @@ export default function IndividualUnitPicker({
           window.clearTimeout(timeoutId);
           if (active && currentRequest === requestVersion.current) setBusy(false);
         });
-    }, 350);
+    }, 120);
     return () => {
       active = false;
       window.clearTimeout(debounce);
@@ -327,7 +369,7 @@ export default function IndividualUnitPicker({
   // Falling back to the preview rows here sends checkout through legacy createBooking.
   const showLiveRows = Boolean(liveRows && units !== null);
 
-  const rows = liveRows
+  const rows = showLiveRows
     ? (() => {
         type LiveUnitGroup = {
           firstUnit: AvailableUnit;
@@ -447,28 +489,35 @@ export default function IndividualUnitPicker({
   );
   const selectedPreviewCanAccommodate = selectedPreviewCapacity >= guests;
   const canReserve = Boolean(
-    validDates && guests > 0 && selectedPreviewRows.length > 0 && selectedPreviewCanAccommodate,
+    validDates &&
+      guests > 0 &&
+      selectedPreviewRows.length > 0 &&
+      selectedPreviewCanAccommodate &&
+      !(busy && !showLiveRows),
   );
-  const reserveDisabledReason = !validDates
-    ? "Select valid check-in and check-out dates to continue"
-    : guests <= 0
-      ? "Select at least 1 guest to continue"
-      : selectedPreviewRows.length === 0
-        ? "Select at least one unit/cottage to continue"
-        : !selectedPreviewCanAccommodate
-          ? `Select capacity for ${guests - selectedPreviewCapacity} more ${guests - selectedPreviewCapacity === 1 ? "guest" : "guests"}`
-          : "";
+  const reserveDisabledReason =
+    busy && !showLiveRows
+      ? "Confirming live availability for your stay dates..."
+      : !validDates
+        ? "Select valid check-in and check-out dates to continue"
+        : guests <= 0
+          ? "Select at least 1 guest to continue"
+          : selectedPreviewRows.length === 0
+            ? "Select at least one unit/cottage to continue"
+            : !selectedPreviewCanAccommodate
+              ? `Select capacity for ${guests - selectedPreviewCapacity} more ${guests - selectedPreviewCapacity === 1 ? "guest" : "guests"}`
+              : "";
 
   function checkoutUrl(unit: AvailableUnit, pricePerNight = priceForAvailableUnit(unit)) {
     const matchedCatalogue = catalogue.find((item) => item.name === unit.unitName);
     const effectiveUnitId =
-      unit.unitId && unit.unitId !== "undefined" && !unit.unitId.startsWith("unit_")
+      unit.unitId && unit.unitId !== "undefined" && unit.unitId !== "null"
         ? unit.unitId
-        : matchedCatalogue?.id && !matchedCatalogue.id.startsWith("unit_")
+        : matchedCatalogue?.id
           ? matchedCatalogue.id
           : (matchedCatalogue as { unitId?: string })?.unitId || "";
     const effectiveUnitTypeId =
-      unit.unitTypeId && unit.unitTypeId !== "undefined" && !unit.unitTypeId.startsWith("unit_")
+      unit.unitTypeId && unit.unitTypeId !== "undefined" && unit.unitTypeId !== "null"
         ? unit.unitTypeId
         : (matchedCatalogue as { unitTypeId?: string })?.unitTypeId || effectiveUnitId;
     const selection = [
@@ -528,8 +577,7 @@ export default function IndividualUnitPicker({
       id !== "undefined" &&
       id !== "null" &&
       id.trim().length > 0 &&
-      !id.includes(" ") &&
-      !id.startsWith("unit_");
+      !id.includes(" ");
 
     const selection = selectedPreviewRows.flatMap((unit) => {
       const quantity = selectedQuantities[unit.selectionKey] ?? 0;
@@ -610,9 +658,17 @@ export default function IndividualUnitPicker({
       navigate(`/login?redirect=${encodeURIComponent(returnTo)}`);
       return;
     }
-    if (busy || reserveChecking) {
-      setReserveMessage("Checking availability. Please wait.");
-      return;
+    if (reserveChecking) return;
+    if (busy) {
+      setReserveChecking(true);
+      setReserveMessage("Checking live availability for your stay...");
+      try {
+        await activeRequestPromiseRef.current;
+      } catch {
+        // Handled in effect
+      } finally {
+        setReserveChecking(false);
+      }
     }
     if (!bookingEnabled) {
       setReserveMessage("Reservations are not open for this property yet.");
@@ -815,7 +871,44 @@ export default function IndividualUnitPicker({
                 </tr>
               </thead>
               <tbody className="block divide-y-0 p-0 md:table-row-group md:divide-y md:divide-slate-200">
-                {paginatedRows.map((unit) => {
+                {busy && units === null && liveRows && rows.length === 0 ? (
+                  [1, 2].map((idx) => (
+                    <tr
+                      key={`skeleton-${idx}`}
+                      className="block mb-4 overflow-hidden rounded-2xl border border-slate-200 bg-white p-3.5 md:mb-0 md:table-row md:rounded-none md:border-0 animate-pulse"
+                    >
+                      <th
+                        scope="row"
+                        className="block p-3.5 sm:p-4 align-top font-normal md:table-cell md:border-r md:border-slate-100"
+                      >
+                        <div className="flex flex-col sm:flex-row gap-3 sm:gap-3.5">
+                          <div className="aspect-[16/9] w-full sm:aspect-auto sm:h-24 sm:w-32 rounded-xl bg-slate-200 shrink-0" />
+                          <div className="min-w-0 flex-1 space-y-2">
+                            <div className="h-5 w-40 rounded bg-slate-200" />
+                            <div className="h-3 w-28 rounded bg-slate-100" />
+                            <div className="h-3 w-20 rounded bg-slate-100" />
+                          </div>
+                        </div>
+                      </th>
+                      <td className="block border-t border-slate-100 p-3.5 sm:p-4 align-top md:table-cell md:border-t-0 md:border-r md:border-slate-100">
+                        <div className="space-y-1.5">
+                          <div className="h-6 w-24 rounded bg-slate-200" />
+                          <div className="h-3 w-16 rounded bg-slate-100" />
+                        </div>
+                      </td>
+                      <td className="block border-t border-slate-100 p-3.5 sm:p-4 align-top md:table-cell md:border-t-0 md:border-r md:border-slate-100">
+                        <div className="space-y-2">
+                          <div className="h-3.5 w-32 rounded bg-slate-200" />
+                          <div className="h-3.5 w-24 rounded bg-slate-100" />
+                        </div>
+                      </td>
+                      <td className="block border-t border-slate-100 bg-slate-50/50 p-3.5 sm:p-4 align-top md:table-cell md:border-t-0 md:bg-transparent">
+                        <div className="h-10 w-20 rounded-xl bg-slate-200 mx-auto" />
+                      </td>
+                    </tr>
+                  ))
+                ) : (
+                  paginatedRows.map((unit) => {
                   const qty = selectedQuantities[unit.selectionKey] ?? 0;
                   const isSelected = qty > 0;
                   const openUnitModal = () => {
@@ -993,6 +1086,7 @@ export default function IndividualUnitPicker({
                               <select
                                 aria-label={`Quantity of ${unit.name}`}
                                 value={selectedQuantities[unit.selectionKey] ?? 0}
+                                disabled={busy && !showLiveRows}
                                 onChange={(event) => {
                                   const quantity = Number(event.target.value);
                                   setSelectedQuantities((current) => {
@@ -1005,7 +1099,11 @@ export default function IndividualUnitPicker({
                                     return next;
                                   });
                                 }}
-                                className="min-h-10 rounded-xl border border-slate-300 bg-white px-3 text-sm font-bold text-slate-800 shadow-2xs outline-none transition hover:border-slate-400 focus:border-[#1b2e4b] focus-visible:ring-2 focus-visible:ring-[#1b2e4b] cursor-pointer"
+                                className={`min-h-10 rounded-xl border border-slate-300 bg-white px-3 text-sm font-bold text-slate-800 shadow-2xs outline-none transition hover:border-slate-400 focus:border-[#1b2e4b] focus-visible:ring-2 focus-visible:ring-[#1b2e4b] ${
+                                  busy && !showLiveRows
+                                    ? "cursor-not-allowed opacity-50 bg-slate-100 text-slate-400"
+                                    : "cursor-pointer"
+                                }`}
                               >
                                 <option value={0}>0</option>
                                 {Array.from({ length: Math.max(0, unit.quantity) }, (_, index) => {
@@ -1018,7 +1116,16 @@ export default function IndividualUnitPicker({
                                   );
                                 })}
                               </select>
-                              <span className="text-slate-500 whitespace-nowrap text-xs">of {unit.quantity}</span>
+                              <span className="text-slate-500 whitespace-nowrap text-xs">
+                                {busy && !showLiveRows ? (
+                                  <span className="inline-flex items-center gap-1 font-medium text-blue-600">
+                                    <span className="h-2 w-2 rounded-full border border-blue-600 border-t-transparent animate-spin" />
+                                    <span>verifying...</span>
+                                  </span>
+                                ) : (
+                                  `of ${unit.quantity}`
+                                )}
+                              </span>
                             </label>
 
                             {isSelected && (
@@ -1032,7 +1139,8 @@ export default function IndividualUnitPicker({
                       </td>
                     </tr>
                   );
-                })}
+                })
+              )}
               </tbody>
             </table>
 
@@ -1101,14 +1209,14 @@ export default function IndividualUnitPicker({
                   type="button"
                   className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#1b2e4b] px-6 text-sm font-semibold text-white shadow-md shadow-slate-900/10 transition hover:bg-[#243d64] outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:shadow-none disabled:text-slate-500 active:scale-98"
                   onClick={() => void requestReservation()}
-                  disabled={!canReserve || reserveChecking}
+                  disabled={!canReserve || (busy && !showLiveRows) || reserveChecking}
                   title={!canReserve ? reserveDisabledReason : undefined}
                   aria-label="Reserve this unit"
                 >
-                  {reserveChecking ? (
+                  {reserveChecking || (busy && !showLiveRows) ? (
                     <>
                       <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
-                      <span>Processing...</span>
+                      <span>{busy && !showLiveRows ? "Checking availability..." : "Processing..."}</span>
                     </>
                   ) : (
                     <>
@@ -1186,15 +1294,15 @@ export default function IndividualUnitPicker({
                 <button
                   type="button"
                   onClick={() => void requestReservation()}
-                  disabled={!canReserve || reserveChecking}
+                  disabled={!canReserve || (busy && !showLiveRows) || reserveChecking}
                   title={!canReserve ? reserveDisabledReason : undefined}
                   aria-label="Reserve this unit"
                   className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#1b2e4b] px-6 text-sm font-semibold text-white shadow-md shadow-slate-900/10 transition hover:bg-[#243d64] outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:shadow-none disabled:text-slate-500 active:scale-98"
                 >
-                  {reserveChecking ? (
+                  {reserveChecking || (busy && !showLiveRows) ? (
                     <>
                       <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
-                      <span>Processing...</span>
+                      <span>{busy && !showLiveRows ? "Checking availability..." : "Processing..."}</span>
                     </>
                   ) : (
                     <>

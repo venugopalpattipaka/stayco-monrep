@@ -186,9 +186,17 @@ textarea {
   z-index: 0;
 }
 
-header {
-  position: relative;
-  z-index: 1000;
+/* Site header stays sticky with appropriate z-index */
+header.sticky,
+header:has(nav) {
+  position: sticky;
+  z-index: 40;
+}
+
+/* Booking document header inside cards must remain static without higher stacking contexts */
+.booking-document-header {
+  position: static !important;
+  z-index: auto !important;
 }
 
 /* Compact confirmation layout used on screen and in the printed summary. */
@@ -399,7 +407,11 @@ header {
 @media print {
 
   header,
-  .booking-print-hide {
+  footer,
+  nav,
+  .site-footer,
+  .booking-print-hide,
+  .booking-document-footer {
     display: none !important;
   }
 

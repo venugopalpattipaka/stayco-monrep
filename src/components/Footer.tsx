@@ -30,7 +30,7 @@ const columns = [
 
 export function Footer() {
   return (
-    <footer className="border-t border-[var(--color-border)] bg-[var(--color-navy)] text-white">
+    <footer className="border-t border-[var(--color-border)] bg-[var(--color-navy)] text-white print:hidden">
       <div className="mx-auto grid max-w-7xl gap-6 px-4 py-8 sm:px-6 lg:grid-cols-[1.25fr_1fr_1fr_1fr]">
         <div className="max-w-sm">
           <h2 className="font-display text-3xl">StayCo</h2>

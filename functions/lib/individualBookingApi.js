@@ -191,7 +191,27 @@ exports.individualBooking = (0, https_1.onCall)({
             try {
                 const result = await service.create(command.input);
                 (0, logger_1.info)("individualBooking.hold", { durationMs: Date.now() - startedAt, success: true });
-                return result;
+                let paymentStart = null;
+                if (result.mode === "instant") {
+                    try {
+                        paymentStart = await service.startPayment(result.bookingId);
+                    }
+                    catch (err) {
+                        (0, logger_1.info)("individualBooking.create.startPaymentDeferred", {
+                            bookingId: result.bookingId,
+                            error: err instanceof Error ? err.message : String(err),
+                        });
+                    }
+                }
+                return {
+                    ...result,
+                    ...(paymentStart
+                        ? {
+                            ...paymentStart,
+                            keyId: process.env.RAZORPAY_KEY_ID ?? "",
+                        }
+                        : {}),
+                };
             }
             catch (error) {
                 (0, logger_1.info)("individualBooking.hold", {
@@ -237,9 +257,9 @@ exports.individualBooking = (0, https_1.onCall)({
                 unitId: unit.id,
                 unitTypeId: String(unit.get("unitTypeId")),
             }));
-            const flags = await service.availabilityFlags(selections);
+            const { flags, documents } = await service.availabilityResolution(selections);
             const eligible = selections.filter((_, index) => flags[index]);
-            const result = await service.availabilityBatch(eligible);
+            const result = await service.availabilityBatch(eligible, documents);
             (0, logger_1.info)("individualBooking.availability", {
                 durationMs: Date.now() - startedAt,
                 candidateUnits: candidates.length,
@@ -265,7 +285,7 @@ exports.individualBooking = (0, https_1.onCall)({
             // performs the authoritative transactional hold and revalidation.
             availabilityListCache.set(cacheKey, {
                 data: response,
-                expiresAt: Date.now() + 5000,
+                expiresAt: Date.now() + 30000,
             });
             return response;
         }

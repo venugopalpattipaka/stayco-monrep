@@ -42,7 +42,13 @@ import {
   Users,
 } from "lucide-react";
 
-export function CheckoutPage({ propertyIdOverride }: { propertyIdOverride?: string } = {}) {
+export function CheckoutPage({
+  propertyIdOverride,
+  initialProperty,
+}: {
+  propertyIdOverride?: string;
+  initialProperty?: Property | null;
+} = {}) {
   const { propertyId: routePropertyId = "" } = useParams();
   const propertyId = propertyIdOverride ?? routePropertyId;
   const [params] = useSearchParams();
@@ -146,11 +152,24 @@ export function CheckoutPage({ propertyIdOverride }: { propertyIdOverride?: stri
   }, [busy, progress]);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [rulesAccepted, setRulesAccepted] = useState(false);
-  const [property, setProperty] = useState<Property | null>(null);
+  const [property, setProperty] = useState<Property | null>(() => {
+    if (initialProperty && (initialProperty.id === propertyId || initialProperty.slug === propertyId)) {
+      return initialProperty;
+    }
+    return null;
+  });
   const [rulesError, setRulesError] = useState("");
   const [rulesRevision, setRulesRevision] = useState(0);
   useEffect(() => {
     let active = true;
+    if (bookingMode === "instant") {
+      void loadRazorpay().catch(() => {});
+    }
+    if (initialProperty && (initialProperty.id === propertyId || initialProperty.slug === propertyId)) {
+      setProperty(initialProperty);
+      setRulesError("");
+      return;
+    }
     setProperty(null);
     setRulesError("");
     setRulesAccepted(false);
@@ -167,7 +186,7 @@ export function CheckoutPage({ propertyIdOverride }: { propertyIdOverride?: stri
     return () => {
       active = false;
     };
-  }, [propertyId, rulesRevision]);
+  }, [propertyId, rulesRevision, initialProperty]);
   const [requestKey, setRequestKey] = useState(() => {
     const key = `stayco-unit-checkout:${propertyId}:${params.toString()}`;
     try {
@@ -238,10 +257,17 @@ export function CheckoutPage({ propertyIdOverride }: { propertyIdOverride?: stri
         .map((unit) => ({
           name: unit.name,
           quantity: Number(unit.quantity),
-          ...(typeof unit.unitId === "string" && !unit.unitId.startsWith("unit_")
+          ...(typeof unit.unitId === "string" &&
+          unit.unitId &&
+          unit.unitId !== "undefined" &&
+          unit.unitId !== "null" &&
+          unit.unitId !== unit.name
             ? { unitId: unit.unitId }
             : {}),
-          ...(typeof unit.unitTypeId === "string" && !unit.unitTypeId.startsWith("unit_")
+          ...(typeof unit.unitTypeId === "string" &&
+          unit.unitTypeId &&
+          unit.unitTypeId !== "undefined" &&
+          unit.unitTypeId !== "null"
             ? { unitTypeId: unit.unitTypeId }
             : {}),
           ...(Number.isFinite(Number(unit.pricePerNight))
@@ -308,6 +334,17 @@ export function CheckoutPage({ propertyIdOverride }: { propertyIdOverride?: stri
       setError("Please acknowledge the terms and cancellation policy.");
       return;
     }
+
+    // When property is already loaded and has NO custom house rules,
+    // bypass the redundant modal and proceed directly to reservation
+    if (property && (!property.houseRules || property.houseRules.length === 0)) {
+      setRulesAccepted(true);
+      void confirmReservation(true);
+      return;
+    }
+
+    // Otherwise (custom house rules present or property still loading),
+    // open the modal and require explicit agreement
     setRulesAccepted(false);
     setRulesOpen(true);
     if (bookingMode === "instant")
@@ -315,15 +352,15 @@ export function CheckoutPage({ propertyIdOverride }: { propertyIdOverride?: stri
         /* A visible retry is handled before booking creation. */
       });
   }
-  async function confirmReservation() {
-    if (!property || !rulesAccepted || busy) return;
+  async function confirmReservation(skipRulesCheck = false) {
+    const hasCustomRules = Boolean(property?.houseRules && property.houseRules.length > 0);
+    const isRulesSatisfied = skipRulesCheck || !hasCustomRules || rulesAccepted;
+    if (!property || !isRulesSatisfied || busy) return;
     setBusy(true);
     setError(null);
     try {
-      if (bookingMode === "instant") {
-        setProgress("Loading secure payment window...");
-        await loadRazorpay();
-      }
+      const razorpayPromise =
+        bookingMode === "instant" ? loadRazorpay().catch(() => {}) : Promise.resolve();
       const effectivePropertyId = property?.id || propertyId;
       const isIndividualProperty = Boolean(
         property?.individualUnitBookingEnabled === true ||
@@ -345,10 +382,11 @@ export function CheckoutPage({ propertyIdOverride }: { propertyIdOverride?: stri
       const isValidId = (id: string | null | undefined): id is string =>
         Boolean(
           id &&
+          typeof id === "string" &&
           id !== "undefined" &&
           id !== "null" &&
-          !id.includes(" ") &&
-          !id.startsWith("unit_")
+          id.trim().length > 0 &&
+          !id.includes(" ")
         );
 
       const rawUnitId = params.get("unitId");
@@ -624,7 +662,11 @@ export function CheckoutPage({ propertyIdOverride }: { propertyIdOverride?: stri
 
       let started;
       try {
-        started = await attemptStart(activeKey);
+        const [_, bookingResult] = await Promise.all([
+          razorpayPromise,
+          attemptStart(activeKey),
+        ]);
+        started = bookingResult;
       } catch (startErr) {
         const msg = startErr instanceof Error ? startErr.message : String(startErr);
         if (msg.toLowerCase().includes("payment window") || msg.toLowerCase().includes("expired")) {
@@ -757,32 +799,40 @@ export function CheckoutPage({ propertyIdOverride }: { propertyIdOverride?: stri
             )}
             {property ? (
               <>
-                {property.houseRules.length ? (
-                  <ul className="list-disc space-y-3 pl-5 text-sm">
-                    {property.houseRules.map((rule, index) => (
-                      <li key={index}>{rule}</li>
-                    ))}
-                  </ul>
+                {property.houseRules && property.houseRules.length > 0 ? (
+                  <>
+                    <ul className="list-disc space-y-3 pl-5 text-sm text-slate-700">
+                      {property.houseRules.map((rule, index) => (
+                        <li key={index}>{rule}</li>
+                      ))}
+                    </ul>
+                    <label className="mt-6 flex items-start gap-3 text-sm text-slate-800 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={rulesAccepted}
+                        disabled={busy}
+                        onChange={(event) => setRulesAccepted(event.target.checked)}
+                        className="mt-0.5 size-4 rounded border-slate-300 text-[var(--color-navy)] focus:ring-[var(--color-navy)] cursor-pointer"
+                      />
+                      <span>I have reviewed the house rules for this property and agree to follow them.</span>
+                    </label>
+                  </>
                 ) : (
-                  <p className="text-sm">The host has not added any additional house rules.</p>
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-4 text-sm text-slate-600">
+                    <p className="font-semibold text-slate-800 mb-1">Standard Stay Guidelines</p>
+                    <p className="text-xs text-slate-600 leading-relaxed">
+                      The host has not added any additional house rules. Standard StayCo community rules and property terms apply to your stay.
+                    </p>
+                  </div>
                 )}
-                <label className="mt-6 flex gap-3 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={rulesAccepted}
-                    disabled={busy}
-                    onChange={(event) => setRulesAccepted(event.target.checked)}
-                  />
-                  I have reviewed the house rules for this property and agree to follow them.
-                </label>
               </>
             ) : (
-              <p role="status">{rulesError || "Loading property house rules..."}</p>
+              <p role="status" className="text-sm text-slate-600">{rulesError || "Loading property house rules..."}</p>
             )}
             {rulesError && (
               <button
                 type="button"
-                className="mt-4 underline"
+                className="mt-4 underline text-sm text-slate-600 hover:text-slate-900 cursor-pointer"
                 onClick={() => setRulesRevision((value) => value + 1)}
               >
                 Retry
@@ -812,19 +862,23 @@ export function CheckoutPage({ propertyIdOverride }: { propertyIdOverride?: stri
               </button>
               <button
                 type="button"
-                disabled={!property || !rulesAccepted || busy}
-                onClick={() => void confirmReservation()}
-                title={!rulesAccepted ? "Please accept the house rules to proceed" : undefined}
+                disabled={!property || (Boolean(property.houseRules?.length) && !rulesAccepted) || busy}
+                onClick={() => void confirmReservation(true)}
+                title={property?.houseRules?.length && !rulesAccepted ? "Please accept the house rules to proceed" : undefined}
                 className="min-h-[44px] rounded-xl sm:rounded-full bg-[var(--color-navy)] px-5 py-2.5 sm:py-3 text-xs sm:text-sm font-semibold text-white shadow-xs hover:bg-[#243d64] disabled:opacity-50 transition active:scale-98 cursor-pointer"
               >
                 {busy
                   ? "Preparing your booking..."
-                  : bookingMode === "request"
-                    ? "Agree & send request"
-                    : "Agree & continue to payment"}
+                  : !property || property.houseRules?.length
+                    ? bookingMode === "request"
+                      ? "Agree & send request"
+                      : "Agree & continue to payment"
+                    : bookingMode === "request"
+                      ? "Send booking request"
+                      : "Continue to payment"}
               </button>
             </div>
-            {!rulesAccepted && !busy && (
+            {Boolean(property?.houseRules?.length) && !rulesAccepted && !busy && (
               <p className="mt-2 text-[11px] sm:text-xs text-amber-700 text-center sm:text-right">
                 Please check the agreement box above to continue.
               </p>
@@ -1019,73 +1073,24 @@ export function CheckoutPage({ propertyIdOverride }: { propertyIdOverride?: stri
                 </div>
               )}
             </div>
-
-            {/* Card 4: Policies & Ground Rules - Compact Design */}
-            <div className="rounded-2xl border border-[var(--color-border)] bg-white p-4 sm:p-5 shadow-xs">
-              <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
-                <span className="font-bold text-slate-700">Cancellation policy:</span>
-                <span className="font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-                  {property?.cancellationPolicy || "Flexible"}
-                </span>
-              </div>
-
-              <label className="mt-2.5 flex items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50/70 p-3 hover:bg-slate-100/70 transition cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={accepted}
-                  onChange={(event) => {
-                    setAccepted(event.target.checked);
-                    if (error && error.includes("terms")) setError(null);
-                  }}
-                  className="mt-0.5 size-4 rounded border-slate-300 text-[var(--color-navy)] focus:ring-[var(--color-navy)] cursor-pointer"
-                />
-                <span className="text-xs text-slate-700 leading-snug font-medium">
-                  I accept StayCo's terms and the property cancellation policy.
-                </span>
-              </label>
-
-              {error && error.includes("terms") && (
-                <p role="alert" className="mt-2 text-xs font-semibold text-red-600 flex items-center gap-1.5">
-                  <AlertCircle className="size-3.5 text-red-500" aria-hidden="true" />
-                  {error}
-                </p>
-              )}
-            </div>
           </div>
 
           {/* Right Column: Order Summary, Coupon & Price Breakdown with Primary Button Directly Below! */}
           <aside className="lg:sticky lg:top-8 space-y-4">
             <div className="rounded-2xl border border-[var(--color-border)] bg-white p-5 shadow-sm">
-              {/* Property Snapshot */}
-              <div className="flex gap-3.5 border-b border-slate-100 pb-4">
-                {property?.images?.[0] ? (
-                  <img
-                    src={property.images[0]}
-                    alt={property.title}
-                    className="size-20 rounded-xl object-cover border border-slate-100 shadow-2xs shrink-0"
-                  />
-                ) : (
-                  <div className="flex size-20 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-400">
-                    <Building2 className="size-8" aria-hidden="true" />
-                  </div>
-                )}
-                <div className="min-w-0 flex-1">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-amber)]">
-                    Selected stay
-                  </p>
-                  <h3 className="text-base font-bold text-[var(--color-navy)] truncate mt-0.5">
-                    {property?.title ?? propertyTitle}
+              {/* Price Summary Header - Clean MakeMyTrip/Booking.com Style */}
+              <div className="border-b border-slate-100 pb-3.5 flex items-center justify-between">
+                <div>
+                  <h3 className="font-display text-base font-bold text-[var(--color-navy)]">
+                    Price Summary
                   </h3>
-                  <p className="text-xs text-slate-500 truncate mt-0.5">
-                    {property?.location || property?.region || "India"}
+                  <p className="text-xs text-slate-500 font-medium mt-0.5 truncate max-w-[240px]">
+                    {property?.title ?? propertyTitle}
                   </p>
-                  <div className="mt-2 flex items-center gap-1.5 text-xs text-slate-600 font-medium">
-                    <Calendar className="size-3.5 text-slate-400" aria-hidden="true" />
-                    <span>
-                      {checkIn} → {checkOut} ({nights}N)
-                    </span>
-                  </div>
                 </div>
+                <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-slate-700 shrink-0">
+                  {nights}N · {adults} guest{adults === 1 ? "" : "s"}
+                </span>
               </div>
 
               {/* Coupon Code Section */}
@@ -1232,8 +1237,46 @@ export function CheckoutPage({ propertyIdOverride }: { propertyIdOverride?: stri
                 </div>
               )}
 
-              {/* PRIMARY CALL TO ACTION BUTTON - Placed DIRECTLY AFTER Coupon Code & Price Details */}
-              <div className="mt-4 pt-2">
+              {/* Cancellation Policy & Agreement - Positioned Directly Above Primary Payment Button */}
+              <div className="mt-4 pt-3 border-t border-slate-100 space-y-2.5">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-bold text-slate-700">Cancellation policy:</span>
+                  <span
+                    className={`font-semibold px-2.5 py-0.5 rounded-full border text-[11px] ${
+                      (property?.cancellationPolicy || "").toLowerCase().includes("strict")
+                        ? "text-amber-800 bg-amber-50 border-amber-200"
+                        : "text-emerald-700 bg-emerald-50 border-emerald-200"
+                    }`}
+                  >
+                    {property?.cancellationPolicy || "Flexible"}
+                  </span>
+                </div>
+
+                <label className="flex items-start gap-2.5 rounded-xl border border-slate-200 bg-slate-50/80 p-3 hover:bg-slate-100/70 transition cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={accepted}
+                    onChange={(event) => {
+                      setAccepted(event.target.checked);
+                      if (error && error.includes("terms")) setError(null);
+                    }}
+                    className="mt-0.5 size-4 rounded border-slate-300 text-[var(--color-navy)] focus:ring-[var(--color-navy)] cursor-pointer shrink-0"
+                  />
+                  <span className="text-xs text-slate-700 leading-snug font-medium">
+                    I accept StayCo's terms and the property cancellation policy.
+                  </span>
+                </label>
+
+                {error && error.includes("terms") && (
+                  <p role="alert" className="mt-2 text-xs font-semibold text-red-600 flex items-center gap-1.5">
+                    <AlertCircle className="size-3.5 text-red-500 shrink-0" aria-hidden="true" />
+                    <span>{error}</span>
+                  </p>
+                )}
+              </div>
+
+              {/* PRIMARY CALL TO ACTION BUTTON - Placed DIRECTLY AFTER Cancellation Policy */}
+              <div className="mt-3">
                 <button
                   type="submit"
                   disabled={busy}

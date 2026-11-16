@@ -5,7 +5,7 @@ import { business } from "@/data/business";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { firestore } from "@/lib/firebase";
 import { formatINR } from "@/utils/format";
-import { doc, getDoc, onSnapshot } from "firebase/firestore";
+import { doc, getDoc, getDocFromCache, onSnapshot } from "firebase/firestore";
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ArrowLeft, Check, Download, MessageSquare, Printer, Receipt, Star } from "lucide-react";
@@ -13,6 +13,7 @@ import { ReviewSubmissionModal } from "@/components/ReviewSubmissionModal";
 import { BookingCancellationModal } from "@/components/BookingCancellationModal";
 import { BookingChatDrawer } from "@/components/BookingChatDrawer";
 import { checkBookingHasReview } from "@/services/reviewService";
+import { publicPropertyRepository } from "@/services/propertyService";
 import { toast } from "sonner";
 
 type BookingQuote = {
@@ -101,12 +102,24 @@ export function BookingDetailsPage() {
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
 
   useEffect(() => {
-    if (!bookingId || !user?.uid) return;
+    if (!bookingId || !user?.uid || booking?.status !== "completed") return;
     void checkBookingHasReview(bookingId, user.uid).then(setHasReviewed);
-  }, [bookingId, user?.uid]);
+  }, [bookingId, user?.uid, booking?.status]);
 
   useEffect(() => {
     if (!firestore || !bookingId) return;
+
+    // Fast-path: Synchronous / instant resolution from local cache (0-50ms)
+    getDocFromCache(doc(firestore, "bookings", bookingId))
+      .then((snapshot) => {
+        if (snapshot.exists()) {
+          setBooking({ id: snapshot.id, ...snapshot.data() } as BookingView);
+        }
+      })
+      .catch(() => {
+        // Cache miss is normal on first device visit; onSnapshot will deliver remote data
+      });
+
     return onSnapshot(
       doc(firestore, "bookings", bookingId),
       (snapshot) =>
@@ -118,16 +131,42 @@ export function BookingDetailsPage() {
   }, [bookingId]);
 
   useEffect(() => {
-    if (!firestore || !booking?.propertyId) return;
-    void getDoc(doc(firestore, "properties", booking.propertyId))
-      .then((snapshot) => {
-        setProperty(snapshot.exists() ? (snapshot.data() as BookingProperty) : null);
+    if (!booking?.propertyId) return;
+    // Fast-path: query memory/in-flight property cache first (0ms)
+    publicPropertyRepository
+      .getBySlug(booking.propertyId)
+      .then((prop) => {
+        if (prop) {
+          setProperty(prop as unknown as BookingProperty);
+        } else if (firestore) {
+          getDoc(doc(firestore, "properties", booking.propertyId))
+            .then((snapshot) => {
+              setProperty(snapshot.exists() ? (snapshot.data() as BookingProperty) : null);
+            })
+            .catch(() => setProperty(null));
+        }
       })
-      .catch(() => setProperty(null));
+      .catch(() => {
+        if (firestore) {
+          getDoc(doc(firestore, "properties", booking.propertyId))
+            .then((snapshot) => {
+              setProperty(snapshot.exists() ? (snapshot.data() as BookingProperty) : null);
+            })
+            .catch(() => setProperty(null));
+        }
+      });
   }, [booking?.propertyId]);
 
   useEffect(() => {
     if (!firestore || !bookingId || booking?.status !== "confirmed") return;
+    getDocFromCache(doc(firestore, "bookingCheckInCodes", bookingId))
+      .then((snapshot) => {
+        if (snapshot.exists()) {
+          setCheckInCode(String(snapshot.data().code ?? ""));
+        }
+      })
+      .catch(() => {});
+
     void getDoc(doc(firestore, "bookingCheckInCodes", bookingId))
       .then((snapshot) => {
         setCheckInCode(snapshot.exists() ? String(snapshot.data().code ?? "") : null);
@@ -402,7 +441,7 @@ export function BookingDetailsPage() {
           <p>For questions about the property, contact {propertyEmail ? <a href={`mailto:${propertyEmail}`}>{propertyEmail}</a> : "the property using the phone number above"}.</p>
           {property?.slug ? <Link className="booking-print-hide" to={`/properties/${property.slug}`}>View property details</Link> : null}
         </section>
-        <footer className="booking-document-footer">This confirmation contains the important information about your booking. Keep it available when you arrive at the property.</footer>
+        <footer className="booking-document-footer booking-print-hide print:hidden">This confirmation contains the important information about your booking. Keep it available when you arrive at the property.</footer>
       </article>
 
       {/* Guest Review Banner & Submission Trigger */}

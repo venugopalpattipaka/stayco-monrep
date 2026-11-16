@@ -229,7 +229,7 @@ export function PropertyPage() {
     );
   }
 
-  if (checkoutMode) return <CheckoutPage propertyIdOverride={property.id} />;
+  if (checkoutMode) return <CheckoutPage propertyIdOverride={property.id} initialProperty={property} />;
 
   const hasUnits = Boolean(
     property.individualUnitBookingEnabled ||
@@ -1020,16 +1020,6 @@ export function PropertyPage() {
                 <ChevronDown className="h-4 w-4 text-slate-400 shrink-0 ml-1" />
               </button>
             </div>
-
-            {/* Action button */}
-            <button
-              type="button"
-              onClick={openDatesModal}
-              className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#1b2e4b] px-4 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-[#243d64] outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
-            >
-              <Calendar className="h-3.5 w-3.5" />
-              <span>Change dates & guests</span>
-            </button>
           </div>
         </div>
 

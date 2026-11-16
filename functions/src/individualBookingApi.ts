@@ -207,7 +207,26 @@ export const individualBooking = onCall(
         try {
           const result = await service.create(command.input);
           info("individualBooking.hold", { durationMs: Date.now() - startedAt, success: true });
-          return result;
+          let paymentStart: Awaited<ReturnType<IndividualBookingService["startPayment"]>> | null = null;
+          if (result.mode === "instant") {
+            try {
+              paymentStart = await service.startPayment(result.bookingId);
+            } catch (err) {
+              info("individualBooking.create.startPaymentDeferred", {
+                bookingId: result.bookingId,
+                error: err instanceof Error ? err.message : String(err),
+              });
+            }
+          }
+          return {
+            ...result,
+            ...(paymentStart
+              ? {
+                  ...paymentStart,
+                  keyId: process.env.RAZORPAY_KEY_ID ?? "",
+                }
+              : {}),
+          };
         } catch (error) {
           info("individualBooking.hold", {
             durationMs: Date.now() - startedAt,
@@ -253,9 +272,9 @@ export const individualBooking = onCall(
           unitId: unit.id,
           unitTypeId: String(unit.get("unitTypeId")),
         }));
-        const flags = await service.availabilityFlags(selections);
+        const { flags, documents } = await service.availabilityResolution(selections);
         const eligible = selections.filter((_, index) => flags[index]);
-        const result = await service.availabilityBatch(eligible);
+        const result = await service.availabilityBatch(eligible, documents);
         info("individualBooking.availability", {
           durationMs: Date.now() - startedAt,
           candidateUnits: candidates.length,
@@ -280,7 +299,7 @@ export const individualBooking = onCall(
         // performs the authoritative transactional hold and revalidation.
         availabilityListCache.set(cacheKey, {
           data: response,
-          expiresAt: Date.now() + 5_000,
+          expiresAt: Date.now() + 30_000,
         });
         return response;
       }

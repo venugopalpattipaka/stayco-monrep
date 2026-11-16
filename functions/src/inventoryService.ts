@@ -54,7 +54,7 @@ export class InventoryService {
     if (!actor.uid) throw new HttpsError("unauthenticated", "Sign in to continue.");
   }
   private async assertPropertyAccess(
-    tx: FirebaseFirestore.Transaction,
+    tx: { get: (ref: FirebaseFirestore.DocumentReference) => Promise<FirebaseFirestore.DocumentSnapshot> },
     propertyId: string,
     ownerOnly = false,
   ) {
@@ -69,7 +69,7 @@ export class InventoryService {
     return property;
   }
   private async assertCatalogue(
-    tx: FirebaseFirestore.Transaction,
+    tx: { get: (ref: FirebaseFirestore.DocumentReference) => Promise<FirebaseFirestore.DocumentSnapshot> },
     input: InventoryRequest,
     reserving = true,
   ) {
@@ -99,13 +99,19 @@ export class InventoryService {
     }
     return type;
   }
-  async checkAvailability(raw: InventoryRequest) {
+  async checkAvailability(
+    raw: InventoryRequest,
+    reader?: { get: (ref: FirebaseFirestore.DocumentReference) => Promise<FirebaseFirestore.DocumentSnapshot> },
+  ) {
     const input = requestSchema.parse(raw);
-    return this.db.runTransaction((tx) => this.checkAvailabilityInTransaction(input, tx));
+    const directReader = reader ?? {
+      get: (ref: FirebaseFirestore.DocumentReference) => ref.get(),
+    };
+    return this.checkAvailabilityInTransaction(input, directReader as any);
   }
   async checkAvailabilityInTransaction(
     raw: InventoryRequest,
-    tx: FirebaseFirestore.Transaction,
+    tx: { get: (ref: FirebaseFirestore.DocumentReference) => Promise<FirebaseFirestore.DocumentSnapshot> },
   ) {
     const input = requestSchema.parse(raw);
     await this.assertPropertyAccess(tx, input.propertyId);

@@ -68,9 +68,12 @@ class InventoryService {
         }
         return type;
     }
-    async checkAvailability(raw) {
+    async checkAvailability(raw, reader) {
         const input = requestSchema.parse(raw);
-        return this.db.runTransaction((tx) => this.checkAvailabilityInTransaction(input, tx));
+        const directReader = reader ?? {
+            get: (ref) => ref.get(),
+        };
+        return this.checkAvailabilityInTransaction(input, directReader);
     }
     async checkAvailabilityInTransaction(raw, tx) {
         const input = requestSchema.parse(raw);

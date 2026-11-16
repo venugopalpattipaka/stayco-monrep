@@ -274,6 +274,17 @@ export const developmentPropertyRepository: PropertyRepository = {
       .slice(0, size);
   },
 };
+const propertyBySlugCache = new Map<string, { property: Property; expiresAt: number }>();
+
+function cachePropertyResult(slugKey: string, prop: Property | null): Property | null {
+  if (!prop) return null;
+  const entry = { property: prop, expiresAt: Date.now() + 5 * 60_000 };
+  propertyBySlugCache.set(slugKey, entry);
+  if (prop.id) propertyBySlugCache.set(prop.id, entry);
+  if (prop.slug) propertyBySlugCache.set(prop.slug, entry);
+  return prop;
+}
+
 export const firestorePropertyRepository: PropertyRepository = {
   async search(filters, cursor) {
     if (!firestore) return { items: [], cursor: null };
@@ -300,6 +311,10 @@ export const firestorePropertyRepository: PropertyRepository = {
   },
   async getBySlug(slug) {
     if (!firestore) return null;
+    const cached = propertyBySlugCache.get(slug);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.property;
+    }
     try {
       const direct = await getDoc(doc(firestore, "properties", slug));
       if (
@@ -307,7 +322,10 @@ export const firestorePropertyRepository: PropertyRepository = {
         direct.data().status === "published" &&
         direct.data().approvalStatus === "approved"
       ) {
-        return toProperty(direct.id, direct.data() as OwnerPropertyDraft & Record<string, unknown>);
+        return cachePropertyResult(
+          slug,
+          toProperty(direct.id, direct.data() as OwnerPropertyDraft & Record<string, unknown>),
+        );
       }
     } catch {
       // A hidden document with the requested id must not prevent public slug resolution.
@@ -324,9 +342,12 @@ export const firestorePropertyRepository: PropertyRepository = {
       );
       const exactItem = exact.docs[0];
       if (exactItem)
-        return toProperty(
-          exactItem.id,
-          exactItem.data() as OwnerPropertyDraft & Record<string, unknown>,
+        return cachePropertyResult(
+          slug,
+          toProperty(
+            exactItem.id,
+            exactItem.data() as OwnerPropertyDraft & Record<string, unknown>,
+          ),
         );
     } catch {
       // Fall through to the published catalogue lookup if this project does
@@ -341,7 +362,7 @@ export const firestorePropertyRepository: PropertyRepository = {
         property.id === slug ||
         normalizePropertySlug(property.slug) === requestedSlug,
     );
-    if (staticMatch) return staticMatch;
+    if (staticMatch) return cachePropertyResult(slug, staticMatch);
 
     // Resolve the slug from the published catalogue query if it's a dynamic Firestore property.
     let cursor: DocumentSnapshot | undefined;
@@ -362,9 +383,12 @@ export const firestorePropertyRepository: PropertyRepository = {
         return normalizePropertySlug(property.slug) === requestedSlug;
       });
       if (match)
-        return toProperty(
-          match.id,
-          match.data() as OwnerPropertyDraft & Record<string, unknown>,
+        return cachePropertyResult(
+          slug,
+          toProperty(
+            match.id,
+            match.data() as OwnerPropertyDraft & Record<string, unknown>,
+          ),
         );
       if (published.docs.length < 24) break;
       cursor = published.docs[published.docs.length - 1];

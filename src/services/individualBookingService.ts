@@ -74,7 +74,26 @@ export async function startIndividualBooking(
   if (input.specialRequests?.trim()) payload.specialRequests = input.specialRequests.trim();
   if (input.estimatedArrivalTime?.trim()) payload.estimatedArrivalTime = input.estimatedArrivalTime.trim();
 
-  const created = await individualCommand<{ bookingId: string }>("create", payload);
+  const created = await individualCommand<{
+    bookingId: string;
+    mode?: "instant" | "request";
+    orderId?: string;
+    amount?: number;
+    currency?: string;
+    keyId?: string;
+  }>("create", payload);
+
+  if (created.orderId && created.amount && created.keyId) {
+    return {
+      bookingId: created.bookingId,
+      orderId: created.orderId,
+      amount: created.amount,
+      currency: created.currency ?? "INR",
+      keyId: created.keyId,
+      mode: "instant",
+    };
+  }
+
   onProgress?.("Preparing your secure payment order...");
   return individualCommand<BookingStart>("startPayment", { bookingId: created.bookingId });
 }
@@ -116,7 +135,26 @@ export async function startMultiIndividualBooking(
   if (input.specialRequests?.trim()) payload.specialRequests = input.specialRequests.trim();
   if (input.estimatedArrivalTime?.trim()) payload.estimatedArrivalTime = input.estimatedArrivalTime.trim();
 
-  const created = await individualCommand<{ bookingId: string }>("create", payload);
+  const created = await individualCommand<{
+    bookingId: string;
+    mode?: "instant" | "request";
+    orderId?: string;
+    amount?: number;
+    currency?: string;
+    keyId?: string;
+  }>("create", payload);
+
+  if (created.orderId && created.amount && created.keyId) {
+    return {
+      bookingId: created.bookingId,
+      orderId: created.orderId,
+      amount: created.amount,
+      currency: created.currency ?? "INR",
+      keyId: created.keyId,
+      mode: "instant",
+    };
+  }
+
   onProgress?.("Preparing your secure payment order...");
   return individualCommand<BookingStart>("startPayment", { bookingId: created.bookingId });
 }
