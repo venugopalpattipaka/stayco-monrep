@@ -14,4 +14,4 @@ export const business = {
   },
 };
 
-export const isProduction = import.meta.env.PROD && Boolean(business.siteUrl);
+export const isProduction = import.meta.env.MODE === "production" && Boolean(business.siteUrl);

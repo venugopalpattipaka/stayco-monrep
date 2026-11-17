@@ -1,11 +1,21 @@
 import { SearchBar } from "@/components/SearchBar";
-import { FeaturedProperties } from "@/features/home/components/FeaturedProperties";
-import { useFeaturedProperties } from "@/hooks/useProperties";
+import DeferredFeaturedProperties from "@/features/home/components/DeferredFeaturedProperties";
 import { useStayTypes } from "@/services/stayTypes";
 import { defaultSearchFilters, filtersToSearchParams } from "@/utils/searchParams";
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import type { Property } from "@/types/property";
+
+const secondaryUnsplashImage =
+  "https://images.unsplash.com/photo-1600607687939-ce8a6c25118c?auto=format&fit=crop&w=1200&q=85";
+
+function getUnsplashVariant(src: string, width: number): string {
+  const url = new URL(src);
+  url.searchParams.set("auto", "format");
+  url.searchParams.set("fit", "crop");
+  url.searchParams.set("w", String(width));
+  url.searchParams.set("q", "80");
+  return url.toString();
+}
 
 const faqs = [
   [
@@ -43,8 +53,6 @@ const faqs = [
 ];
 export function HomePage() {
   const navigate = useNavigate();
-  const { data: featuredData, isLoading: featuredLoading } = useFeaturedProperties(4);
-  const featured = featuredData ?? [];
   const { items: categories } = useStayTypes();
   const [categoryStart, setCategoryStart] = useState(0);
   const visibleCategories = [
@@ -67,12 +75,28 @@ export function HomePage() {
   return (
     <main className="homepage-tight overflow-hidden bg-[var(--color-page)]">
       <section className="relative isolate z-20 min-h-[560px] px-4 pb-4 pt-16 text-white sm:px-6 lg:min-h-[600px] lg:pt-24">
-        <img
-          src="https://images.unsplash.com/photo-1596178067639-5c6e68aea6dc?auto=format&fit=crop&w=2200&q=90"
-          alt="A warm private villa at dusk"
-          fetchPriority="high"
-          className="absolute inset-0 -z-30 h-full w-full object-cover"
-        />
+        <picture>
+          <source
+            type="image/avif"
+            srcSet="/hero/stayco-hero-640.avif?v=__HASH__ 640w, /hero/stayco-hero-960.avif?v=__HASH__ 960w, /hero/stayco-hero-1440.avif?v=__HASH__ 1440w, /hero/stayco-hero-1920.avif?v=__HASH__ 1920w"
+            sizes="100vw"
+          />
+          <source
+            type="image/webp"
+            srcSet="/hero/stayco-hero-640.webp?v=__HASH__ 640w, /hero/stayco-hero-960.webp?v=__HASH__ 960w, /hero/stayco-hero-1440.webp?v=__HASH__ 1440w, /hero/stayco-hero-1920.webp?v=__HASH__ 1920w"
+            sizes="100vw"
+          />
+          <img
+            src="/hero/stayco-hero-1440.webp?v=__HASH__"
+            srcSet="/hero/stayco-hero-640.webp?v=__HASH__ 640w, /hero/stayco-hero-960.webp?v=__HASH__ 960w, /hero/stayco-hero-1440.webp?v=__HASH__ 1440w, /hero/stayco-hero-1920.webp?v=__HASH__ 1920w"
+            sizes="100vw"
+            width="2200"
+            height="1468"
+            alt="A warm private villa at dusk"
+            fetchPriority="high"
+            className="absolute inset-0 -z-30 h-full w-full object-cover"
+          />
+        </picture>
         <div className="absolute inset-0 -z-20 bg-[linear-gradient(90deg,rgba(10,26,49,0.94)_0%,rgba(18,40,66,0.76)_43%,rgba(18,40,66,0.22)_100%)]" />
         <div className="absolute inset-x-0 bottom-0 -z-10 h-48 bg-gradient-to-t from-[var(--color-page)] to-transparent" />
         <div className="mx-auto flex max-w-7xl flex-col justify-between gap-16">
@@ -190,7 +214,7 @@ export function HomePage() {
 
       <section className="px-4 py-20 sm:px-6 lg:py-28">
         <div className="mx-auto max-w-7xl">
-          <FeaturedProperties properties={featured} loading={featuredLoading} />
+          <DeferredFeaturedProperties />
         </div>
       </section>
 
@@ -224,9 +248,16 @@ export function HomePage() {
           </div>
           <div className="relative min-h-72">
             <img
-              src="https://images.unsplash.com/photo-1600607687939-ce8a6c25118c?auto=format&fit=crop&w=1200&q=85"
+              src={getUnsplashVariant(secondaryUnsplashImage, 960)}
+              srcSet={[640, 960, 1200]
+                .map((width) => `${getUnsplashVariant(secondaryUnsplashImage, width)} ${width}w`)
+                .join(", ")}
+              sizes="(min-width: 1024px) 50vw, 100vw"
               alt="Sunlit interior of a private stay"
+              width={1200}
+              height={900}
               loading="lazy"
+              decoding="async"
               className="absolute inset-0 h-full w-full object-cover"
             />
             <div className="absolute inset-0 bg-gradient-to-r from-[var(--color-navy)] via-transparent to-transparent lg:w-1/2" />

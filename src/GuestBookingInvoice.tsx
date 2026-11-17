@@ -389,7 +389,7 @@ export default function GuestBookingInvoice() {
               <div className="space-y-4 max-w-lg">
                 <div className="flex items-center gap-3">
                   <img
-                    src="/brand/StayCo-transparent.png"
+                    src="/brand/StayCo-optimized.webp?v=__HASH__"
                     alt="StayCo"
                     className="h-9 sm:h-11 w-auto max-w-[170px] sm:max-w-[210px] object-contain shrink-0"
                   />

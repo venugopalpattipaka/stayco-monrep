@@ -3,7 +3,7 @@ import { navItems } from "@/data/siteContent";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { useHostWorkspace } from "@/features/auth/useHostWorkspace";
 import { isStaffRole } from "@/lib/roles";
-import { signOutUser } from "@/services/authService";
+import { signOutUser } from "@/services/authSessionService";
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
 
@@ -46,7 +46,7 @@ export function Header() {
           className="focus-ring flex items-center gap-3 rounded-full text-[var(--color-navy)]"
         >
           <img
-            src="/brand/StayCo-transparent.png"
+            src="/brand/StayCo-optimized.webp?v=__HASH__"
             alt="StayCo"
             className="block h-11 w-auto max-w-[190px] shrink-0 object-contain"
           />

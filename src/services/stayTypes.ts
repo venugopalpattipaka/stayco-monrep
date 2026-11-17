@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { collection, onSnapshot } from "firebase/firestore";
-import { firestore } from "@/lib/firebase";
+import { firestore } from "@/lib/firebase-core";
 
 export type StayType = {
   id: string;

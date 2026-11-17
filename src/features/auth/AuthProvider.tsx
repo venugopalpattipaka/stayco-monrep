@@ -1,4 +1,4 @@
-import { firebaseAuth, firestore, isFirebaseConfigured } from "@/lib/firebase";
+import { firebaseAuth, firestore, isFirebaseConfigured } from "@/lib/firebase-core";
 import {
   browserLocalPersistence,
   onIdTokenChanged,

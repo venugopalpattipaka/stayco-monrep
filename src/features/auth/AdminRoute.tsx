@@ -1,8 +1,11 @@
 import { ProtectedRoute } from "@/features/auth/ProtectedRoute";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { hasStaffPermission, isStaffRole, type StaffPermission } from "@/lib/roles";
-import { AdminLayout } from "@/layouts/AdminLayout";
-import type { ReactNode } from "react";
+import { lazy, Suspense, type ReactNode } from "react";
+
+const AdminLayout = lazy(() =>
+  import("@/layouts/AdminLayout").then((module) => ({ default: module.AdminLayout })),
+);
 
 export function AdminRoute({
   children,
@@ -18,7 +21,9 @@ export function AdminRoute({
   return (
     <ProtectedRoute>
       {allowed ? (
-        <AdminLayout>{children}</AdminLayout>
+        <Suspense fallback={<div className="min-h-screen bg-slate-50" aria-label="Loading admin workspace" />}>
+          <AdminLayout>{children}</AdminLayout>
+        </Suspense>
       ) : (
         <section className="mx-auto max-w-2xl px-4 py-16 text-center">
           <h1 className="font-display text-4xl text-[var(--color-navy)]">Staff access required</h1>

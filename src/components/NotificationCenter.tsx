@@ -1,5 +1,5 @@
 import { useAuth } from "@/features/auth/AuthProvider";
-import { firestore } from "@/lib/firebase";
+import { firestore } from "@/lib/firebase-core";
 import {
   collection,
   doc,

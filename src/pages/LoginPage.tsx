@@ -1,5 +1,5 @@
 import { useAuth } from "@/features/auth/AuthProvider";
-import { isGoogleAuthEnabled, isPhoneAuthEnabled } from "@/lib/firebase";
+import { isGoogleAuthEnabled, isPhoneAuthEnabled } from "@/lib/firebase-core";
 import { isStaffRole, staffRoles, isCustomStaffRole } from "@/lib/roles";
 import { loginDestination } from "@/lib/loginDestination";
 import {
@@ -205,7 +205,7 @@ export function LoginPage() {
               aria-label="StayCo Home"
             >
               <img
-                src="/brand/StayCo-transparent.png"
+                src="/brand/StayCo-optimized.webp?v=__HASH__"
                 alt="StayCo"
                 className="h-8 w-auto object-contain"
               />
@@ -528,7 +528,7 @@ export function AuthShell({
               aria-label="StayCo Home"
             >
               <img
-                src="/brand/StayCo-transparent.png"
+                src="/brand/StayCo-optimized.webp?v=__HASH__"
                 alt="StayCo"
                 className="h-8 w-auto object-contain"
               />

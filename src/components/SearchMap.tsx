@@ -40,7 +40,7 @@ export default function SearchMap({
             className="focus-ring flex items-center gap-2 rounded text-[var(--color-navy)]"
           >
             <img
-              src="/brand/StayCo-transparent.png"
+              src="/brand/StayCo-optimized.webp?v=__HASH__"
               alt="StayCo"
               className="block h-11 w-auto max-w-[190px] shrink-0 object-contain"
             />

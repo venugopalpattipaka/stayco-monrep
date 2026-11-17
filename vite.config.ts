@@ -1,6 +1,7 @@
 import { defineConfig, loadEnv, type HtmlTagDescriptor, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
@@ -50,7 +51,8 @@ export default defineConfig(({ mode }) => {
     plugins: [
       react(),
       tailwindcss(),
-      figmaSiteConfiguration(siteConfiguration, mode),
+      publicAssetFingerprintPlugin(),
+      figmaSiteConfiguration({ ...siteConfiguration, siteUrl: env.VITE_PUBLIC_SITE_URL }, mode),
       figmaErrorOverlayReplay(),
       figmaReactRefreshBoundaryFallback(),
       figmaMakeKitPlugin({ storiesGlob: "/src/**/*.stories.{ts,tsx,js,jsx}" }),
@@ -73,7 +75,57 @@ export default defineConfig(({ mode }) => {
   };
 });
 
+/** Replaces public asset version placeholders from the current file bytes. */
+function publicAssetFingerprintPlugin(): Plugin {
+  const publicAssetPattern = /\/(hero|fonts|brand)\/([^?'"\s)]+)\?v=__HASH__/g;
+  const hashCache = new Map<string, string>();
+
+  function fingerprint(assetPath: string) {
+    const cached = hashCache.get(assetPath);
+    if (cached) return cached;
+    const filePath = path.resolve(process.cwd(), "public", assetPath.slice(1));
+    const hash = createHash("sha256")
+      .update(fs.readFileSync(filePath))
+      .digest("hex")
+      .slice(0, 12);
+    hashCache.set(assetPath, hash);
+    return hash;
+  }
+
+  function replacePlaceholders(code: string) {
+    return code.replace(publicAssetPattern, (_match, _category, fileName) => {
+      const assetPath = `/${_category}/${fileName}`;
+      return `${assetPath}?v=${fingerprint(assetPath)}`;
+    });
+  }
+
+  return {
+    name: "public-asset-fingerprint",
+    transform(code, id) {
+      if (id.includes("node_modules")) return null;
+      const transformed = replacePlaceholders(code);
+      return transformed === code ? null : { code: transformed, map: null };
+    },
+    transformIndexHtml: {
+      order: "post",
+      handler(html) {
+        return replacePlaceholders(html);
+      },
+    },
+    generateBundle(_options, bundle) {
+      for (const output of Object.values(bundle)) {
+        if (output.type === "chunk") {
+          output.code = replacePlaceholders(output.code);
+        } else if (typeof output.source === "string") {
+          output.source = replacePlaceholders(output.source);
+        }
+      }
+    },
+  };
+}
+
 type FigmaSiteConfiguration = {
+  siteUrl?: string;
   title?: string;
   description?: string;
   language?: string;
@@ -112,7 +164,7 @@ function figmaSiteConfiguration(config: FigmaSiteConfiguration, mode: string): P
     return html.replace(`<!-- ${slotName} -->`, content);
   }
 
-  const title = config.title ?? "Figma Make App";
+  const title = config.title ?? "";
   const description = config.description ?? "";
   const favicon = config.icons?.icon ?? "";
   const socialImage = config.openGraph?.image ?? "";
@@ -123,6 +175,7 @@ function figmaSiteConfiguration(config: FigmaSiteConfiguration, mode: string): P
   const bodyStart = config.customScripts?.bodyStart ?? "";
   const bodyEnd = config.customScripts?.bodyEnd ?? "";
   const isProduction = mode === "production";
+  const siteUrl = config.siteUrl?.replace(/\/$/, "");
   const robotsTxt = config.robots?.index === false && !isProduction ? "User-agent: *\nDisallow: /\n" : "";
 
   return {
@@ -135,7 +188,7 @@ function figmaSiteConfiguration(config: FigmaSiteConfiguration, mode: string): P
         res.end(robotsTxt);
       });
     },
-    generateBundle() {
+    generateBundle(_options, bundle) {
       if (!robotsTxt) return;
 
       this.emitFile({
@@ -143,6 +196,12 @@ function figmaSiteConfiguration(config: FigmaSiteConfiguration, mode: string): P
         fileName: "robots.txt",
         source: robotsTxt,
       });
+    },
+    writeBundle() {
+      if (!isProduction) {
+        const stagingSitemap = path.resolve(process.cwd(), "dist/sitemap.xml");
+        if (fs.existsSync(stagingSitemap)) fs.rmSync(stagingSitemap);
+      }
     },
     transformIndexHtml: {
       order: "pre",
@@ -158,6 +217,19 @@ function figmaSiteConfiguration(config: FigmaSiteConfiguration, mode: string): P
           result = result.replace(
             /<meta\s+name="robots"\s+content="noindex,?\s*nofollow"\s*\/>/gi,
             '<meta name="robots" content="index,follow" />',
+          );
+        }
+        if (!isProduction && config.robots?.index === false) {
+          result = result.replace(/<meta\s+name="robots"\s+content="[^"]*"\s*\/>/gi, "");
+        }
+        if (siteUrl) {
+          result = result.replace(
+            /<link\s+rel="canonical"\s+href="[^"]*"\s*\/>/i,
+            `<link rel="canonical" href="${siteUrl}/" />`,
+          );
+          result = result.replace(
+            /(<meta\s+property="og:url"\s+content=")[^"]*("\s*\/>)/i,
+            `$1${siteUrl}/$2`,
           );
         }
 

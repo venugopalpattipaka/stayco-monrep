@@ -1,4 +1,4 @@
-import { firestore, isFirebaseConfigured } from "@/lib/firebase";
+import { firestore, isFirebaseConfigured } from "@/lib/firebase-core";
 import { wishlistSchema } from "@/services/validation";
 import {
   collection,

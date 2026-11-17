@@ -4,8 +4,6 @@ import { getPropertiesAvailability, hasUnavailableNight } from "@/services/avail
 import type { OwnerPropertyDraft } from "@/types/firestore";
 import type { Property, SearchFilters } from "@/types/property";
 import { withCommission } from "@/utils/format";
-import { listAvailableProperties } from "@/services/individualBookingService";
-import { fallbackServiceCities, getEnabledServiceCities } from "@/services/serviceCityService";
 import {
   collection,
   doc,
@@ -199,6 +197,11 @@ export function toProperty(id: string, value: OwnerPropertyDraft & Record<string
 }
 async function filterAvailable(items: Property[], filters: SearchFilters) {
   if (!items.length) return items;
+  const [{ fallbackServiceCities, getEnabledServiceCities }, { listAvailableProperties }] =
+    await Promise.all([
+      import("@/services/serviceCityService"),
+      import("@/services/individualBookingService"),
+    ]);
   let serviceCities = fallbackServiceCities;
   try {
     serviceCities = await getEnabledServiceCities();

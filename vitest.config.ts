@@ -5,6 +5,9 @@ export default defineConfig({
   resolve: { alias: { "@": path.resolve(import.meta.dirname ?? ".", "src") } },
   test: {
     testTimeout: 20000,
+    // Several suites load Firebase Functions and browser mocks concurrently;
+    // serial file execution keeps those isolated test environments deterministic.
+    fileParallelism: false,
     environment: "node",
     include: ["src/**/*.test.ts", "src/**/*.test.tsx", "functions/tests/**/*.test.ts"],
     coverage: {

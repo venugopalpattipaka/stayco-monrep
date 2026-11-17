@@ -202,10 +202,16 @@ export function SearchBar({
               <MapPin className="pointer-events-none absolute left-3 h-4 w-4 text-slate-400" />
               <input
                 id="stay-destination"
+                role="combobox"
                 value={destination}
                 onFocus={() => setDestinationFocused(true)}
                 onBlur={() => window.setTimeout(() => setDestinationFocused(false), 120)}
                 onKeyDown={(event) => {
+                  if (event.key === "Escape") {
+                    setDestinationFocused(false);
+                    setActiveSuggestion(-1);
+                    return;
+                  }
                   if (!destinationSuggestions.length) return;
                   if (event.key === "ArrowDown") {
                     event.preventDefault();
@@ -221,16 +227,19 @@ export function SearchBar({
                     setDestination(destinationSuggestions[activeSuggestion].label);
                     setDestinationFocused(false);
                     setActiveSuggestion(-1);
-                  } else if (event.key === "Escape") {
-                    setDestinationFocused(false);
-                    setActiveSuggestion(-1);
                   }
                 }}
                 onChange={(event) => setDestination(event.target.value)}
                 placeholder="Where would you like to go?"
                 aria-autocomplete="list"
+                aria-haspopup="listbox"
                 aria-controls="stay-destination-suggestions"
                 aria-expanded={destinationFocused && destinationSuggestions.length > 0}
+                aria-activedescendant={
+                  activeSuggestion >= 0
+                    ? `stay-destination-option-${activeSuggestion}`
+                    : undefined
+                }
                 className="w-full bg-transparent py-2.5 pl-9.5 pr-8 text-sm text-slate-900 outline-none placeholder:text-slate-400"
               />
               {destination && (
@@ -258,10 +267,11 @@ export function SearchBar({
                 {destinationSuggestions.map((suggestion, index) => {
                   const isSelected = activeSuggestion === index;
                   return (
-                    <button
+                    <div
                       key={suggestion.kind + suggestion.label}
-                      type="button"
+                      id={`stay-destination-option-${index}`}
                       role="option"
+                      tabIndex={-1}
                       aria-selected={isSelected}
                       onMouseDown={(event) => event.preventDefault()}
                       onClick={() => {
@@ -309,7 +319,7 @@ export function SearchBar({
                       >
                         {suggestion.kind}
                       </span>
-                    </button>
+                    </div>
                   );
                 })}
               </div>

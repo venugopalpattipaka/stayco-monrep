@@ -10,18 +10,35 @@ type PropertyCardProps = {
   search?: string;
 };
 
+function isUnsplashImage(src?: string): src is string {
+  return Boolean(src?.includes("images.unsplash.com"));
+}
+
+function getUnsplashVariant(src: string, width: number): string {
+  const url = new URL(src);
+  url.searchParams.set("auto", "format");
+  url.searchParams.set("fit", "crop");
+  url.searchParams.set("w", String(width));
+  url.searchParams.set("q", "75");
+  return url.toString();
+}
+
 function getOptimizedThumbnail(src?: string): string {
   if (!src) return "";
-  if (src.includes("images.unsplash.com")) {
-    return src.replace(/w=\d+/, "w=640").replace(/q=\d+/, "q=75");
-  }
+  if (isUnsplashImage(src)) return getUnsplashVariant(src, 640);
   return src;
+}
+
+function getThumbnailSrcSet(src?: string): string | undefined {
+  if (!isUnsplashImage(src)) return undefined;
+  return [480, 640, 960].map((width) => `${getUnsplashVariant(src, width)} ${width}w`).join(", ");
 }
 
 export function PropertyCard({ property, mode = "grid", search = "" }: PropertyCardProps) {
   const propertyLink = `/properties/${property.slug}${search}`;
   const displayedNightlyPrice = withCommission(property.pricePerNight, property.serviceFeePercent);
   const cardImage = getOptimizedThumbnail(property.images[0]);
+  const cardImageSrcSet = getThumbnailSrcSet(property.images[0]);
 
   if (mode === "list") {
     return (
@@ -36,7 +53,11 @@ export function PropertyCard({ property, mode = "grid", search = "" }: PropertyC
           >
             <img
               src={cardImage}
+              srcSet={cardImageSrcSet}
+              sizes="(min-width: 1024px) 288px, (min-width: 640px) 256px, 100vw"
               alt={property.title}
+              width={640}
+              height={480}
               loading="lazy"
               decoding="async"
               className="h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-105"
@@ -75,7 +96,7 @@ export function PropertyCard({ property, mode = "grid", search = "" }: PropertyC
         <div className="mt-3 flex min-w-0 flex-1 flex-col justify-between sm:mt-0 lg:flex-row lg:gap-6">
           {/* Middle Details */}
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1 text-xs font-semibold uppercase tracking-wider text-amber-600">
+            <div className="flex items-center gap-1 text-xs font-semibold uppercase tracking-wider text-amber-700">
               <MapPin className="h-3.5 w-3.5 shrink-0" />
               <span className="truncate">{property.location}</span>
             </div>
@@ -116,6 +137,7 @@ export function PropertyCard({ property, mode = "grid", search = "" }: PropertyC
 
             <Link
               to={propertyLink}
+              aria-label={`Show more about ${property.title}`}
               className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-[#1b2e4b] outline-none hover:underline focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
             >
               <span>Show more</span>
@@ -148,7 +170,7 @@ export function PropertyCard({ property, mode = "grid", search = "" }: PropertyC
             )}
 
             <div>
-              <p className="text-[11px] font-medium text-slate-400">From, per night</p>
+              <p className="text-[11px] font-medium text-slate-500">From, per night</p>
               <p className="text-xl font-bold text-slate-900 sm:text-2xl">
                 {formatINR(displayedNightlyPrice)}
               </p>
@@ -157,6 +179,7 @@ export function PropertyCard({ property, mode = "grid", search = "" }: PropertyC
 
             <Link
               to={propertyLink}
+              aria-label={`See availability for ${property.title}`}
               className="group inline-flex min-h-10 items-center justify-between gap-3 rounded-full bg-[#1b2e4b] py-1.5 pl-4 pr-1.5 text-xs font-semibold tracking-wide !text-white no-underline shadow-sm outline-none transition-all duration-200 hover:bg-[#243d64] hover:!text-white hover:shadow-md focus-visible:ring-2 focus-visible:ring-[#1b2e4b] focus-visible:ring-offset-2 active:scale-[0.98] sm:w-auto sm:justify-center lg:w-full lg:justify-between"
             >
               <span className="!text-white">See availability</span>
@@ -184,7 +207,11 @@ export function PropertyCard({ property, mode = "grid", search = "" }: PropertyC
         >
           <img
             src={cardImage}
+            srcSet={cardImageSrcSet}
+            sizes="(min-width: 1024px) 25vw, (min-width: 640px) 50vw, 100vw"
             alt={property.title}
+            width={640}
+            height={480}
             loading="lazy"
             decoding="async"
             className="h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-105"
@@ -236,7 +263,7 @@ export function PropertyCard({ property, mode = "grid", search = "" }: PropertyC
 
       {/* Content Body */}
       <div className="flex flex-1 flex-col p-4">
-        <div className="flex items-center gap-1 text-xs font-semibold uppercase tracking-wider text-amber-600">
+        <div className="flex items-center gap-1 text-xs font-semibold uppercase tracking-wider text-amber-700">
           <MapPin className="h-3 w-3 shrink-0" />
           <span className="truncate">{property.location}</span>
         </div>
@@ -256,6 +283,7 @@ export function PropertyCard({ property, mode = "grid", search = "" }: PropertyC
 
         <Link
           to={propertyLink}
+          aria-label={`Show more about ${property.title}`}
           className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-[#1b2e4b] outline-none hover:underline focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
         >
           <span>Show more</span>
@@ -288,7 +316,7 @@ export function PropertyCard({ property, mode = "grid", search = "" }: PropertyC
         {/* Footer: Price & CTA */}
         <div className="mt-auto flex items-end justify-between gap-3 border-t border-slate-100 pt-4">
           <div className="min-w-0">
-            <span className="block text-[11px] font-medium text-slate-400">From</span>
+            <span className="block text-[11px] font-medium text-slate-500">From</span>
             <div className="flex items-baseline gap-1">
               <span className="text-base font-bold text-slate-900 sm:text-lg">
                 {formatINR(displayedNightlyPrice)}
@@ -299,6 +327,7 @@ export function PropertyCard({ property, mode = "grid", search = "" }: PropertyC
 
           <Link
             to={propertyLink}
+            aria-label={`See availability for ${property.title}`}
             className="inline-flex items-center justify-center gap-1 rounded-xl bg-[#1b2e4b] px-3.5 py-2 text-xs font-semibold text-white shadow-xs outline-none transition-all duration-200 hover:bg-[#243d64] hover:shadow-sm focus-visible:ring-2 focus-visible:ring-[#1b2e4b] focus-visible:ring-offset-1 active:scale-95"
           >
             <span>See availability</span>

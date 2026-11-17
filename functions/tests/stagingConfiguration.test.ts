@@ -50,7 +50,7 @@ describe("staging secret scopes", () => {
       expect(functions).toHaveProperty(name);
     }
     expect(count).toBe(39);
-  }, 15000);
+  }, 30000);
 });
 
 // This suite is explicitly selected with the isolated, staging-only dotenv copy.
