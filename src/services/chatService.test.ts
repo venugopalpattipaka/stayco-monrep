@@ -6,6 +6,7 @@ const mockOnSnapshot = vi.fn();
 
 vi.mock("@/lib/firebase", () => ({
   firestore: {},
+  firebaseAuth: null,
 }));
 
 vi.mock("firebase/firestore", () => ({

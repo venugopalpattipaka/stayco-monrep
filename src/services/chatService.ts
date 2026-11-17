@@ -1,4 +1,4 @@
-import { firestore } from "@/lib/firebase";
+import { firebaseAuth, firestore } from "@/lib/firebase";
 import {
   addDoc,
   collection,
@@ -34,14 +34,17 @@ export async function sendBookingMessage(
   if (!firestore) throw new Error("Firestore is not configured.");
   if (!text || !text.trim()) throw new Error("Message cannot be empty.");
   if (!bookingId) throw new Error("Booking ID is required.");
-  if (!senderId) throw new Error("Sender ID is required.");
+
+  const currentAuthUser = firebaseAuth?.currentUser;
+  const effectiveSenderId = currentAuthUser?.uid || senderId;
+  if (!effectiveSenderId) throw new Error("Sender ID is required. Please sign in to message.");
 
   const docRef = await addDoc(collection(firestore, "bookingMessages"), {
     bookingId,
     propertyId: propertyId || "unknown",
     recipientId: recipientId || "unknown",
-    senderId,
-    senderName: senderName || "StayCo User",
+    senderId: effectiveSenderId,
+    senderName: senderName || currentAuthUser?.displayName || "StayCo User",
     senderRole,
     text: text.trim(),
     createdAt: serverTimestamp(),
