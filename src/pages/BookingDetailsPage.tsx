@@ -505,6 +505,15 @@ export function BookingDetailsPage() {
           currentUserRole="guest"
           recipientId={booking.ownerId || "host"}
           recipientName={property?.name || "Host"}
+          propertyDetails={{
+            checkInTime: property?.checkIn || booking.cancellationPolicySnapshot?.checkInTime || "12:00 PM",
+            checkOutTime: property?.checkOut || booking.cancellationPolicySnapshot?.checkOutTime || "10:00 AM",
+            location: property?.location || property?.city || "",
+            address: property?.address || property?.location || "",
+            amenities: property?.amenities || [],
+            stayCheckIn: booking.checkIn,
+            stayCheckOut: booking.checkOut,
+          }}
           onClose={() => setChatOpen(false)}
         />
       ) : null}

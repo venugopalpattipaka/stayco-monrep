@@ -1,11 +1,12 @@
 import { twilioAccountSid, twilioAuthToken, twilioFromNumber, msg91AuthKey } from "./secrets.js";
 import { normalizePhoneNumber } from "./whatsappProvider.js";
-import { buildBookingSmsMessage } from "./templates.js";
+import { buildBookingSmsMessage, buildCancellationSmsMessage } from "./templates.js";
 import type { BookingNotificationContext, NotificationRecipient, ProviderDispatchResult } from "./types.js";
 
 export async function sendBookingSms(
   recipient: NotificationRecipient,
   context: BookingNotificationContext,
+  eventType: string = "booking_confirmed",
 ): Promise<ProviderDispatchResult> {
   const phone = normalizePhoneNumber(recipient.phone);
   if (!phone) {
@@ -38,7 +39,8 @@ export async function sendBookingSms(
     msg91Key = process.env.MSG91_AUTH_KEY || "";
   }
 
-  const messageText = buildBookingSmsMessage(context);
+  const isCancelled = eventType === "booking_cancelled";
+  const messageText = isCancelled ? buildCancellationSmsMessage(context) : buildBookingSmsMessage(context);
 
   // Priority 1: Twilio SMS Gateway
   if (twilioSid && twilioToken && twilioFrom) {

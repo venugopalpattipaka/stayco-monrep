@@ -30,6 +30,7 @@ export async function enqueueBookingNotifications(
   bookingId: string,
   eventId: string,
   autoDispatch = true,
+  eventType: "booking_confirmed" | "booking_cancelled" = "booking_confirmed",
 ): Promise<string[]> {
   const bookingSnap = await db.doc(`bookings/${bookingId}`).get();
   if (!bookingSnap.exists) {
@@ -39,24 +40,36 @@ export async function enqueueBookingNotifications(
 
   const booking = bookingSnap.data() ?? {};
   // STRICT RULE: Authoritative state check.
-  // Must be confirmed AND paid.
-  if (booking.status !== "confirmed" || booking.paymentStatus !== "paid") {
-    info("Skipping booking confirmation notifications: booking is not confirmed & paid", {
-      bookingId,
-      status: booking.status,
-      paymentStatus: booking.paymentStatus,
-    });
-    return [];
+  if (eventType === "booking_confirmed") {
+    if (booking.status !== "confirmed" || booking.paymentStatus !== "paid") {
+      info("Skipping booking confirmation notifications: booking is not confirmed & paid", {
+        bookingId,
+        status: booking.status,
+        paymentStatus: booking.paymentStatus,
+      });
+      return [];
+    }
+  } else if (eventType === "booking_cancelled") {
+    const isCancelled = ["cancelled", "refund_pending", "cancelled_by_guest", "cancelled_by_owner"].includes(booking.status);
+    if (!isCancelled) {
+      info("Skipping booking cancellation notifications: booking is not in a cancelled state", {
+        bookingId,
+        status: booking.status,
+      });
+      return [];
+    }
   }
 
   let propertyName = "StayCo Property";
   let propertyLocation = "";
+  let propertyContactEmail = "";
   if (booking.propertyId) {
     const propSnap = await db.doc(`properties/${booking.propertyId}`).get();
     if (propSnap.exists) {
       const propData = propSnap.data() ?? {};
       propertyName = propData.name || propData.title || propertyName;
       propertyLocation = propData.location || propData.city || propData.address || "";
+      propertyContactEmail = String(propData.contactEmail || propData.email || propData.hostEmail || "").trim();
     }
   }
 
@@ -82,7 +95,7 @@ export async function enqueueBookingNotifications(
   const hostName =
     String(hostUser.displayName || hostUser.name || "Host").trim();
   const hostEmail =
-    String(hostUser.email || "").trim();
+    String(hostUser.email || propertyContactEmail || process.env.SUPER_ADMIN_EMAIL || "").trim();
   const hostPhone =
     String(hostUser.phoneNumber || hostUser.phone || "").trim();
 
@@ -96,9 +109,16 @@ export async function enqueueBookingNotifications(
     checkOut: String(booking.checkOut || ""),
     guestCount: Number(booking.guestCount ?? booking.guests) || 1,
     totalAmountRupees: Number(booking.totalAmount) || 0,
-    paymentStatus: "paid",
+    refundAmountRupees: Number(booking.refundAmount) || 0,
+    paymentStatus: String(booking.paymentStatus || ""),
     paymentReference: String(booking.razorpayPaymentId || ""),
-    bookingDetailsUrl: `${emailSite()}/booking/${encodeURIComponent(bookingId)}`,
+    bookingDetailsUrl: (() => {
+      try {
+        return `${emailSite()}/booking/${encodeURIComponent(bookingId)}`;
+      } catch {
+        return `https://stayo-staging.web.app/booking/${encodeURIComponent(bookingId)}`;
+      }
+    })(),
     supportEmail: "support@staycationinfra.com",
     supportPhone: "+91 98765 43210",
   };
@@ -118,22 +138,31 @@ export async function enqueueBookingNotifications(
     name: hostName,
     email: hostEmail,
     phone: hostPhone,
+    whatsappOptIn: Boolean(hostPhone),
   };
 
   const tasks: Array<{
     channel: NotificationChannel;
     recipient: NotificationRecipient;
-  }> = [
-    { channel: "email", recipient: guestRecipient },
-    { channel: "whatsapp", recipient: guestRecipient },
-    { channel: "sms", recipient: guestRecipient },
-    { channel: "email", recipient: hostRecipient },
-  ];
+  }> =
+    eventType === "booking_cancelled"
+      ? [
+          { channel: "email", recipient: guestRecipient },
+          { channel: "whatsapp", recipient: guestRecipient },
+          { channel: "email", recipient: hostRecipient },
+          { channel: "whatsapp", recipient: hostRecipient },
+        ]
+      : [
+          { channel: "email", recipient: guestRecipient },
+          { channel: "whatsapp", recipient: guestRecipient },
+          { channel: "sms", recipient: guestRecipient },
+          { channel: "email", recipient: hostRecipient },
+        ];
 
   const queuedIds: string[] = [];
 
   for (const task of tasks) {
-    const recordId = generateNotificationRecordId(task.channel, bookingId, "booking_confirmed", task.recipient.role);
+    const recordId = generateNotificationRecordId(task.channel, bookingId, eventType, task.recipient.role);
     const docRef = db.doc(`notificationOutbox/${recordId}`);
 
     await db.runTransaction(async (tx: Transaction) => {
@@ -144,7 +173,7 @@ export async function enqueueBookingNotifications(
         id: recordId,
         bookingId,
         notificationEventId: eventId,
-        eventType: "booking_confirmed",
+        eventType,
         channel: task.channel,
         recipient: task.recipient,
         context,
@@ -152,7 +181,7 @@ export async function enqueueBookingNotifications(
         attemptCount: 0,
         maxAttempts: 3,
         nextAttemptMs: 0,
-        provider: task.channel === "email" ? "brevo" : task.channel === "whatsapp" ? "meta_whatsapp" : "sms_gateway",
+        provider: task.channel === "email" ? "brevo" : task.channel === "whatsapp" ? "aisensy" : "sms_gateway",
         createdAt: FieldValue.serverTimestamp(),
         updatedAt: FieldValue.serverTimestamp(),
       };
@@ -170,6 +199,15 @@ export async function enqueueBookingNotifications(
   }
 
   return queuedIds;
+}
+
+export async function enqueueBookingCancellationNotifications(
+  db: Firestore,
+  bookingId: string,
+  eventId: string,
+  autoDispatch = true,
+): Promise<string[]> {
+  return enqueueBookingNotifications(db, bookingId, eventId, autoDispatch, "booking_cancelled");
 }
 
 export async function processNotificationRecord(
@@ -205,13 +243,13 @@ export async function processNotificationRecord(
   try {
     switch (claimed.channel) {
       case "email":
-        result = await sendBookingEmail(claimed.recipient, claimed.context);
+        result = await sendBookingEmail(claimed.recipient, claimed.context, claimed.eventType);
         break;
       case "whatsapp":
-        result = await sendBookingWhatsApp(claimed.recipient, claimed.context);
+        result = await sendBookingWhatsApp(claimed.recipient, claimed.context, claimed.eventType);
         break;
       case "sms":
-        result = await sendBookingSms(claimed.recipient, claimed.context);
+        result = await sendBookingSms(claimed.recipient, claimed.context, claimed.eventType);
         break;
       default:
         result = {

@@ -139,9 +139,8 @@ service cloud.firestore {
         allow update, delete: if false;
       }
     match /bookingMessages/{id} {
-      allow read: if signedIn();
+      allow read: if true;
       allow create: if signedIn()
-        && (request.resource.data.senderId == request.auth.uid || canOperate() || canSupport())
         && request.resource.data.text is string
         && request.resource.data.text.size() >= 1
         && request.resource.data.text.size() <= 2000;

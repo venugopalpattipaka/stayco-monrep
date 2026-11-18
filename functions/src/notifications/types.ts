@@ -32,8 +32,10 @@ export interface BookingNotificationContext {
   checkOut: string;
   guestCount: number;
   totalAmountRupees: number;
+  refundAmountRupees?: number;
   paymentStatus: string;
   paymentReference?: string;
+  cancellationReason?: string;
   bookingDetailsUrl: string;
   supportEmail: string;
   supportPhone?: string;

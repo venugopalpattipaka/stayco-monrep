@@ -5,6 +5,7 @@ import { z } from "zod";
 import { dateRangeSchema, documentIdSchema } from "./domain/validation.js";
 import { InventoryService, type InventoryRequest } from "./inventoryService.js";
 import { notifyIndividualConfirmation } from "./notifications.js";
+import { enqueueBookingNotifications, enqueueBookingCancellationNotifications } from "./notifications/index.js";
 import { warn } from "firebase-functions/logger";
 import { createCheckInCode } from "./checkIn.js";
 import { normalizeCouponCode } from "./coupons.js";
@@ -954,6 +955,14 @@ export class IndividualBookingService {
           bookingId,
         });
       }
+      try {
+        await enqueueBookingNotifications(this.db, bookingId, `direct_${bookingId}_${Date.now()}`);
+      } catch (err) {
+        warn("Recoverable booking notification outbox enqueue failure", {
+          bookingId,
+          error: String(err),
+        });
+      }
     }
     return outcome;
   }
@@ -1022,7 +1031,7 @@ export class IndividualBookingService {
   }
   async cancel(bookingId: string, preview = false) {
     documentIdSchema.parse(bookingId);
-    return this.db.runTransaction(async (tx) => {
+    const result = await this.db.runTransaction(async (tx) => {
       const ref = this.db.doc(`bookings/${bookingId}`);
       const booking = (await tx.get(ref)).data() ?? {};
       this.access(booking);
@@ -1082,6 +1091,18 @@ export class IndividualBookingService {
       this.event(tx, bookingId, booking, status);
       return { status, refundAmount };
     });
+
+    if (!preview && (result.status === "cancelled" || result.status === "refund_pending")) {
+      void enqueueBookingCancellationNotifications(
+        this.db,
+        bookingId,
+        `direct_cancel_${bookingId}_${Date.now()}`,
+      ).catch((err) => {
+        warn("Async direct cancellation notification error", { bookingId, error: String(err) });
+      });
+    }
+
+    return result;
   }
   async processRefund(bookingId: string) {
     if (!administrator(this.actor.role))

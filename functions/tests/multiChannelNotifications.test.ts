@@ -3,6 +3,7 @@ import type { Firestore } from "firebase-admin/firestore";
 import { memoryFirestore } from "./memoryFirestore";
 import {
   enqueueBookingNotifications,
+  enqueueBookingCancellationNotifications,
   generateNotificationRecordId,
   processNotificationRecord,
   deliverAllPendingNotifications,
@@ -11,6 +12,9 @@ import {
   buildBookingEmailContent,
   buildBookingWhatsAppMessage,
   buildBookingSmsMessage,
+  buildCancellationEmailContent,
+  buildCancellationWhatsAppMessage,
+  buildCancellationSmsMessage,
 } from "../src/notifications/templates";
 import { normalizePhoneNumber } from "../src/notifications/whatsappProvider";
 import { sendBookingEmail } from "../src/notifications/emailProvider";
@@ -195,6 +199,7 @@ describe("StayCo Multi-Channel Booking Notifications", () => {
     it("normalizes 10-digit Indian numbers to E.164 (+91...)", () => {
       expect(normalizePhoneNumber("9876543210")).toBe("+919876543210");
       expect(normalizePhoneNumber("+91 98765 43210")).toBe("+919876543210");
+      expect(normalizePhoneNumber("09876543210")).toBe("+919876543210");
       expect(normalizePhoneNumber("919876543210")).toBe("+919876543210");
       expect(normalizePhoneNumber("")).toBeNull();
       expect(normalizePhoneNumber("123")).toBeNull();
@@ -222,7 +227,146 @@ describe("StayCo Multi-Channel Booking Notifications", () => {
     it("marks NOT VERIFIED / FAILED when provider credentials are not configured", async () => {
       const result = await sendBookingWhatsApp(sampleGuest, sampleContext);
       expect(result.status).toBe("FAILED");
-      expect(result.errorReason).toContain("WHATSAPP_ACCESS_TOKEN");
+      expect(result.provider).toBe("aisensy");
+      expect(result.errorReason).toContain("AISENSY_API_KEY");
+    });
+
+    it("dispatches AiSensy WhatsApp campaign when AISENSY_API_KEY is configured", async () => {
+      vi.stubEnv("AISENSY_API_KEY", "test_aisensy_secret_key");
+      vi.stubEnv("AISENSY_BOOKING_CONFIRMED", "BOOKING_CONFIRMED");
+
+      let sentUrl = "";
+      let sentBody = "";
+      const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementationOnce(async (url, init) => {
+        sentUrl = String(url);
+        sentBody = String(init?.body);
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            success: "true",
+            submitted_message_id: "aisensy_msg_998877",
+          }),
+        } as Response;
+      });
+
+      const result = await sendBookingWhatsApp(sampleGuest, sampleContext);
+      expect(result.status).toBe("ACCEPTED");
+      expect(result.provider).toBe("aisensy");
+      expect(result.providerMessageId).toBe("aisensy_msg_998877");
+
+      expect(sentUrl).toBe("https://backend.aisensy.com/campaign/t1/api/v2");
+      const parsed = JSON.parse(sentBody);
+      expect(parsed).toMatchObject({
+        apiKey: "test_aisensy_secret_key",
+        campaignName: "BOOKING_CONFIRMED",
+        destination: "919876543210",
+        userName: "Venugopal Pattipaka",
+        source: "StayCo Booking Confirmation",
+        templateParams: [
+          "Venugopal Pattipaka",
+          "STAY-2030-ABC",
+          "Vruksha Vihaar Nature Stay",
+          "2030-01-10",
+          "2030-01-12",
+          "₹6480",
+        ],
+        tags: ["stayco", "booking-confirmed", "guest"],
+        attributes: {
+          bookingId: "b_123",
+          bookingReference: "STAY-2030-ABC",
+          propertyName: "Vruksha Vihaar Nature Stay",
+          checkIn: "2030-01-10",
+          checkOut: "2030-01-12",
+          totalAmount: "6480",
+          unitName: "1 BHK Cottage",
+          role: "guest",
+        },
+      });
+    });
+
+    it("handles AiSensy rate limit / 500 error with retryable RETRY_PENDING status", async () => {
+      vi.stubEnv("AISENSY_API_KEY", "test_aisensy_secret_key");
+
+      vi.spyOn(globalThis, "fetch").mockResolvedValueOnce({
+        ok: false,
+        status: 500,
+        json: async () => ({
+          success: false,
+          error: "Internal server error from AiSensy",
+        }),
+      } as Response);
+
+      const result = await sendBookingWhatsApp(sampleGuest, sampleContext);
+      expect(result.status).toBe("RETRY_PENDING");
+      expect(result.provider).toBe("aisensy");
+      expect(result.retryable).toBe(true);
+      expect(result.errorReason).toContain("AiSensy API error (500)");
+    });
+
+    it("dispatches AiSensy WhatsApp host alert when role is host", async () => {
+      vi.stubEnv("AISENSY_API_KEY", "test_aisensy_secret_key");
+      vi.stubEnv("AISENSY_HOST_CAMPAIGN_NAME", "host_booking_alert");
+
+      let sentBody = "";
+      vi.spyOn(globalThis, "fetch").mockImplementationOnce(async (_url, init) => {
+        sentBody = String(init?.body);
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            success: true,
+            messageId: "aisensy_host_msg_123",
+          }),
+        } as Response;
+      });
+
+      const sampleHost: NotificationRecipient = {
+        uid: "host_1",
+        role: "host",
+        name: "StayCo Host",
+        phone: "+919123456780",
+      };
+
+      const result = await sendBookingWhatsApp(sampleHost, sampleContext);
+      expect(result.status).toBe("ACCEPTED");
+      expect(result.provider).toBe("aisensy");
+      expect(result.providerMessageId).toBe("aisensy_host_msg_123");
+
+      const parsed = JSON.parse(sentBody);
+      expect(parsed.campaignName).toBe("host_booking_alert");
+      expect(parsed.destination).toBe("919123456780");
+      expect(parsed.tags).toContain("host");
+    });
+
+    it("falls back to Twilio WhatsApp when Twilio credentials are provided without AiSensy", async () => {
+      vi.stubEnv("TWILIO_ACCOUNT_SID", "AC_test_account_sid");
+      vi.stubEnv("TWILIO_AUTH_TOKEN", "test_auth_token");
+      vi.stubEnv("TWILIO_FROM_NUMBER", "+14155238886");
+
+      const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        json: async () => ({
+          sid: "SM_twilio_wa_msg_123",
+          status: "queued",
+        }),
+      } as Response);
+
+      const result = await sendBookingWhatsApp(sampleGuest, sampleContext);
+      expect(result.status).toBe("ACCEPTED");
+      expect(result.provider).toBe("twilio_whatsapp");
+      expect(result.providerMessageId).toBe("SM_twilio_wa_msg_123");
+
+      expect(fetchSpy).toHaveBeenCalledWith(
+        "https://api.twilio.com/2010-04-01/Accounts/AC_test_account_sid/Messages.json",
+        expect.objectContaining({
+          method: "POST",
+          headers: expect.objectContaining({
+            "Content-Type": "application/x-www-form-urlencoded",
+          }),
+        }),
+      );
     });
   });
 
@@ -271,6 +415,99 @@ describe("StayCo Multi-Channel Booking Notifications", () => {
       await enqueueBookingNotifications(db, "b_123", "evt_1", false);
       const summary = await deliverAllPendingNotifications(db);
       expect(summary.processed).toBe(4);
+    });
+  });
+
+  describe("Phase 9: Booking Cancellation Multi-Channel Notifications (AiSensy WhatsApp & Brevo Email)", () => {
+    it("enqueues Cancellation Email and WhatsApp for cancelled bookings", async () => {
+      await db.doc("bookings/b_123").update({
+        status: "cancelled",
+        refundAmount: 3240,
+      });
+
+      const queuedIds = await enqueueBookingCancellationNotifications(db, "b_123", "evt_cancel_1", false);
+      expect(queuedIds.length).toBe(4); // Guest Email, Guest WhatsApp, Host Email, Host WhatsApp
+
+      const cancelEmailId = generateNotificationRecordId("email", "b_123", "booking_cancelled", "guest");
+      const cancelDoc = await db.doc(`notificationOutbox/${cancelEmailId}`).get();
+      expect(cancelDoc.exists).toBe(true);
+      expect(cancelDoc.data()).toMatchObject({
+        bookingId: "b_123",
+        eventType: "booking_cancelled",
+        status: "PENDING",
+        context: {
+          bookingReference: "STAY-2030-ABC",
+          refundAmountRupees: 3240,
+        },
+      });
+    });
+
+    it("renders cancellation email with refund info and CANCELLED badge", () => {
+      const cancelContext: BookingNotificationContext = {
+        ...sampleContext,
+        refundAmountRupees: 3240,
+      };
+      const email = buildCancellationEmailContent(sampleGuest, cancelContext);
+      expect(email.subject).toContain("Cancelled");
+      expect(email.subject).toContain("STAY-2030-ABC");
+      expect(email.htmlContent).toContain("CANCELLED");
+      expect(email.htmlContent).toContain("₹3,240");
+      expect(email.textContent).toContain("Refund Amount: ₹3,240");
+    });
+
+    it("builds cancellation WhatsApp messages for guest and host", () => {
+      const cancelContext: BookingNotificationContext = {
+        ...sampleContext,
+        refundAmountRupees: 3240,
+      };
+      const guestWa = buildCancellationWhatsAppMessage(sampleGuest, cancelContext);
+      expect(guestWa).toContain("*StayCo - Booking Cancellation Notice*");
+      expect(guestWa).toContain("STAY-2030-ABC");
+      expect(guestWa).toContain("₹3240 (Processing)");
+
+      const hostRecipient: NotificationRecipient = {
+        role: "host",
+        name: "StayCo Host",
+        phone: "+919123456780",
+      };
+      const hostWa = buildCancellationWhatsAppMessage(hostRecipient, cancelContext);
+      expect(hostWa).toContain("*StayCo - Booking Cancelled by Guest*");
+      expect(hostWa).toContain("released back into your available calendar");
+    });
+
+    it("dispatches AiSensy WhatsApp cancellation campaign with refund param", async () => {
+      vi.stubEnv("AISENSY_API_KEY", "test_aisensy_secret_key");
+      vi.stubEnv("AISENSY_CANCEL_CAMPAIGN_NAME", "booking_cancellation");
+
+      let sentBody = "";
+      vi.spyOn(globalThis, "fetch").mockImplementationOnce(async (_url, init) => {
+        sentBody = String(init?.body);
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            success: true,
+            messageId: "aisensy_cancel_msg_5566",
+          }),
+        } as Response;
+      });
+
+      const cancelContext: BookingNotificationContext = {
+        ...sampleContext,
+        refundAmountRupees: 3240,
+      };
+
+      const result = await sendBookingWhatsApp(sampleGuest, cancelContext, "booking_cancelled");
+      expect(result.status).toBe("ACCEPTED");
+      expect(result.provider).toBe("aisensy");
+      expect(result.providerMessageId).toBe("aisensy_cancel_msg_5566");
+
+      const parsed = JSON.parse(sentBody);
+      expect(parsed.campaignName).toBe("booking_cancellation");
+      expect(parsed.tags).toContain("booking-cancelled");
+      expect(parsed.templateParams).toContain("₹3240");
+      expect(parsed.attributes.status).toBe("cancelled");
+      expect(parsed.attributes.refundAmount).toBe("3240");
     });
   });
 });

@@ -1,5 +1,9 @@
 import { describe, it, expect, vi } from "vitest";
-import { sendBookingMessage, subscribeToBookingMessages } from "./chatService";
+import {
+  generateAutomatedHostReply,
+  sendBookingMessage,
+  subscribeToBookingMessages,
+} from "./chatService";
 
 const mockAddDoc = vi.fn().mockResolvedValue({ id: "msg_123" });
 const mockOnSnapshot = vi.fn();
@@ -81,6 +85,50 @@ describe("Chat Service", () => {
     ]);
 
     expect(typeof unsubscribe).toBe("function");
+  });
+
+  describe("Automated Host Reply Assistant", () => {
+    const context = {
+      checkInTime: "01:00 PM",
+      checkOutTime: "11:00 AM",
+      location: "Vikarabad, Telangana",
+      address: "Survey 42, Ananthagiri Hills",
+      hostPhone: "+91 98765 43210",
+      stayCheckIn: "2026-11-20",
+      stayCheckOut: "2026-11-22",
+    };
+
+    it("accurately answers check-in and check-out timing queries", () => {
+      const reply = generateAutomatedHostReply("What time is check-in?", "Mango County", context);
+      expect(reply).toContain("Check-in at Mango County is from 01:00 PM onwards");
+      expect(reply).toContain("check-out is by 11:00 AM");
+      expect(reply).toContain("2026-11-20 to 2026-11-22");
+    });
+
+    it("accurately answers parking queries", () => {
+      const reply = generateAutomatedHostReply("Where can I park my car?", "Mango County", context);
+      expect(reply).toContain("Free guest parking is available on-premise at Mango County");
+    });
+
+    it("accurately answers luggage queries", () => {
+      const reply = generateAutomatedHostReply("Can I drop luggage early?", "Mango County", context);
+      expect(reply).toContain("Early luggage drop is usually accommodated");
+    });
+
+    it("accurately answers directions and location queries", () => {
+      const reply = generateAutomatedHostReply("How to reach the property?", "Mango County", context);
+      expect(reply).toContain("Survey 42, Ananthagiri Hills");
+    });
+
+    it("accurately answers wifi queries", () => {
+      const reply = generateAutomatedHostReply("What is the wifi password?", "Mango County", context);
+      expect(reply).toContain("Complimentary high-speed Wi-Fi is available");
+    });
+
+    it("provides polite fallback acknowledgment for other inquiries", () => {
+      const reply = generateAutomatedHostReply("Can we have a bonfire?", "Mango County", context);
+      expect(reply).toContain("We have notified the host of Mango County");
+    });
   });
 });
 

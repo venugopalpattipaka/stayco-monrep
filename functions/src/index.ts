@@ -11,6 +11,7 @@ import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import Razorpay from "razorpay";
 import { z } from "zod";
+import { warn } from "firebase-functions/logger";
 import { submittedUnitFields } from "./domain/submittedUnits.js";
 import { migratePublicMediaBatch } from "./mediaMigration.js";
 import { setUnitBookingEnabled } from "./unitBookingControl.js";
@@ -21,12 +22,14 @@ export { ownerUnitBookingControl } from "./unitBookingControl.js";
 import { paymentSecrets, webhookSecrets } from "./paymentSecrets.js";
 import { unitBookingWorker, unitBookingService } from "./individualBookingApi.js";
 import { notify } from "./notifications.js";
+import { enqueueBookingNotifications } from "./notifications/index.js";
 import { createCheckInCode } from "./checkIn.js";
 export { individualBooking, processIndividualRefunds } from "./individualBookingApi.js";
 export { couponCommand } from "./coupons.js";
 export { checkInBooking } from "./checkIn.js";
 export { requestEmailOtp, verifyEmailOtp } from "./authOtp.js";
 export { hostPayouts } from "./payouts.js";
+export { deliverNotificationOutboxJob } from "./notifications/index.js";
 
 initializeApp();
 const r2AccountId = defineSecret("R2_ACCOUNT_ID");
@@ -1113,6 +1116,11 @@ async function confirmPayment(
         "A guest payment was verified for one of your stays.",
       ),
     ]);
+    try {
+      await enqueueBookingNotifications(db, bookingId, `direct_${bookingId}_${Date.now()}`);
+    } catch (err) {
+      warn("Recoverable booking notification outbox enqueue failure", { bookingId, error: String(err) });
+    }
   } else if (outcome.status === "refund_pending") {
     await event(
       db,

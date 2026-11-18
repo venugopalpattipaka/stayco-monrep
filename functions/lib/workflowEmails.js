@@ -195,6 +195,12 @@ exports.queueBookingEmails = (0, firestore_2.onDocumentWritten)({ document: "boo
         booking.paymentStatus === "paid") {
         await (0, index_js_1.enqueueBookingNotifications)((0, firestore_1.getFirestore)(), event.params.id, event.id);
     }
+    // Multi-channel cancellation notifications: Email & WhatsApp triggered when booking transitions to cancelled
+    const isCancelledStatus = ["cancelled", "refund_pending", "cancelled_by_guest", "cancelled_by_owner"].includes(booking.status);
+    const wasCancelledStatus = ["cancelled", "refund_pending", "cancelled_by_guest", "cancelled_by_owner"].includes(before?.status ?? "");
+    if (isCancelledStatus && !wasCancelledStatus) {
+        await (0, index_js_1.enqueueBookingCancellationNotifications)((0, firestore_1.getFirestore)(), event.params.id, event.id);
+    }
     if (!(await active(event.time)))
         return;
     await queueAdminAlert("bookings", event.params.id, event.id, before, booking, event.time);

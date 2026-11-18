@@ -2,6 +2,7 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.generateNotificationRecordId = generateNotificationRecordId;
 exports.enqueueBookingNotifications = enqueueBookingNotifications;
+exports.enqueueBookingCancellationNotifications = enqueueBookingCancellationNotifications;
 exports.processNotificationRecord = processNotificationRecord;
 exports.processNotificationOutboxItems = processNotificationOutboxItems;
 exports.deliverAllPendingNotifications = deliverAllPendingNotifications;
@@ -17,7 +18,7 @@ function generateNotificationRecordId(channel, bookingId, eventType, role) {
         .update(`${channel}:${bookingId}:${eventType}:${role}`)
         .digest("hex");
 }
-async function enqueueBookingNotifications(db, bookingId, eventId, autoDispatch = true) {
+async function enqueueBookingNotifications(db, bookingId, eventId, autoDispatch = true, eventType = "booking_confirmed") {
     const bookingSnap = await db.doc(`bookings/${bookingId}`).get();
     if (!bookingSnap.exists) {
         (0, logger_1.warn)("Cannot enqueue notifications: booking not found", { bookingId });
@@ -25,23 +26,36 @@ async function enqueueBookingNotifications(db, bookingId, eventId, autoDispatch 
     }
     const booking = bookingSnap.data() ?? {};
     // STRICT RULE: Authoritative state check.
-    // Must be confirmed AND paid.
-    if (booking.status !== "confirmed" || booking.paymentStatus !== "paid") {
-        (0, logger_1.info)("Skipping booking confirmation notifications: booking is not confirmed & paid", {
-            bookingId,
-            status: booking.status,
-            paymentStatus: booking.paymentStatus,
-        });
-        return [];
+    if (eventType === "booking_confirmed") {
+        if (booking.status !== "confirmed" || booking.paymentStatus !== "paid") {
+            (0, logger_1.info)("Skipping booking confirmation notifications: booking is not confirmed & paid", {
+                bookingId,
+                status: booking.status,
+                paymentStatus: booking.paymentStatus,
+            });
+            return [];
+        }
+    }
+    else if (eventType === "booking_cancelled") {
+        const isCancelled = ["cancelled", "refund_pending", "cancelled_by_guest", "cancelled_by_owner"].includes(booking.status);
+        if (!isCancelled) {
+            (0, logger_1.info)("Skipping booking cancellation notifications: booking is not in a cancelled state", {
+                bookingId,
+                status: booking.status,
+            });
+            return [];
+        }
     }
     let propertyName = "StayCo Property";
     let propertyLocation = "";
+    let propertyContactEmail = "";
     if (booking.propertyId) {
         const propSnap = await db.doc(`properties/${booking.propertyId}`).get();
         if (propSnap.exists) {
             const propData = propSnap.data() ?? {};
             propertyName = propData.name || propData.title || propertyName;
             propertyLocation = propData.location || propData.city || propData.address || "";
+            propertyContactEmail = String(propData.contactEmail || propData.email || propData.hostEmail || "").trim();
         }
     }
     let guestUser = {};
@@ -60,7 +74,7 @@ async function enqueueBookingNotifications(db, bookingId, eventId, autoDispatch 
     const guestEmail = String(booking.guestDetails?.email || guestUser.email || "").trim();
     const guestPhone = String(booking.guestDetails?.phone || guestUser.phoneNumber || guestUser.phone || "").trim();
     const hostName = String(hostUser.displayName || hostUser.name || "Host").trim();
-    const hostEmail = String(hostUser.email || "").trim();
+    const hostEmail = String(hostUser.email || propertyContactEmail || process.env.SUPER_ADMIN_EMAIL || "").trim();
     const hostPhone = String(hostUser.phoneNumber || hostUser.phone || "").trim();
     const context = {
         bookingId,
@@ -72,9 +86,17 @@ async function enqueueBookingNotifications(db, bookingId, eventId, autoDispatch 
         checkOut: String(booking.checkOut || ""),
         guestCount: Number(booking.guestCount ?? booking.guests) || 1,
         totalAmountRupees: Number(booking.totalAmount) || 0,
-        paymentStatus: "paid",
+        refundAmountRupees: Number(booking.refundAmount) || 0,
+        paymentStatus: String(booking.paymentStatus || ""),
         paymentReference: String(booking.razorpayPaymentId || ""),
-        bookingDetailsUrl: `${(0, environmentSafety_js_1.emailSite)()}/booking/${encodeURIComponent(bookingId)}`,
+        bookingDetailsUrl: (() => {
+            try {
+                return `${(0, environmentSafety_js_1.emailSite)()}/booking/${encodeURIComponent(bookingId)}`;
+            }
+            catch {
+                return `https://stayo-staging.web.app/booking/${encodeURIComponent(bookingId)}`;
+            }
+        })(),
         supportEmail: "support@staycationinfra.com",
         supportPhone: "+91 98765 43210",
     };
@@ -92,16 +114,24 @@ async function enqueueBookingNotifications(db, bookingId, eventId, autoDispatch 
         name: hostName,
         email: hostEmail,
         phone: hostPhone,
+        whatsappOptIn: Boolean(hostPhone),
     };
-    const tasks = [
-        { channel: "email", recipient: guestRecipient },
-        { channel: "whatsapp", recipient: guestRecipient },
-        { channel: "sms", recipient: guestRecipient },
-        { channel: "email", recipient: hostRecipient },
-    ];
+    const tasks = eventType === "booking_cancelled"
+        ? [
+            { channel: "email", recipient: guestRecipient },
+            { channel: "whatsapp", recipient: guestRecipient },
+            { channel: "email", recipient: hostRecipient },
+            { channel: "whatsapp", recipient: hostRecipient },
+        ]
+        : [
+            { channel: "email", recipient: guestRecipient },
+            { channel: "whatsapp", recipient: guestRecipient },
+            { channel: "sms", recipient: guestRecipient },
+            { channel: "email", recipient: hostRecipient },
+        ];
     const queuedIds = [];
     for (const task of tasks) {
-        const recordId = generateNotificationRecordId(task.channel, bookingId, "booking_confirmed", task.recipient.role);
+        const recordId = generateNotificationRecordId(task.channel, bookingId, eventType, task.recipient.role);
         const docRef = db.doc(`notificationOutbox/${recordId}`);
         await db.runTransaction(async (tx) => {
             const snap = await tx.get(docRef);
@@ -111,7 +141,7 @@ async function enqueueBookingNotifications(db, bookingId, eventId, autoDispatch 
                 id: recordId,
                 bookingId,
                 notificationEventId: eventId,
-                eventType: "booking_confirmed",
+                eventType,
                 channel: task.channel,
                 recipient: task.recipient,
                 context,
@@ -119,7 +149,7 @@ async function enqueueBookingNotifications(db, bookingId, eventId, autoDispatch 
                 attemptCount: 0,
                 maxAttempts: 3,
                 nextAttemptMs: 0,
-                provider: task.channel === "email" ? "brevo" : task.channel === "whatsapp" ? "meta_whatsapp" : "sms_gateway",
+                provider: task.channel === "email" ? "brevo" : task.channel === "whatsapp" ? "aisensy" : "sms_gateway",
                 createdAt: firestore_1.FieldValue.serverTimestamp(),
                 updatedAt: firestore_1.FieldValue.serverTimestamp(),
             };
@@ -134,6 +164,9 @@ async function enqueueBookingNotifications(db, bookingId, eventId, autoDispatch 
         });
     }
     return queuedIds;
+}
+async function enqueueBookingCancellationNotifications(db, bookingId, eventId, autoDispatch = true) {
+    return enqueueBookingNotifications(db, bookingId, eventId, autoDispatch, "booking_cancelled");
 }
 async function processNotificationRecord(db, recordId) {
     const docRef = db.doc(`notificationOutbox/${recordId}`);
@@ -161,13 +194,13 @@ async function processNotificationRecord(db, recordId) {
     try {
         switch (claimed.channel) {
             case "email":
-                result = await (0, emailProvider_js_1.sendBookingEmail)(claimed.recipient, claimed.context);
+                result = await (0, emailProvider_js_1.sendBookingEmail)(claimed.recipient, claimed.context, claimed.eventType);
                 break;
             case "whatsapp":
-                result = await (0, whatsappProvider_js_1.sendBookingWhatsApp)(claimed.recipient, claimed.context);
+                result = await (0, whatsappProvider_js_1.sendBookingWhatsApp)(claimed.recipient, claimed.context, claimed.eventType);
                 break;
             case "sms":
-                result = await (0, smsProvider_js_1.sendBookingSms)(claimed.recipient, claimed.context);
+                result = await (0, smsProvider_js_1.sendBookingSms)(claimed.recipient, claimed.context, claimed.eventType);
                 break;
             default:
                 result = {

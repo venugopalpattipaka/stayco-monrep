@@ -1,6 +1,7 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.normalizePhoneNumber = normalizePhoneNumber;
+exports.buildAiSensyTemplateParams = buildAiSensyTemplateParams;
 exports.sendBookingWhatsApp = sendBookingWhatsApp;
 const secrets_js_1 = require("./secrets.js");
 const templates_js_1 = require("./templates.js");
@@ -8,19 +9,181 @@ const templates_js_1 = require("./templates.js");
 function normalizePhoneNumber(rawPhone) {
     if (!rawPhone)
         return null;
-    const digits = rawPhone.replace(/\D/g, "");
+    const clean = rawPhone.trim();
+    const digits = clean.replace(/\D/g, "");
     if (digits.length === 10) {
         return `+91${digits}`;
+    }
+    if (digits.length === 11 && digits.startsWith("0")) {
+        return `+91${digits.slice(1)}`;
     }
     if (digits.length === 12 && digits.startsWith("91")) {
         return `+${digits}`;
     }
-    if (rawPhone.startsWith("+") && digits.length >= 10 && digits.length <= 15) {
+    if (clean.startsWith("+") && digits.length >= 10 && digits.length <= 15) {
         return `+${digits}`;
     }
     return null;
 }
-async function sendBookingWhatsApp(recipient, context) {
+/**
+ * Formats template parameters according to the exact schema of each AiSensy campaign
+ */
+function buildAiSensyTemplateParams(campaignName, recipient, context, isCancelled) {
+    const isHost = recipient.role === "host";
+    const name = recipient.name || (isHost ? "StayCo Host" : "StayCo Guest");
+    if (campaignName === "BOOKING_CONFIRMED") {
+        // Exactly 6 parameters verified with live AiSensy template
+        return [
+            name,
+            context.bookingReference,
+            context.propertyName,
+            context.checkIn,
+            context.checkOut,
+            `₹${context.totalAmountRupees}`,
+        ];
+    }
+    if (campaignName === "HOST_NEW_BOOKING") {
+        // Exactly 7 parameters verified with live AiSensy template
+        return [
+            name,
+            context.bookingReference,
+            context.propertyName,
+            context.unitName,
+            context.checkIn,
+            context.checkOut,
+            `₹${context.totalAmountRupees}`,
+        ];
+    }
+    if (campaignName === "BOOKING_CANCELLED") {
+        // Exactly 5 parameters verified with live AiSensy template
+        return [
+            name,
+            context.bookingReference,
+            context.propertyName,
+            `${context.checkIn} to ${context.checkOut}`,
+            `₹${context.refundAmountRupees ?? 0}`,
+        ];
+    }
+    if (campaignName === "HOST_CANCELLATION") {
+        // Exactly 6 parameters verified with live AiSensy template
+        return [
+            name,
+            context.bookingReference,
+            context.propertyName,
+            context.unitName,
+            context.checkIn,
+            context.checkOut,
+        ];
+    }
+    // Fallback for custom configured campaigns
+    return isCancelled
+        ? [
+            name,
+            context.bookingReference,
+            context.propertyName,
+            context.checkIn,
+            context.checkOut,
+            `₹${context.refundAmountRupees ?? 0}`,
+        ]
+        : [
+            name,
+            context.bookingReference,
+            context.propertyName,
+            context.checkIn,
+            context.checkOut,
+            `₹${context.totalAmountRupees}`,
+        ];
+}
+/**
+ * Dispatch WhatsApp notification via AiSensy Campaign API v2
+ * Endpoint: POST https://backend.aisensy.com/campaign/t1/api/v2
+ */
+async function sendViaAiSensy(recipient, context, phone, apiKey, eventType = "booking_confirmed") {
+    const isCancelled = eventType === "booking_cancelled";
+    const campaignName = isCancelled
+        ? (recipient.role === "host"
+            ? process.env.AISENSY_HOST_CANCELLATION || process.env.AISENSY_HOST_CANCEL_CAMPAIGN_NAME
+            : undefined) ||
+            process.env.AISENSY_BOOKING_CANCELLED ||
+            process.env.AISENSY_CANCEL_CAMPAIGN_NAME ||
+            "BOOKING_CANCELLED"
+        : (recipient.role === "host"
+            ? process.env.AISENSY_HOST_NEW_BOOKING || process.env.AISENSY_HOST_CAMPAIGN_NAME
+            : undefined) ||
+            process.env.AISENSY_BOOKING_CONFIRMED ||
+            process.env.AISENSY_CAMPAIGN_NAME ||
+            "BOOKING_CONFIRMED";
+    // AiSensy expects destination phone with country code (e.g. 919876543210)
+    const destination = (process.env.AISENSY_TEST_RECIPIENT || phone).replace(/^\+/, "");
+    const userName = recipient.name || (recipient.role === "host" ? "StayCo Host" : "StayCo Guest");
+    const templateParams = buildAiSensyTemplateParams(campaignName, recipient, context, isCancelled);
+    const payload = {
+        apiKey,
+        campaignName,
+        destination,
+        userName,
+        source: isCancelled ? "StayCo Booking Cancellation" : "StayCo Booking Confirmation",
+        templateParams,
+        tags: ["stayco", isCancelled ? "booking-cancelled" : "booking-confirmed", recipient.role],
+        attributes: {
+            bookingId: context.bookingId,
+            bookingReference: context.bookingReference,
+            propertyName: context.propertyName,
+            unitName: context.unitName,
+            checkIn: context.checkIn,
+            checkOut: context.checkOut,
+            totalAmount: String(context.totalAmountRupees),
+            refundAmount: String(context.refundAmountRupees ?? 0),
+            status: isCancelled ? "cancelled" : "confirmed",
+            role: recipient.role,
+        },
+    };
+    try {
+        const response = await fetch("https://backend.aisensy.com/campaign/t1/api/v2", {
+            method: "POST",
+            signal: AbortSignal.timeout(15000),
+            headers: {
+                "Content-Type": "application/json",
+                Accept: "application/json",
+            },
+            body: JSON.stringify(payload),
+        });
+        const result = (await response.json().catch(() => null));
+        const isSuccess = response.ok &&
+            (result?.success === true || result?.success === "true" || Boolean(result?.submitted_message_id)) &&
+            result?.status !== "error";
+        if (isSuccess) {
+            const messageId = result?.submitted_message_id ||
+                result?.messageId ||
+                result?.id ||
+                result?.data?.messageId ||
+                result?.data?.id ||
+                `aisensy_${Date.now()}`;
+            return {
+                status: "ACCEPTED",
+                provider: "aisensy",
+                providerMessageId: String(messageId),
+            };
+        }
+        const errorMsg = result?.errorMessage || result?.message || result?.error || `AiSensy HTTP ${response.status}`;
+        const isRetryable = response.status === 429 || response.status >= 500;
+        return {
+            status: isRetryable ? "RETRY_PENDING" : "FAILED",
+            provider: "aisensy",
+            errorReason: `AiSensy API error (${response.status}): ${errorMsg}`,
+            retryable: isRetryable,
+        };
+    }
+    catch (err) {
+        return {
+            status: "RETRY_PENDING",
+            provider: "aisensy",
+            errorReason: err instanceof Error ? err.message : "AiSensy request timed out",
+            retryable: true,
+        };
+    }
+}
+async function sendBookingWhatsApp(recipient, context, eventType = "booking_confirmed") {
     const phone = normalizePhoneNumber(recipient.phone);
     if (!phone) {
         return {
@@ -39,18 +202,15 @@ async function sendBookingWhatsApp(recipient, context) {
             retryable: false,
         };
     }
-    let metaToken = "";
-    let metaPhoneId = "";
+    let aisensyKey = "";
     let twilioSid = "";
     let twilioToken = "";
     let twilioFrom = "";
     try {
-        metaToken = secrets_js_1.whatsappAccessToken.value() || process.env.WHATSAPP_ACCESS_TOKEN || "";
-        metaPhoneId = secrets_js_1.whatsappPhoneNumberId.value() || process.env.WHATSAPP_PHONE_NUMBER_ID || "";
+        aisensyKey = secrets_js_1.aisensyApiKey.value() || process.env.AISENSY_API_KEY || "";
     }
     catch {
-        metaToken = process.env.WHATSAPP_ACCESS_TOKEN || "";
-        metaPhoneId = process.env.WHATSAPP_PHONE_NUMBER_ID || "";
+        aisensyKey = process.env.AISENSY_API_KEY || "";
     }
     try {
         twilioSid = secrets_js_1.twilioAccountSid.value() || process.env.TWILIO_ACCOUNT_SID || "";
@@ -62,58 +222,17 @@ async function sendBookingWhatsApp(recipient, context) {
         twilioToken = process.env.TWILIO_AUTH_TOKEN || "";
         twilioFrom = process.env.TWILIO_FROM_NUMBER || "";
     }
-    const messageText = (0, templates_js_1.buildBookingWhatsAppMessage)(recipient, context);
-    // Priority 1: Meta WhatsApp Cloud API
-    if (metaToken && metaPhoneId) {
-        try {
-            const response = await fetch(`https://graph.facebook.com/v21.0/${metaPhoneId}/messages`, {
-                method: "POST",
-                signal: AbortSignal.timeout(15000),
-                headers: {
-                    Authorization: `Bearer ${metaToken}`,
-                    "Content-Type": "application/json",
-                    Accept: "application/json",
-                },
-                body: JSON.stringify({
-                    messaging_product: "whatsapp",
-                    recipient_type: "individual",
-                    to: phone.replace(/^\+/, ""), // Meta expects country code + number without leading '+'
-                    type: "text",
-                    text: {
-                        preview_url: true,
-                        body: messageText,
-                    },
-                }),
-            });
-            const result = (await response.json().catch(() => null));
-            if (response.ok && result?.messages?.[0]?.id) {
-                return {
-                    status: "ACCEPTED",
-                    provider: "meta_whatsapp",
-                    providerMessageId: result.messages[0].id,
-                };
-            }
-            const errorMessage = result?.error?.message || `Meta WhatsApp API HTTP ${response.status}`;
-            const isRetryable = response.status === 429 || response.status >= 500;
-            return {
-                status: isRetryable ? "RETRY_PENDING" : "FAILED",
-                provider: "meta_whatsapp",
-                errorReason: errorMessage,
-                retryable: isRetryable,
-            };
-        }
-        catch (err) {
-            return {
-                status: "RETRY_PENDING",
-                provider: "meta_whatsapp",
-                errorReason: err instanceof Error ? err.message : "Meta WhatsApp request timed out",
-                retryable: true,
-            };
-        }
+    // Priority 1: AiSensy WhatsApp API
+    if (aisensyKey) {
+        return sendViaAiSensy(recipient, context, phone, aisensyKey, eventType);
     }
-    // Priority 2: Twilio WhatsApp
+    // Priority 2: Twilio WhatsApp (Fallback if configured)
     if (twilioSid && twilioToken && twilioFrom) {
         try {
+            const isCancelled = eventType === "booking_cancelled";
+            const messageText = isCancelled
+                ? (0, templates_js_1.buildCancellationWhatsAppMessage)(recipient, context)
+                : (0, templates_js_1.buildBookingWhatsAppMessage)(recipient, context);
             const fromNumber = twilioFrom.startsWith("whatsapp:") ? twilioFrom : `whatsapp:${twilioFrom}`;
             const toNumber = `whatsapp:${phone}`;
             const form = new URLSearchParams({
@@ -157,8 +276,8 @@ async function sendBookingWhatsApp(recipient, context) {
     // Fallback: No credentials configured
     return {
         status: "FAILED",
-        provider: "meta_whatsapp",
-        errorReason: "WhatsApp credentials not configured. Please set WHATSAPP_ACCESS_TOKEN and WHATSAPP_PHONE_NUMBER_ID in Firebase secrets.",
+        provider: "aisensy",
+        errorReason: "WhatsApp credentials not configured. Please set AISENSY_API_KEY (and AISENSY_CAMPAIGN_NAME) in Firebase secrets or environment variables.",
         retryable: false,
     };
 }

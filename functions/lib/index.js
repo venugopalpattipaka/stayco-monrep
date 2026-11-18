@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.adminOperation = exports.expireBookingHolds = exports.razorpayWebhook = exports.verifyBookingPayment = exports.decideBookingRequest = exports.createBooking = exports.quoteStay = exports.setUserRole = exports.createSupportCase = exports.assignOwnerRecordId = exports.assignPropertyRecordId = exports.queueAdminSupportEmails = exports.queueAdminHostEmails = exports.notifyPendingPropertyChanges = exports.queueAdminPropertyEmails = exports.deliverWorkflowEmails = exports.scheduleStayEmails = exports.queuePaymentEmails = exports.queueBookingEmails = exports.queueWelcomeEmails = exports.manageEmailTemplates = exports.sendAdminTestEmail = exports.serviceCities = exports.adminWorkspace = exports.ownerAvailabilityBlock = exports.inventoryCommand = exports.manageUnitCatalogue = exports.mediaUpload = exports.unitDetails = exports.hostPayouts = exports.verifyEmailOtp = exports.requestEmailOtp = exports.checkInBooking = exports.couponCommand = exports.processIndividualRefunds = exports.individualBooking = exports.ownerUnitBookingControl = exports.assignGuestRecordId = exports.assignBookingReference = void 0;
+exports.adminOperation = exports.expireBookingHolds = exports.razorpayWebhook = exports.verifyBookingPayment = exports.decideBookingRequest = exports.createBooking = exports.quoteStay = exports.setUserRole = exports.createSupportCase = exports.assignOwnerRecordId = exports.assignPropertyRecordId = exports.queueAdminSupportEmails = exports.queueAdminHostEmails = exports.notifyPendingPropertyChanges = exports.queueAdminPropertyEmails = exports.deliverWorkflowEmails = exports.scheduleStayEmails = exports.queuePaymentEmails = exports.queueBookingEmails = exports.queueWelcomeEmails = exports.manageEmailTemplates = exports.sendAdminTestEmail = exports.serviceCities = exports.adminWorkspace = exports.ownerAvailabilityBlock = exports.inventoryCommand = exports.manageUnitCatalogue = exports.mediaUpload = exports.unitDetails = exports.deliverNotificationOutboxJob = exports.hostPayouts = exports.verifyEmailOtp = exports.requestEmailOtp = exports.checkInBooking = exports.couponCommand = exports.processIndividualRefunds = exports.individualBooking = exports.ownerUnitBookingControl = exports.assignGuestRecordId = exports.assignBookingReference = void 0;
 exports.propertyPrefix = propertyPrefix;
 const app_1 = require("firebase-admin/app");
 const auth_1 = require("firebase-admin/auth");
@@ -18,6 +18,7 @@ const client_s3_1 = require("@aws-sdk/client-s3");
 const node_crypto_1 = require("node:crypto");
 const razorpay_1 = __importDefault(require("razorpay"));
 const zod_1 = require("zod");
+const logger_1 = require("firebase-functions/logger");
 const submittedUnits_js_1 = require("./domain/submittedUnits.js");
 const mediaMigration_js_1 = require("./mediaMigration.js");
 const unitBookingControl_js_1 = require("./unitBookingControl.js");
@@ -31,6 +32,7 @@ Object.defineProperty(exports, "ownerUnitBookingControl", { enumerable: true, ge
 const paymentSecrets_js_1 = require("./paymentSecrets.js");
 const individualBookingApi_js_1 = require("./individualBookingApi.js");
 const notifications_js_1 = require("./notifications.js");
+const index_js_1 = require("./notifications/index.js");
 const checkIn_js_1 = require("./checkIn.js");
 var individualBookingApi_js_2 = require("./individualBookingApi.js");
 Object.defineProperty(exports, "individualBooking", { enumerable: true, get: function () { return individualBookingApi_js_2.individualBooking; } });
@@ -44,6 +46,8 @@ Object.defineProperty(exports, "requestEmailOtp", { enumerable: true, get: funct
 Object.defineProperty(exports, "verifyEmailOtp", { enumerable: true, get: function () { return authOtp_js_1.verifyEmailOtp; } });
 var payouts_js_1 = require("./payouts.js");
 Object.defineProperty(exports, "hostPayouts", { enumerable: true, get: function () { return payouts_js_1.hostPayouts; } });
+var index_js_2 = require("./notifications/index.js");
+Object.defineProperty(exports, "deliverNotificationOutboxJob", { enumerable: true, get: function () { return index_js_2.deliverNotificationOutboxJob; } });
 (0, app_1.initializeApp)();
 const r2AccountId = (0, params_1.defineSecret)("R2_ACCOUNT_ID");
 const r2AccessKeyId = (0, params_1.defineSecret)("R2_ACCESS_KEY_ID");
@@ -895,6 +899,12 @@ async function confirmPayment(bookingId, orderId, paymentId, source) {
             (0, notifications_js_1.notify)(booking.guestId, "Booking confirmed", "Your payment was verified and your stay is confirmed."),
             (0, notifications_js_1.notify)(booking.ownerId, "Booking confirmed", "A guest payment was verified for one of your stays."),
         ]);
+        try {
+            await (0, index_js_1.enqueueBookingNotifications)(db, bookingId, `direct_${bookingId}_${Date.now()}`);
+        }
+        catch (err) {
+            (0, logger_1.warn)("Recoverable booking notification outbox enqueue failure", { bookingId, error: String(err) });
+        }
     }
     else if (outcome.status === "refund_pending") {
         await event(db, bookingId, booking, "payment_processing", "refund_pending", "system", "hold_expired_refund_queued", { source, paymentId });

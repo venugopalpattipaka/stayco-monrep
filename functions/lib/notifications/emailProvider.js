@@ -5,7 +5,7 @@ const environmentSafety_js_1 = require("../environmentSafety.js");
 const email_js_1 = require("../email.js");
 const secrets_js_1 = require("./secrets.js");
 const templates_js_1 = require("./templates.js");
-async function sendBookingEmail(recipient, context) {
+async function sendBookingEmail(recipient, context, eventType = "booking_confirmed") {
     if (!recipient.email || !recipient.email.includes("@")) {
         return {
             status: "FAILED",
@@ -38,8 +38,15 @@ async function sendBookingEmail(recipient, context) {
             retryable: false,
         };
     }
-    const { subject, htmlContent, textContent } = (0, templates_js_1.buildBookingEmailContent)(recipient, context);
+    const isCancelled = eventType === "booking_cancelled";
+    const { subject, htmlContent, textContent } = isCancelled
+        ? (0, templates_js_1.buildCancellationEmailContent)(recipient, context)
+        : (0, templates_js_1.buildBookingEmailContent)(recipient, context);
     try {
+        const senderEmail = process.env.BREVO_SENDER_EMAIL?.trim() || "bookings@staycationinfra.com";
+        const senderName = process.env.BREVO_SENDER_NAME?.trim() || "StayCo";
+        const replyToEmail = process.env.BREVO_REPLY_TO_EMAIL?.trim() || "support@staycationinfra.com";
+        const targetEmail = (process.env.BREVO_OVERRIDE_RECIPIENT?.trim() || recipient.email).trim();
         const response = await fetch("https://api.brevo.com/v3/smtp/email", {
             method: "POST",
             signal: AbortSignal.timeout(15000),
@@ -49,13 +56,13 @@ async function sendBookingEmail(recipient, context) {
                 Accept: "application/json",
             },
             body: JSON.stringify({
-                sender: { name: "StayCo", email: "bookings@staycationinfra.com" },
-                replyTo: { name: "StayCo", email: "support@staycationinfra.com" },
-                to: [{ email: recipient.email.trim(), name: recipient.name || undefined }],
+                sender: { name: senderName, email: senderEmail },
+                replyTo: { name: senderName, email: replyToEmail },
+                to: [{ email: targetEmail, name: recipient.name || undefined }],
                 subject,
                 htmlContent,
                 textContent,
-                tags: ["stayco-booking-confirmation", recipient.role],
+                tags: [isCancelled ? "stayco-booking-cancellation" : "stayco-booking-confirmation", recipient.role],
             }),
         });
         const result = (await response.json().catch(() => null));

@@ -2,7 +2,7 @@ import { getAuth } from "firebase-admin/auth";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { onDocumentWritten } from "firebase-functions/firestore";
 import { notifyIndividualConfirmation } from "./notifications.js";
-import { enqueueBookingNotifications, deliverAllPendingNotifications } from "./notifications/index.js";
+import { enqueueBookingNotifications, enqueueBookingCancellationNotifications, deliverAllPendingNotifications } from "./notifications/index.js";
 import { onSchedule } from "firebase-functions/scheduler";
 import { onCall, HttpsError } from "firebase-functions/https";
 import { defineSecret } from "firebase-functions/params";
@@ -243,6 +243,13 @@ export const queueBookingEmails = onDocumentWritten(
       booking.paymentStatus === "paid"
     ) {
       await enqueueBookingNotifications(getFirestore(), event.params.id, event.id);
+    }
+
+    // Multi-channel cancellation notifications: Email & WhatsApp triggered when booking transitions to cancelled
+    const isCancelledStatus = ["cancelled", "refund_pending", "cancelled_by_guest", "cancelled_by_owner"].includes(booking.status);
+    const wasCancelledStatus = ["cancelled", "refund_pending", "cancelled_by_guest", "cancelled_by_owner"].includes(before?.status ?? "");
+    if (isCancelledStatus && !wasCancelledStatus) {
+      await enqueueBookingCancellationNotifications(getFirestore(), event.params.id, event.id);
     }
 
     if (!(await active(event.time))) return;

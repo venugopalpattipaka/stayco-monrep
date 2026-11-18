@@ -2,9 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import {
+  generateAutomatedHostReply,
   sendBookingMessage,
   subscribeToBookingMessages,
   type BookingChatMessage,
+  type PropertyChatContext,
 } from "@/services/chatService";
 import { ArrowLeft, Home, Loader2, MessageSquare, Send, X } from "lucide-react";
 import { toast } from "sonner";
@@ -19,6 +21,7 @@ export interface BookingChatDrawerProps {
   currentUserRole: "guest" | "owner" | "host" | "admin";
   recipientId: string;
   recipientName: string;
+  propertyDetails?: PropertyChatContext;
   onClose: () => void;
 }
 
@@ -32,11 +35,13 @@ export function BookingChatDrawer({
   currentUserRole,
   recipientId,
   recipientName,
+  propertyDetails,
   onClose,
 }: BookingChatDrawerProps) {
   const [messages, setMessages] = useState<BookingChatMessage[]>([]);
   const [inputText, setInputText] = useState("");
   const [sending, setSending] = useState(false);
+  const [isTyping, setIsTyping] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -92,6 +97,33 @@ export function BookingChatDrawer({
         currentUserName,
         currentUserRole,
       );
+
+      // Automated instant assistant for guest messages
+      if (currentUserRole === "guest") {
+        setIsTyping(true);
+        setTimeout(async () => {
+          try {
+            const autoReply = generateAutomatedHostReply(
+              textToSend,
+              propertyName,
+              propertyDetails,
+            );
+            await sendBookingMessage(
+              bookingId,
+              propertyId,
+              currentUserId,
+              autoReply,
+              recipientId || "host_assistant",
+              `${recipientName || "Host"} (Assistant)`,
+              "host",
+            );
+          } catch {
+            // Ignore non-critical background auto-reply write failure
+          } finally {
+            setIsTyping(false);
+          }
+        }, 750);
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Failed to send message.");
       setInputText(textToSend);
@@ -227,6 +259,18 @@ export function BookingChatDrawer({
                 </div>
               );
             })
+          )}
+          {isTyping && (
+            <div className="flex flex-col items-start animate-in fade-in duration-200">
+              <div className="rounded-2xl rounded-bl-xs bg-white px-3.5 py-2 shadow-2xs border border-slate-200/80 flex items-center gap-2 text-xs text-slate-500">
+                <span className="font-medium text-slate-600">{recipientName || "Host"} is typing</span>
+                <span className="inline-flex gap-1 items-center">
+                  <span className="size-1.5 rounded-full bg-blue-600 animate-bounce [animation-delay:-0.3s]" />
+                  <span className="size-1.5 rounded-full bg-blue-600 animate-bounce [animation-delay:-0.15s]" />
+                  <span className="size-1.5 rounded-full bg-blue-600 animate-bounce" />
+                </span>
+              </div>
+            </div>
           )}
           <div ref={messagesEndRef} />
         </div>

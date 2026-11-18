@@ -8,6 +8,7 @@ const zod_1 = require("zod");
 const validation_js_1 = require("./domain/validation.js");
 const inventoryService_js_1 = require("./inventoryService.js");
 const notifications_js_1 = require("./notifications.js");
+const index_js_1 = require("./notifications/index.js");
 const logger_1 = require("firebase-functions/logger");
 const checkIn_js_1 = require("./checkIn.js");
 const coupons_js_1 = require("./coupons.js");
@@ -811,6 +812,15 @@ class IndividualBookingService {
                     bookingId,
                 });
             }
+            try {
+                await (0, index_js_1.enqueueBookingNotifications)(this.db, bookingId, `direct_${bookingId}_${Date.now()}`);
+            }
+            catch (err) {
+                (0, logger_1.warn)("Recoverable booking notification outbox enqueue failure", {
+                    bookingId,
+                    error: String(err),
+                });
+            }
         }
         return outcome;
     }
@@ -866,7 +876,7 @@ class IndividualBookingService {
     }
     async cancel(bookingId, preview = false) {
         validation_js_1.documentIdSchema.parse(bookingId);
-        return this.db.runTransaction(async (tx) => {
+        const result = await this.db.runTransaction(async (tx) => {
             const ref = this.db.doc(`bookings/${bookingId}`);
             const booking = (await tx.get(ref)).data() ?? {};
             this.access(booking);
@@ -918,6 +928,12 @@ class IndividualBookingService {
             this.event(tx, bookingId, booking, status);
             return { status, refundAmount };
         });
+        if (!preview && (result.status === "cancelled" || result.status === "refund_pending")) {
+            void (0, index_js_1.enqueueBookingCancellationNotifications)(this.db, bookingId, `direct_cancel_${bookingId}_${Date.now()}`).catch((err) => {
+                (0, logger_1.warn)("Async direct cancellation notification error", { bookingId, error: String(err) });
+            });
+        }
+        return result;
     }
     async processRefund(bookingId) {
         if (!administrator(this.actor.role))

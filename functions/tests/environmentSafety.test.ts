@@ -42,6 +42,18 @@ describe("staging delivery isolation", () => {
     vi.stubEnv("EMAIL_DELIVERY_DISABLED", "false");
     expect(() => assertEmailDeliveryAllowed()).toThrow("disabled");
   });
+  it("allows live delivery when explicit override or configured Brevo key with disabled=false is set", () => {
+    vi.stubEnv("GCLOUD_PROJECT", "stayo-staging");
+    vi.stubEnv("EMAIL_DELIVERY_DISABLED", "false");
+    vi.stubEnv("ALLOW_LIVE_EMAIL_DELIVERY", "true");
+    expect(emailDeliveryBlocked()).toBe(false);
+    expect(() => assertEmailDeliveryAllowed()).not.toThrow();
+
+    vi.stubEnv("ALLOW_LIVE_EMAIL_DELIVERY", "");
+    vi.stubEnv("BREVO_API_KEY", "xkeysib-test");
+    expect(emailDeliveryBlocked()).toBe(false);
+    expect(() => assertEmailDeliveryAllowed()).not.toThrow();
+  });
   it("blocks admin tests before authentication or provider access", async () => {
     vi.stubEnv("GCLOUD_PROJECT", "stayo-staging");
     const fetchSpy = vi.spyOn(globalThis, "fetch");

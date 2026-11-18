@@ -4,7 +4,7 @@ exports.sendBookingSms = sendBookingSms;
 const secrets_js_1 = require("./secrets.js");
 const whatsappProvider_js_1 = require("./whatsappProvider.js");
 const templates_js_1 = require("./templates.js");
-async function sendBookingSms(recipient, context) {
+async function sendBookingSms(recipient, context, eventType = "booking_confirmed") {
     const phone = (0, whatsappProvider_js_1.normalizePhoneNumber)(recipient.phone);
     if (!phone) {
         return {
@@ -34,7 +34,8 @@ async function sendBookingSms(recipient, context) {
     catch {
         msg91Key = process.env.MSG91_AUTH_KEY || "";
     }
-    const messageText = (0, templates_js_1.buildBookingSmsMessage)(context);
+    const isCancelled = eventType === "booking_cancelled";
+    const messageText = isCancelled ? (0, templates_js_1.buildCancellationSmsMessage)(context) : (0, templates_js_1.buildBookingSmsMessage)(context);
     // Priority 1: Twilio SMS Gateway
     if (twilioSid && twilioToken && twilioFrom) {
         try {
