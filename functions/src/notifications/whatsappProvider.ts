@@ -116,13 +116,13 @@ async function sendViaAiSensy(
   const isCancelled = eventType === "booking_cancelled";
   const campaignName = isCancelled
     ? (recipient.role === "host"
-        ? process.env.AISENSY_HOST_CANCELLATION || process.env.AISENSY_HOST_CANCEL_CAMPAIGN_NAME
+        ? process.env.AISENSY_HOST_CANCELLATION || process.env.AISENSY_HOST_CANCEL_CAMPAIGN_NAME || "HOST_CANCELLATION"
         : undefined) ||
       process.env.AISENSY_BOOKING_CANCELLED ||
       process.env.AISENSY_CANCEL_CAMPAIGN_NAME ||
       "BOOKING_CANCELLED"
     : (recipient.role === "host"
-        ? process.env.AISENSY_HOST_NEW_BOOKING || process.env.AISENSY_HOST_CAMPAIGN_NAME
+        ? process.env.AISENSY_HOST_NEW_BOOKING || process.env.AISENSY_HOST_CAMPAIGN_NAME || "HOST_NEW_BOOKING"
         : undefined) ||
       process.env.AISENSY_BOOKING_CONFIRMED ||
       process.env.AISENSY_CAMPAIGN_NAME ||

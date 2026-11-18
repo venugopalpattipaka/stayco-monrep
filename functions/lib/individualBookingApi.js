@@ -13,6 +13,7 @@ const logger_1 = require("firebase-functions/logger");
 const scheduler_1 = require("firebase-functions/scheduler");
 const razorpay_1 = __importDefault(require("razorpay"));
 const paymentSecrets_js_1 = require("./paymentSecrets.js");
+const secrets_js_1 = require("./notifications/secrets.js");
 const zod_1 = require("zod");
 const individualBooking_js_1 = require("./individualBooking.js");
 const validation_js_1 = require("./domain/validation.js");
@@ -89,7 +90,7 @@ async function getCachedProperty(propertyId) {
 }
 exports.individualBooking = (0, https_1.onCall)({
     region: "asia-south1",
-    secrets: paymentSecrets_js_1.paymentSecrets,
+    secrets: [...paymentSecrets_js_1.paymentSecrets, ...secrets_js_1.allNotificationSecrets],
     minInstances: 1,
     memory: "512MiB",
     timeoutSeconds: 30,

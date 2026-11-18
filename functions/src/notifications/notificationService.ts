@@ -167,7 +167,20 @@ export async function enqueueBookingNotifications(
 
     await db.runTransaction(async (tx: Transaction) => {
       const snap = await tx.get(docRef);
-      if (snap.exists) return; // Idempotent check: already queued
+      if (snap.exists) {
+        const existing = snap.data() as NotificationOutboxRecord;
+        if (existing.status !== "FAILED") return; // Succeeded or in-progress, skip
+        // If previously failed (e.g. before credentials were bound), reset to PENDING for retry
+        tx.update(docRef, {
+          status: "PENDING",
+          attemptCount: 0,
+          errorReason: null,
+          context,
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+        queuedIds.push(recordId);
+        return;
+      }
 
       const record: NotificationOutboxRecord = {
         id: recordId,

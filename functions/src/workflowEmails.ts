@@ -2,7 +2,7 @@ import { getAuth } from "firebase-admin/auth";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { onDocumentWritten } from "firebase-functions/firestore";
 import { notifyIndividualConfirmation } from "./notifications.js";
-import { enqueueBookingNotifications, enqueueBookingCancellationNotifications, deliverAllPendingNotifications } from "./notifications/index.js";
+import { enqueueBookingNotifications, enqueueBookingCancellationNotifications, deliverAllPendingNotifications, allNotificationSecrets } from "./notifications/index.js";
 import { onSchedule } from "firebase-functions/scheduler";
 import { onCall, HttpsError } from "firebase-functions/https";
 import { defineSecret } from "firebase-functions/params";
@@ -226,7 +226,7 @@ export const queueWelcomeEmails = onDocumentWritten(
   },
 );
 export const queueBookingEmails = onDocumentWritten(
-  { document: "bookings/{id}", region, retry: true },
+  { document: "bookings/{id}", region, retry: true, secrets: allNotificationSecrets },
   async (event) => {
     if (!event.data?.after.exists) return;
     // In-app delivery is independent of the email switch and rechecks current booking state.

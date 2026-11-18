@@ -29,7 +29,11 @@ export { couponCommand } from "./coupons.js";
 export { checkInBooking } from "./checkIn.js";
 export { requestEmailOtp, verifyEmailOtp } from "./authOtp.js";
 export { hostPayouts } from "./payouts.js";
-export { deliverNotificationOutboxJob } from "./notifications/index.js";
+export {
+  deliverNotificationOutboxJob,
+  sendTestWhatsAppNotification,
+  sendTestEmailNotification,
+} from "./notifications/index.js";
 
 initializeApp();
 const r2AccountId = defineSecret("R2_ACCOUNT_ID");

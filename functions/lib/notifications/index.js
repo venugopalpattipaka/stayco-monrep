@@ -14,11 +14,14 @@ var __exportStar = (this && this.__exportStar) || function(m, exports) {
     for (var p in m) if (p !== "default" && !Object.prototype.hasOwnProperty.call(exports, p)) __createBinding(exports, m, p);
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.deliverNotificationOutboxJob = void 0;
+exports.sendTestEmailNotification = exports.sendTestWhatsAppNotification = exports.deliverNotificationOutboxJob = void 0;
 const scheduler_1 = require("firebase-functions/scheduler");
+const https_1 = require("firebase-functions/https");
 const firestore_1 = require("firebase-admin/firestore");
 const secrets_js_1 = require("./secrets.js");
 const notificationService_js_1 = require("./notificationService.js");
+const whatsappProvider_js_1 = require("./whatsappProvider.js");
+const emailProvider_js_1 = require("./emailProvider.js");
 const region = "asia-south1";
 __exportStar(require("./types.js"), exports);
 __exportStar(require("./secrets.js"), exports);
@@ -37,4 +40,62 @@ exports.deliverNotificationOutboxJob = (0, scheduler_1.onSchedule)({
 }, async () => {
     const db = (0, firestore_1.getFirestore)();
     await (0, notificationService_js_1.deliverAllPendingNotifications)(db);
+});
+/** Callable test function to send a test WhatsApp message via live AiSensy */
+exports.sendTestWhatsAppNotification = (0, https_1.onCall)({
+    region,
+    secrets: secrets_js_1.allNotificationSecrets,
+}, async (request) => {
+    const phone = String(request.data?.phone || "").trim();
+    if (!phone) {
+        throw new https_1.HttpsError("invalid-argument", "Phone number is required");
+    }
+    const recipient = {
+        role: "guest",
+        name: String(request.data?.name || "Test Guest"),
+        phone,
+    };
+    const context = {
+        bookingId: "test_b_001",
+        bookingReference: "STAY-TEST-001",
+        propertyName: "Vruksha Vihaar Nature Stay",
+        unitName: "1 BHK Cottage",
+        checkIn: "2026-12-01",
+        checkOut: "2026-12-03",
+        guestCount: 2,
+        totalAmountRupees: 5000,
+        paymentStatus: "paid",
+        bookingDetailsUrl: "https://stayo-staging.web.app",
+        supportEmail: "support@staycationinfra.com",
+    };
+    return await (0, whatsappProvider_js_1.sendBookingWhatsApp)(recipient, context, "booking_confirmed");
+});
+/** Callable test function to send a test Booking Confirmation Email via Brevo */
+exports.sendTestEmailNotification = (0, https_1.onCall)({
+    region,
+    secrets: secrets_js_1.allNotificationSecrets,
+}, async (request) => {
+    const email = String(request.data?.email || "").trim();
+    if (!email) {
+        throw new https_1.HttpsError("invalid-argument", "Email address is required");
+    }
+    const recipient = {
+        role: "guest",
+        name: String(request.data?.name || "Test Guest"),
+        email,
+    };
+    const context = {
+        bookingId: "test_b_001",
+        bookingReference: "STAY-TEST-001",
+        propertyName: "Vruksha Vihaar Nature Stay",
+        unitName: "1 BHK Cottage",
+        checkIn: "2026-12-01",
+        checkOut: "2026-12-03",
+        guestCount: 2,
+        totalAmountRupees: 5000,
+        paymentStatus: "paid",
+        bookingDetailsUrl: "https://stayo-staging.web.app",
+        supportEmail: "support@staycationinfra.com",
+    };
+    return await (0, emailProvider_js_1.sendBookingEmail)(recipient, context, "booking_confirmed");
 });

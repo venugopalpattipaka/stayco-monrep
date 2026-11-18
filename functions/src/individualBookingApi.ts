@@ -5,6 +5,7 @@ import { info } from "firebase-functions/logger";
 import { onSchedule } from "firebase-functions/scheduler";
 import Razorpay from "razorpay";
 import { paymentSecrets } from "./paymentSecrets.js";
+import { allNotificationSecrets } from "./notifications/secrets.js";
 import { z } from "zod";
 import {
   IndividualBookingService,
@@ -88,7 +89,7 @@ async function getCachedProperty(propertyId: string): Promise<Record<string, any
 export const individualBooking = onCall(
   {
     region: "asia-south1",
-    secrets: paymentSecrets,
+    secrets: [...paymentSecrets, ...allNotificationSecrets],
     minInstances: 1,
     memory: "512MiB",
     timeoutSeconds: 30,

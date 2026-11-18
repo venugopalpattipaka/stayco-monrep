@@ -18,7 +18,14 @@ export async function sendBookingEmail(
     };
   }
 
-  if (emailDeliveryBlocked()) {
+  let apiKey = "";
+  try {
+    apiKey = brevoApiKey.value() || process.env.BREVO_API_KEY || "";
+  } catch {
+    apiKey = process.env.BREVO_API_KEY || "";
+  }
+
+  if (emailDeliveryBlocked(Boolean(apiKey))) {
     return {
       status: "ACCEPTED",
       provider: "brevo_mock_environment_safety",
@@ -26,13 +33,6 @@ export async function sendBookingEmail(
       errorReason: "Email delivery isolated in staging/test environment.",
       retryable: false,
     };
-  }
-
-  let apiKey = "";
-  try {
-    apiKey = brevoApiKey.value() || process.env.BREVO_API_KEY || "";
-  } catch {
-    apiKey = process.env.BREVO_API_KEY || "";
   }
 
   if (!apiKey) {

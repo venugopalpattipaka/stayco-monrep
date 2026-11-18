@@ -22,13 +22,14 @@ function projectId() {
         return "";
     }
 }
-function emailDeliveryBlocked() {
+function emailDeliveryBlocked(hasApiKey = false) {
     if (process.env.EMAIL_DELIVERY_DISABLED === "true") {
         return true;
     }
     if (process.env.ALLOW_LIVE_EMAIL_DELIVERY === "true" ||
         process.env.ALLOW_STAGING_EMAIL === "true" ||
-        (Boolean(process.env.BREVO_API_KEY) && process.env.EMAIL_DELIVERY_DISABLED === "false")) {
+        (hasApiKey && process.env.EMAIL_DELIVERY_DISABLED !== "true") ||
+        (Boolean(process.env.BREVO_API_KEY) && process.env.EMAIL_DELIVERY_DISABLED !== "true")) {
         return false;
     }
     return (!projectId() ||

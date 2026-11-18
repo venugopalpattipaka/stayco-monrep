@@ -181,7 +181,7 @@ exports.queueWelcomeEmails = (0, firestore_2.onDocumentWritten)({ document: "use
     if (role === "owner" && (!before || before.role !== "owner"))
         await enqueue("welcome_host", account.uid, "welcome");
 });
-exports.queueBookingEmails = (0, firestore_2.onDocumentWritten)({ document: "bookings/{id}", region, retry: true }, async (event) => {
+exports.queueBookingEmails = (0, firestore_2.onDocumentWritten)({ document: "bookings/{id}", region, retry: true, secrets: index_js_1.allNotificationSecrets }, async (event) => {
     if (!event.data?.after.exists)
         return;
     // In-app delivery is independent of the email switch and rechecks current booking state.

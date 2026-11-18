@@ -14,7 +14,14 @@ async function sendBookingEmail(recipient, context, eventType = "booking_confirm
             retryable: false,
         };
     }
-    if ((0, environmentSafety_js_1.emailDeliveryBlocked)()) {
+    let apiKey = "";
+    try {
+        apiKey = secrets_js_1.brevoApiKey.value() || process.env.BREVO_API_KEY || "";
+    }
+    catch {
+        apiKey = process.env.BREVO_API_KEY || "";
+    }
+    if ((0, environmentSafety_js_1.emailDeliveryBlocked)(Boolean(apiKey))) {
         return {
             status: "ACCEPTED",
             provider: "brevo_mock_environment_safety",
@@ -22,13 +29,6 @@ async function sendBookingEmail(recipient, context, eventType = "booking_confirm
             errorReason: "Email delivery isolated in staging/test environment.",
             retryable: false,
         };
-    }
-    let apiKey = "";
-    try {
-        apiKey = secrets_js_1.brevoApiKey.value() || process.env.BREVO_API_KEY || "";
-    }
-    catch {
-        apiKey = process.env.BREVO_API_KEY || "";
     }
     if (!apiKey) {
         return {

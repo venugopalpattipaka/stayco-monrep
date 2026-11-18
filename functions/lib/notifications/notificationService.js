@@ -135,8 +135,21 @@ async function enqueueBookingNotifications(db, bookingId, eventId, autoDispatch 
         const docRef = db.doc(`notificationOutbox/${recordId}`);
         await db.runTransaction(async (tx) => {
             const snap = await tx.get(docRef);
-            if (snap.exists)
-                return; // Idempotent check: already queued
+            if (snap.exists) {
+                const existing = snap.data();
+                if (existing.status !== "FAILED")
+                    return; // Succeeded or in-progress, skip
+                // If previously failed (e.g. before credentials were bound), reset to PENDING for retry
+                tx.update(docRef, {
+                    status: "PENDING",
+                    attemptCount: 0,
+                    errorReason: null,
+                    context,
+                    updatedAt: firestore_1.FieldValue.serverTimestamp(),
+                });
+                queuedIds.push(recordId);
+                return;
+            }
             const record = {
                 id: recordId,
                 bookingId,
