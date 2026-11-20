@@ -5,6 +5,7 @@ import {
   BarChart3,
   Building2,
   CalendarCheck2,
+  Clock,
   CreditCard,
   FileText,
   FolderKanban,
@@ -110,6 +111,20 @@ export const adminNavigation: AdminNavigationItem[] = [
     to: "/admin/reconciliation",
     permission: "payments.read",
     icon: Scale,
+    section: "Finance & Revenue",
+  },
+  {
+    label: "Subscriptions",
+    to: "/admin/subscriptions",
+    permission: "payments.read",
+    icon: CreditCard,
+    section: "Finance & Revenue",
+  },
+  {
+    label: "Trial Queue",
+    to: "/admin/trials",
+    permission: "owners.read",
+    icon: Clock,
     section: "Finance & Revenue",
   },
   {

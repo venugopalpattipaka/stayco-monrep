@@ -1,3 +1,4 @@
+import { useState, useEffect } from "react";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { OwnerShell } from "@/layouts/OwnerShell";
 import { useOwnerPropertiesQuery, useOwnerBookingsQuery } from "@/hooks/useOwnerQueries";
@@ -17,13 +18,40 @@ import {
   TrendingUp,
   UserCheck,
   Users,
+  Sparkles,
+  ShieldCheck,
+  CreditCard,
+  Percent,
+  ChevronRight,
+  ListChecks,
 } from "lucide-react";
+import { getHostSubscription, calculateDaysRemaining } from "@/services/subscriptionService";
+import { SUBSCRIPTION_PLANS } from "@/services/subscriptionPlans";
+import type { HostSubscriptionDocument } from "@/types/subscription";
 
 export function OwnerDashboardPage() {
   const { user } = useAuth();
   const { data: properties = [], isLoading: propertiesLoading } = useOwnerPropertiesQuery(user?.uid);
   const { data: bookings = [], isLoading: bookingsLoading } = useOwnerBookingsQuery(user?.uid);
+  const [subscription, setSubscription] = useState<HostSubscriptionDocument | null>(null);
+  const [subLoading, setSubLoading] = useState(true);
   const loading = propertiesLoading || bookingsLoading;
+
+  useEffect(() => {
+    if (!user) return;
+    let isMounted = true;
+    getHostSubscription(user.uid)
+      .then((sub) => {
+        if (isMounted) setSubscription(sub);
+      })
+      .catch(() => undefined)
+      .finally(() => {
+        if (isMounted) setSubLoading(false);
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, [user]);
 
   const today = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Kolkata",
@@ -38,10 +66,26 @@ export function OwnerDashboardPage() {
   const upcomingDepartures = confirmed.filter((booking) => booking.checkOut >= today);
 
   const gross = confirmed.reduce((total, booking) => total + (booking.totalAmount || 0), 0);
-  const commission = Math.round(gross * 0.08);
-  const estimatedPayout = gross - commission;
+  // Zero StayCo Booking Commission Policy (100% host payout)
+  const commission = 0;
+  const estimatedPayout = gross;
 
   const hostName = user?.displayName || user?.email?.split("@")[0] || "Host";
+
+  // Trial calculations
+  const isTrial = !subscription || subscription.status === "trialing";
+  const planConfig = SUBSCRIPTION_PLANS[subscription?.planId || "growth"];
+  const daysRemaining = subscription ? calculateDaysRemaining(subscription) : 60;
+  const daysUsed = Math.max(0, 60 - daysRemaining);
+  const progressPercent = Math.min(100, Math.round((daysUsed / 60) * 100));
+  const planRate = subscription?.billingCycle === "annual" ? planConfig.annualPrice : planConfig.monthlyPrice;
+  const cycleLabel = subscription?.billingCycle === "annual" ? "Annual" : "Monthly";
+
+  // Checklist items completion
+  const hasPhotos = properties.some((p) => p.images && p.images.length >= 3);
+  const hasUnits = properties.some((p) => p.units && p.units.length > 0);
+  const isPublished = properties.some((p) => p.status === "published");
+  const totalCompletedChecklist = (properties.length > 0 ? 1 : 0) + (hasPhotos ? 1 : 0) + (hasUnits ? 1 : 0) + (isPublished ? 1 : 0) + 1; // 1 for account & trial setup
 
   return (
     <OwnerShell title="Dashboard">
@@ -107,6 +151,176 @@ export function OwnerDashboardPage() {
             </Link>
           </div>
         )}
+
+        {/* Free Trial Status Card */}
+        {isTrial && (
+          <div className="overflow-hidden rounded-3xl border border-blue-200 bg-gradient-to-br from-blue-50/70 via-indigo-50/40 to-white p-5 shadow-xs sm:p-6">
+            <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+              {/* Left Column: Trial Countdown & Plan Info */}
+              <div className="space-y-3 max-w-xl">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-600 px-3 py-1 text-xs font-bold text-white shadow-xs">
+                    <Sparkles className="h-3.5 w-3.5" />
+                    60-Day Free Trial Active
+                  </span>
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-bold text-emerald-800">
+                    <Percent className="h-3 w-3" />
+                    0% StayCo Booking Commission
+                  </span>
+                </div>
+
+                <div>
+                  <div className="flex items-baseline gap-2">
+                    <h3 className="text-2xl font-extrabold text-slate-900 sm:text-3xl">
+                      {daysRemaining} Days
+                    </h3>
+                    <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                      Remaining in Free Trial
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-slate-600">
+                    {daysUsed} of 60 free trial days elapsed. No credit card or upfront charge needed during your trial period.
+                  </p>
+                </div>
+
+                {/* Trial Progress Bar */}
+                <div className="space-y-1.5">
+                  <div className="flex justify-between text-[11px] font-semibold text-slate-500">
+                    <span>Trial Progress</span>
+                    <span>{progressPercent}% elapsed</span>
+                  </div>
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-slate-200">
+                    <div
+                      className="h-full rounded-full bg-blue-600 transition-all duration-500"
+                      style={{ width: `${Math.max(5, progressPercent)}%` }}
+                    />
+                  </div>
+                </div>
+
+                {/* Plan Terms Summary */}
+                <div className="flex flex-wrap items-center gap-4 text-xs font-medium text-slate-700 pt-1">
+                  <div>
+                    <span className="text-slate-400">Selected Plan: </span>
+                    <strong className="text-slate-900">{planConfig.name} ({cycleLabel})</strong>
+                  </div>
+                  <div className="h-3 w-px bg-slate-200" />
+                  <div>
+                    <span className="text-slate-400">After Free Trial: </span>
+                    <strong className="text-slate-900">₹{planRate.toLocaleString("en-IN")}/{cycleLabel === "Annual" ? "year" : "month"} + GST</strong>
+                  </div>
+                </div>
+              </div>
+
+              {/* Right Column: Actions */}
+              <div className="flex flex-col gap-2.5 sm:flex-row lg:flex-col lg:items-end shrink-0">
+                <Link
+                  to={`/host/subscription?plan=${subscription?.planId || "growth"}&billing=${subscription?.billingCycle || "monthly"}`}
+                  className="inline-flex items-center justify-center gap-2 rounded-2xl bg-[#1b2e4b] px-5 py-3 text-xs font-bold text-white shadow-xs transition hover:bg-[#14233a] cursor-pointer"
+                >
+                  <CreditCard className="h-4 w-4 text-amber-400" />
+                  <span>Subscribe Now</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+                <Link
+                  to="/host/pricing"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-2xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50 hover:text-slate-900"
+                >
+                  <span>Compare / Change Plan</span>
+                </Link>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Onboarding Completion Checklist */}
+        <div className="rounded-3xl border border-slate-200/90 bg-white p-5 shadow-xs sm:p-6">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-amber-50 text-amber-700">
+                <ListChecks className="h-5 w-5" />
+              </div>
+              <div>
+                <h3 className="text-sm font-bold text-slate-900 sm:text-base">
+                  Host Launch Checklist
+                </h3>
+                <p className="text-xs text-slate-500">
+                  {totalCompletedChecklist} of 5 milestones ready · Complete all steps to maximize guest bookings
+                </p>
+              </div>
+            </div>
+            <Link
+              to="/host/properties"
+              className="inline-flex items-center gap-1 text-xs font-bold text-[#1b2e4b] hover:underline"
+            >
+              <span>View Listings</span>
+              <ChevronRight className="h-3 w-3" />
+            </Link>
+          </div>
+
+          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="flex items-start gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50/60 p-3.5">
+              <CheckCircle2 className="h-4 w-4 text-emerald-600 mt-0.5 shrink-0" />
+              <div>
+                <p className="text-xs font-bold text-emerald-950">1. Account & Trial</p>
+                <p className="text-[11px] text-emerald-800">60-day trial activated</p>
+              </div>
+            </div>
+
+            <div className={`flex items-start gap-2.5 rounded-2xl border p-3.5 ${
+              properties.length > 0 ? "border-emerald-200 bg-emerald-50/60" : "border-slate-200 bg-slate-50"
+            }`}>
+              {properties.length > 0 ? (
+                <CheckCircle2 className="h-4 w-4 text-emerald-600 mt-0.5 shrink-0" />
+              ) : (
+                <div className="h-4 w-4 rounded-full border-2 border-slate-400 mt-0.5 shrink-0" />
+              )}
+              <div>
+                <p className={`text-xs font-bold ${properties.length > 0 ? "text-emerald-950" : "text-slate-800"}`}>
+                  2. Property Listing
+                </p>
+                <p className={`text-[11px] ${properties.length > 0 ? "text-emerald-800" : "text-slate-500"}`}>
+                  {properties.length > 0 ? `${properties.length} property added` : "Add initial property"}
+                </p>
+              </div>
+            </div>
+
+            <div className={`flex items-start gap-2.5 rounded-2xl border p-3.5 ${
+              hasPhotos ? "border-emerald-200 bg-emerald-50/60" : "border-slate-200 bg-slate-50"
+            }`}>
+              {hasPhotos ? (
+                <CheckCircle2 className="h-4 w-4 text-emerald-600 mt-0.5 shrink-0" />
+              ) : (
+                <div className="h-4 w-4 rounded-full border-2 border-slate-400 mt-0.5 shrink-0" />
+              )}
+              <div>
+                <p className={`text-xs font-bold ${hasPhotos ? "text-emerald-950" : "text-slate-800"}`}>
+                  3. Photos & Details
+                </p>
+                <p className={`text-[11px] ${hasPhotos ? "text-emerald-800" : "text-slate-500"}`}>
+                  {hasPhotos ? "High-res photos added" : "Upload 3+ photos"}
+                </p>
+              </div>
+            </div>
+
+            <div className={`flex items-start gap-2.5 rounded-2xl border p-3.5 ${
+              isPublished ? "border-emerald-200 bg-emerald-50/60" : "border-slate-200 bg-slate-50"
+            }`}>
+              {isPublished ? (
+                <CheckCircle2 className="h-4 w-4 text-emerald-600 mt-0.5 shrink-0" />
+              ) : (
+                <div className="h-4 w-4 rounded-full border-2 border-slate-400 mt-0.5 shrink-0" />
+              )}
+              <div>
+                <p className={`text-xs font-bold ${isPublished ? "text-emerald-950" : "text-slate-800"}`}>
+                  4. Admin Approval
+                </p>
+                <p className={`text-[11px] ${isPublished ? "text-emerald-800" : "text-slate-500"}`}>
+                  {isPublished ? "Published & bookable" : "Review in progress"}
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
 
         {/* Operational Metrics Grid */}
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -244,8 +458,8 @@ export function OwnerDashboardPage() {
                 <Coins className="h-5 w-5" />
               </div>
             </div>
-            <p className="mt-2 text-xs text-slate-500">
-              StayCo platform fee (8%): ₹{commission.toLocaleString("en-IN")}
+            <p className="mt-2 text-xs font-semibold text-emerald-700">
+              StayCo booking commission: 0% (₹0) · You keep 100% of room revenue
             </p>
           </div>
         </div>

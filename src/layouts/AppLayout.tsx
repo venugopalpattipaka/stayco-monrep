@@ -13,7 +13,8 @@ export function AppLayout() {
   const isAdminWorkspace = location.pathname.startsWith("/admin");
   const isHostWorkspace =
     location.pathname.startsWith("/host/") && location.pathname !== "/host/onboarding";
-  const isDedicatedWorkspace = isAdminWorkspace || isHostWorkspace;
+  const isAccountWorkspace = location.pathname.startsWith("/account");
+  const isDedicatedWorkspace = isAdminWorkspace || isHostWorkspace || isAccountWorkspace;
   const needsProfileCompletion =
     Boolean(user) &&
     !isLoading &&

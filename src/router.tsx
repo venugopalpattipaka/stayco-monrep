@@ -65,6 +65,10 @@ const AdminGuestDetailPage = lazyNamed(() => import("@/pages/AdminGuestDetailPag
 const AdminPropertyDetailPage = lazyNamed(() => import("@/pages/AdminPropertyDetailPage"), "AdminPropertyDetailPage");
 const CouponManagementPage = lazy(() => import("@/pages/CouponManagementPage"));
 const GuestBookingInvoice = lazy(() => import("@/GuestBookingInvoice"));
+const PricingPage = lazyNamed(() => import("@/pages/PricingPage"), "PricingPage");
+const HostSubscriptionPage = lazyNamed(() => import("@/pages/HostSubscriptionPage"), "HostSubscriptionPage");
+const AdminSubscriptionsPage = lazyNamed(() => import("@/pages/AdminSubscriptionsPage"), "AdminSubscriptionsPage");
+const AdminTrialsPage = lazyNamed(() => import("@/pages/AdminTrialsPage"), "AdminTrialsPage");
 
 export const router = createBrowserRouter([
   {
@@ -86,6 +90,8 @@ export const router = createBrowserRouter([
         element: <BookingResultPage outcome="failed" />,
       },
       { path: "about", element: <AboutPage /> },
+      { path: "pricing", element: <PricingPage /> },
+      { path: "host/pricing", element: <PricingPage /> },
       { path: "host", element: <HostPage /> },
       {
         path: "admin",
@@ -244,6 +250,22 @@ export const router = createBrowserRouter([
         element: (
           <AdminRoute permission="payments.read">
             <AdminReconciliationPage />
+          </AdminRoute>
+        ),
+      },
+      {
+        path: "admin/subscriptions",
+        element: (
+          <AdminRoute permission="payments.read">
+            <AdminSubscriptionsPage />
+          </AdminRoute>
+        ),
+      },
+      {
+        path: "admin/trials",
+        element: (
+          <AdminRoute permission="owners.read">
+            <AdminTrialsPage />
           </AdminRoute>
         ),
       },
@@ -415,6 +437,14 @@ export const router = createBrowserRouter([
         element: (
           <OwnerRoute>
             <CouponManagementPage hostMode />
+          </OwnerRoute>
+        ),
+      },
+      {
+        path: "host/subscription",
+        element: (
+          <OwnerRoute>
+            <HostSubscriptionPage />
           </OwnerRoute>
         ),
       },

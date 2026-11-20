@@ -1,0 +1,666 @@
+import { getAuth } from "firebase-admin/auth";
+import { FieldValue, getFirestore } from "firebase-admin/firestore";
+import { HttpsError, onCall, onRequest } from "firebase-functions/https";
+import { onSchedule } from "firebase-functions/scheduler";
+import Razorpay from "razorpay";
+import { createHmac } from "node:crypto";
+import { z } from "zod";
+import { paymentSecrets, webhookSecrets } from "../paymentSecrets.js";
+import {
+  calculateSubscriptionTotal,
+  DEFAULT_TRIAL_DAYS,
+  getPlan,
+  MAX_TRIAL_DAYS,
+  MIN_TRIAL_DAYS,
+  type BillingCycle,
+  type SubscriptionPlanId,
+} from "../domain/subscriptionPlans.js";
+import { getHostEntitlements } from "../domain/subscriptionEntitlements.js";
+
+function getRazorpayClient() {
+  const keyId = process.env.RAZORPAY_KEY_ID;
+  const keySecret = process.env.RAZORPAY_KEY_SECRET;
+  if (!keyId || !keySecret) {
+    throw new HttpsError(
+      "failed-precondition",
+      "Razorpay credentials are not configured in this environment.",
+    );
+  }
+  return new Razorpay({ key_id: keyId, key_secret: keySecret });
+}
+
+function verifySignature(orderId: string, paymentId: string, signature: string) {
+  const secret = process.env.RAZORPAY_KEY_SECRET;
+  if (!secret) return false;
+  const expected = createHmac("sha256", secret)
+    .update(`${orderId}|${paymentId}`)
+    .digest("hex");
+  return expected === signature;
+}
+
+// ==========================================
+// 1. Subscription Checkout Initiation
+// ==========================================
+export const subscriptionCheckout = onCall(
+  { region: "asia-south1", secrets: paymentSecrets },
+  async (request) => {
+    if (!request.auth) {
+      throw new HttpsError("unauthenticated", "Sign in required to subscribe.");
+    }
+    const hostId = request.auth.uid;
+    const schema = z.object({
+      planId: z.enum(["starter", "growth", "premium"]),
+      billingCycle: z.enum(["monthly", "annual"]),
+      propertyId: z.string().optional(),
+    });
+    const parsed = schema.safeParse(request.data);
+    if (!parsed.success) {
+      throw new HttpsError("invalid-argument", "Invalid plan or billing cycle.");
+    }
+    const { planId, billingCycle, propertyId } = parsed.data;
+    const pricing = calculateSubscriptionTotal(planId, billingCycle);
+    const amountInPaise = pricing.totalAmount * 100;
+
+    const db = getFirestore();
+    const rzp = getRazorpayClient();
+
+    // Create Razorpay Order
+    const receipt = `sub_${hostId.slice(-6)}_${Date.now()}`;
+    const order = await rzp.orders.create({
+      amount: amountInPaise,
+      currency: "INR",
+      receipt,
+      notes: {
+        hostId,
+        planId,
+        billingCycle,
+        ...(propertyId ? { propertyId } : {}),
+      },
+    });
+
+    // Generate internal invoice number: e.g. STY-SUB-2026-XXXXX
+    const invoiceNumber = `STY-SUB-${new Date().getFullYear()}-${Math.floor(10000 + Math.random() * 90000)}`;
+
+    // Record pending subscription payment
+    const paymentRef = db.collection("subscriptionPayments").doc(order.id);
+    await paymentRef.set({
+      id: order.id,
+      subscriptionId: `sub_${hostId}`,
+      hostId,
+      amount: pricing.basePrice,
+      taxAmount: pricing.taxAmount,
+      totalAmount: pricing.totalAmount,
+      currency: "INR",
+      billingCycle,
+      planId,
+      razorpayOrderId: order.id,
+      status: "created",
+      invoiceNumber,
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+
+    return {
+      orderId: order.id,
+      amount: amountInPaise,
+      currency: "INR",
+      keyId: process.env.RAZORPAY_KEY_ID ?? "",
+      invoiceNumber,
+      plan: getPlan(planId),
+      pricing,
+    };
+  },
+);
+
+// ==========================================
+// 2. Verify Subscription Payment
+// ==========================================
+export const verifySubscriptionPayment = onCall(
+  { region: "asia-south1", secrets: paymentSecrets },
+  async (request) => {
+    if (!request.auth) {
+      throw new HttpsError("unauthenticated", "Sign in required to verify payment.");
+    }
+    const hostId = request.auth.uid;
+    const schema = z.object({
+      razorpayOrderId: z.string().min(1),
+      razorpayPaymentId: z.string().min(1),
+      razorpaySignature: z.string().min(1),
+    });
+    const parsed = schema.safeParse(request.data);
+    if (!parsed.success) {
+      throw new HttpsError("invalid-argument", "Missing payment verification parameters.");
+    }
+    const { razorpayOrderId, razorpayPaymentId, razorpaySignature } = parsed.data;
+
+    // Verify HMAC signature
+    if (!verifySignature(razorpayOrderId, razorpayPaymentId, razorpaySignature)) {
+      throw new HttpsError("permission-denied", "Payment signature verification failed.");
+    }
+
+    const db = getFirestore();
+    const paymentRef = db.collection("subscriptionPayments").doc(razorpayOrderId);
+    const paymentSnap = await paymentRef.get();
+    if (!paymentSnap.exists) {
+      throw new HttpsError("not-found", "Subscription payment record not found.");
+    }
+    const paymentData = paymentSnap.data()!;
+    if (paymentData.hostId !== hostId) {
+      throw new HttpsError("permission-denied", "You are not authorized for this payment.");
+    }
+
+    // Verify capture with Razorpay
+    const rzp = getRazorpayClient();
+    const rzpPayment = await rzp.payments.fetch(razorpayPaymentId);
+    if (rzpPayment.status !== "captured") {
+      throw new HttpsError("failed-precondition", `Payment is in ${rzpPayment.status} status, not captured.`);
+    }
+
+    const now = new Date();
+    const periodEnd = new Date(now);
+    if (paymentData.billingCycle === "annual") {
+      periodEnd.setFullYear(periodEnd.getFullYear() + 1);
+    } else {
+      periodEnd.setMonth(periodEnd.getMonth() + 1);
+    }
+
+    // Update payment record
+    await paymentRef.update({
+      status: "paid",
+      razorpayPaymentId,
+      paidAt: now.toISOString(),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+
+    // Create or update host subscription record
+    const subId = `sub_${hostId}`;
+    const subRef = db.collection("hostSubscriptions").doc(subId);
+    await subRef.set(
+      {
+        id: subId,
+        hostId,
+        planId: paymentData.planId,
+        planVersion: 1,
+        billingCycle: paymentData.billingCycle,
+        status: "active",
+        currentPeriodStart: now.toISOString(),
+        currentPeriodEnd: periodEnd.toISOString(),
+        cancelAtPeriodEnd: false,
+        lastPaymentId: razorpayPaymentId,
+        updatedAt: FieldValue.serverTimestamp(),
+        createdAt: FieldValue.serverTimestamp(),
+      },
+      { merge: true },
+    );
+
+    // Remove any subscription deactivation restrictions from host's properties
+    const propertiesSnap = await db.collection("properties").where("ownerId", "==", hostId).get();
+    const batch = db.batch();
+    for (const propDoc of propertiesSnap.docs) {
+      if (propDoc.get("subscriptionRestrictionActive") === true) {
+        batch.update(propDoc.ref, {
+          subscriptionRestrictionActive: false,
+          subscriptionRestrictionRemovedAt: FieldValue.serverTimestamp(),
+          subscriptionRestrictionRemovedBy: "subscription_payment_activation",
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+      }
+    }
+    await batch.commit();
+
+    // Log subscription event
+    await db.collection("subscriptionEvents").add({
+      subscriptionId: subId,
+      eventType: "subscription.activated",
+      source: "client_verification",
+      hostId,
+      planId: paymentData.planId,
+      billingCycle: paymentData.billingCycle,
+      razorpayPaymentId,
+      processedAt: FieldValue.serverTimestamp(),
+    });
+
+    return {
+      success: true,
+      subscriptionId: subId,
+      status: "active",
+      planId: paymentData.planId,
+      currentPeriodEnd: periodEnd.toISOString(),
+    };
+  },
+);
+
+// ==========================================
+// 3. Cancel Subscription Request
+// ==========================================
+export const cancelHostSubscription = onCall(
+  { region: "asia-south1", secrets: paymentSecrets },
+  async (request) => {
+    if (!request.auth) {
+      throw new HttpsError("unauthenticated", "Sign in required.");
+    }
+    const hostId = request.auth.uid;
+    const db = getFirestore();
+    const subRef = db.collection("hostSubscriptions").doc(`sub_${hostId}`);
+    const subSnap = await subRef.get();
+    if (!subSnap.exists || subSnap.get("hostId") !== hostId) {
+      throw new HttpsError("not-found", "Active subscription not found.");
+    }
+
+    await subRef.update({
+      cancelAtPeriodEnd: true,
+      canceledAt: new Date().toISOString(),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+
+    await db.collection("subscriptionEvents").add({
+      subscriptionId: `sub_${hostId}`,
+      eventType: "subscription.cancel_scheduled",
+      source: "host_request",
+      hostId,
+      processedAt: FieldValue.serverTimestamp(),
+    });
+
+    return {
+      success: true,
+      cancelAtPeriodEnd: true,
+      effectiveCancellationDate: subSnap.get("currentPeriodEnd"),
+    };
+  },
+);
+
+// ==========================================
+// 4. Admin Subscription & Trial Operations
+// ==========================================
+export const subscriptionAdminOperation = onCall(
+  { region: "asia-south1" },
+  async (request) => {
+    if (!request.auth) {
+      throw new HttpsError("unauthenticated", "Admin authentication required.");
+    }
+    const actor = await getAuth().getUser(request.auth.uid);
+    const role = String(actor.customClaims?.role || "");
+    const isSuperAdmin = role === "super_admin";
+    const canManage = isSuperAdmin || role === "operations_admin";
+
+    if (!canManage) {
+      throw new HttpsError("permission-denied", "Insufficient permissions for subscription operations.");
+    }
+
+    const db = getFirestore();
+    const action = String(request.data?.action || "");
+
+    // A. List Trials & Subscriptions Overview
+    if (action === "list_trials") {
+      const propertiesSnap = await db.collection("properties").get();
+      const trialPolicyDoc = await db.doc("settings/trialPolicy").get();
+      const defaultDays = Number(trialPolicyDoc.data()?.defaultTrialDays ?? DEFAULT_TRIAL_DAYS);
+
+      const now = new Date();
+      const records = [];
+
+      for (const p of propertiesSnap.docs) {
+        const d = p.data();
+        let trialStartAt = d.trialStartAt || d.createdAt?.toDate?.()?.toISOString() || null;
+        let trialEndAt = d.trialEndAt || null;
+
+        // If no explicit trial set, calculate from creation + defaultDays
+        if (!trialEndAt && trialStartAt) {
+          const startDt = new Date(trialStartAt);
+          const endDt = new Date(startDt.getTime() + defaultDays * 24 * 60 * 60 * 1000);
+          trialEndAt = endDt.toISOString();
+        }
+
+        let remainingDays = 0;
+        let status = "active";
+        if (trialEndAt) {
+          const diffMs = new Date(trialEndAt).getTime() - now.getTime();
+          remainingDays = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
+          if (remainingDays <= 0) status = "expired";
+        }
+
+        const isDeactivated = d.subscriptionRestrictionActive === true;
+        if (isDeactivated) status = "deactivated";
+
+        records.push({
+          propertyId: p.id,
+          propertyName: String(d.name || "Untitled Property"),
+          hostId: String(d.ownerId || ""),
+          listingStatus: String(d.status || "draft"),
+          trialStartAt,
+          trialEndAt,
+          remainingDays,
+          status,
+          isDeactivated,
+          deactivationReason: d.subscriptionRestrictionReason || null,
+        });
+      }
+
+      return {
+        defaultTrialDays: defaultDays,
+        properties: records,
+      };
+    }
+
+    // B. Adjust Property Trial (Extend, Reduce, Custom Date)
+    if (action === "adjust_trial") {
+      const schema = z.object({
+        propertyId: z.string().min(1),
+        adjustmentType: z.enum(["extension", "reduction", "custom_date"]),
+        days: z.number().int().optional(),
+        customDate: z.string().optional(),
+        reason: z.string().min(3, "Reason is mandatory for audit trail."),
+      });
+      const parsed = schema.safeParse(request.data);
+      if (!parsed.success) {
+        throw new HttpsError("invalid-argument", parsed.error.issues[0]?.message || "Invalid input.");
+      }
+      const { propertyId, adjustmentType, days, customDate, reason } = parsed.data;
+
+      const propRef = db.doc(`properties/${propertyId}`);
+      const propSnap = await propRef.get();
+      if (!propSnap.exists) {
+        throw new HttpsError("not-found", "Property not found.");
+      }
+      const propData = propSnap.data()!;
+      const currentTrialEnd = propData.trialEndAt ? new Date(propData.trialEndAt) : new Date();
+
+      let newTrialEnd = new Date(currentTrialEnd);
+      if (adjustmentType === "extension") {
+        if (!days || days <= 0) throw new HttpsError("invalid-argument", "Days must be greater than 0.");
+        newTrialEnd = new Date(Math.max(Date.now(), currentTrialEnd.getTime()) + days * 24 * 60 * 60 * 1000);
+      } else if (adjustmentType === "reduction") {
+        if (!days || days <= 0) throw new HttpsError("invalid-argument", "Days must be greater than 0.");
+        newTrialEnd = new Date(currentTrialEnd.getTime() - days * 24 * 60 * 60 * 1000);
+      } else if (adjustmentType === "custom_date") {
+        if (!customDate) throw new HttpsError("invalid-argument", "Custom date is required.");
+        newTrialEnd = new Date(customDate);
+      }
+
+      // Update property record
+      await propRef.update({
+        trialEndAt: newTrialEnd.toISOString(),
+        trialModifiedAt: FieldValue.serverTimestamp(),
+        trialModifiedBy: actor.uid,
+        lastAdjustmentReason: reason,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+
+      // Audit record
+      await db.collection("trialAdjustments").add({
+        propertyId,
+        hostId: propData.ownerId || "",
+        previousTrialEnd: propData.trialEndAt || null,
+        newTrialEnd: newTrialEnd.toISOString(),
+        adjustmentType,
+        adjustmentDays: days || null,
+        reason,
+        performedBy: actor.uid,
+        performedAt: FieldValue.serverTimestamp(),
+      });
+
+      return {
+        success: true,
+        propertyId,
+        newTrialEnd: newTrialEnd.toISOString(),
+      };
+    }
+
+    // C. Deactivate Property (When trial expired without paid subscription)
+    if (action === "deactivate_property") {
+      const schema = z.object({
+        propertyId: z.string().min(1),
+        reason: z.string().min(3, "Mandatory deactivation reason required."),
+      });
+      const parsed = schema.safeParse(request.data);
+      if (!parsed.success) throw new HttpsError("invalid-argument", "Check property ID and reason.");
+      const { propertyId, reason } = parsed.data;
+
+      const propRef = db.doc(`properties/${propertyId}`);
+      const propSnap = await propRef.get();
+      if (!propSnap.exists) throw new HttpsError("not-found", "Property not found.");
+      const propData = propSnap.data()!;
+
+      // Recheck backend eligibility immediately
+      const hostId = String(propData.ownerId || "");
+      const entitlements = await getHostEntitlements(hostId, propertyId);
+      if (entitlements.status === "active") {
+        throw new HttpsError("failed-precondition", "Cannot deactivate: host has an active paid subscription.");
+      }
+
+      await propRef.update({
+        subscriptionRestrictionActive: true,
+        subscriptionRestrictionReason: reason,
+        subscriptionRestrictionAppliedAt: FieldValue.serverTimestamp(),
+        subscriptionRestrictionAppliedBy: actor.uid,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+
+      await db.collection("subscriptionEvents").add({
+        propertyId,
+        hostId,
+        eventType: "property.subscription_deactivated",
+        source: "admin_manual",
+        performedBy: actor.uid,
+        reason,
+        processedAt: FieldValue.serverTimestamp(),
+      });
+
+      return { success: true, propertyId, restrictionActive: true };
+    }
+
+    // D. Reactivate Property
+    if (action === "reactivate_property") {
+      const schema = z.object({ propertyId: z.string().min(1) });
+      const parsed = schema.safeParse(request.data);
+      if (!parsed.success) throw new HttpsError("invalid-argument", "Property ID required.");
+      const { propertyId } = parsed.data;
+
+      const propRef = db.doc(`properties/${propertyId}`);
+      await propRef.update({
+        subscriptionRestrictionActive: false,
+        subscriptionRestrictionRemovedAt: FieldValue.serverTimestamp(),
+        subscriptionRestrictionRemovedBy: actor.uid,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+
+      await db.collection("subscriptionEvents").add({
+        propertyId,
+        eventType: "property.subscription_reactivated",
+        source: "admin_manual",
+        performedBy: actor.uid,
+        processedAt: FieldValue.serverTimestamp(),
+      });
+
+      return { success: true, propertyId, restrictionActive: false };
+    }
+
+    // E. Update Global Default Trial Policy (Super Admin only)
+    if (action === "update_trial_policy") {
+      if (!isSuperAdmin) {
+        throw new HttpsError("permission-denied", "Only Super Admin can update the global default trial policy.");
+      }
+      const schema = z.object({
+        defaultTrialDays: z.number().int().min(MIN_TRIAL_DAYS).max(MAX_TRIAL_DAYS),
+      });
+      const parsed = schema.safeParse(request.data);
+      if (!parsed.success) throw new HttpsError("invalid-argument", "Duration must be between 1 and 365 days.");
+      const { defaultTrialDays } = parsed.data;
+
+      await db.doc("settings/trialPolicy").set(
+        {
+          defaultTrialDays,
+          minimumTrialDays: MIN_TRIAL_DAYS,
+          maximumTrialDays: MAX_TRIAL_DAYS,
+          updatedBy: actor.uid,
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true },
+      );
+
+      return { success: true, defaultTrialDays };
+    }
+
+    throw new HttpsError("invalid-argument", `Unknown action: ${action}`);
+  },
+);
+
+// ==========================================
+// 5. Razorpay Subscription Webhook Handler
+// ==========================================
+export const razorpaySubscriptionWebhook = onRequest(
+  { region: "asia-south1", secrets: webhookSecrets },
+  async (request, response) => {
+    if (request.method !== "POST") {
+      response.status(405).send("Method Not Allowed");
+      return;
+    }
+    const signature = request.header("x-razorpay-signature");
+    const secret = process.env.RAZORPAY_WEBHOOK_SECRET;
+
+    if (!signature || !secret) {
+      response.status(400).send("Signature or secret missing");
+      return;
+    }
+
+    const expectedSig = createHmac("sha256", secret)
+      .update(request.rawBody)
+      .digest("hex");
+
+    if (expectedSig !== signature) {
+      response.status(400).send("Invalid webhook signature");
+      return;
+    }
+
+    const event = request.body;
+    const eventId = String(event.id || `${Date.now()}_${Math.random()}`);
+    const eventType = String(event.event || "");
+    const db = getFirestore();
+
+    // Idempotency check
+    const eventRef = db.collection("subscriptionEvents").doc(eventId);
+    const existing = await eventRef.get();
+    if (existing.exists) {
+      response.status(200).json({ status: "already_processed" });
+      return;
+    }
+
+    // Process subscription events
+    if (eventType === "subscription.charged" || eventType === "payment.captured") {
+      const payment = event.payload?.payment?.entity;
+      const notes = payment?.notes || {};
+      const hostId = notes.hostId;
+      if (hostId) {
+        const subId = `sub_${hostId}`;
+        const now = new Date();
+        const periodEnd = new Date(now);
+        periodEnd.setMonth(periodEnd.getMonth() + 1);
+
+        await db.collection("hostSubscriptions").doc(subId).set(
+          {
+            status: "active",
+            currentPeriodEnd: periodEnd.toISOString(),
+            lastPaymentId: payment?.id,
+            updatedAt: FieldValue.serverTimestamp(),
+          },
+          { merge: true },
+        );
+      }
+    } else if (eventType === "subscription.cancelled") {
+      const subEntity = event.payload?.subscription?.entity;
+      const notes = subEntity?.notes || {};
+      const hostId = notes.hostId;
+      if (hostId) {
+        await db.collection("hostSubscriptions").doc(`sub_${hostId}`).update({
+          status: "canceled",
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+      }
+    }
+
+    await eventRef.set({
+      eventId,
+      eventType,
+      source: "razorpay_webhook",
+      payload: event,
+      processedAt: FieldValue.serverTimestamp(),
+    });
+
+    response.status(200).json({ status: "ok" });
+  },
+);
+
+// ==========================================
+// 6. Automated Daily Trial Reminders & Expiry Job
+// ==========================================
+export const subscriptionTrialRemindersJob = onSchedule(
+  {
+    schedule: "every day 09:00",
+    timeZone: "Asia/Kolkata",
+    region: "asia-south1",
+    timeoutSeconds: 300,
+  },
+  async () => {
+    const db = getFirestore();
+    const now = new Date();
+
+    const trialingSnap = await db
+      .collection("hostSubscriptions")
+      .where("status", "==", "trialing")
+      .get();
+
+    for (const docSnap of trialingSnap.docs) {
+      const sub = docSnap.data();
+      const trialEndStr = sub.trialEnd || sub.currentPeriodEnd;
+      if (!trialEndStr) continue;
+
+      const trialEndDate = new Date(trialEndStr);
+      const diffMs = trialEndDate.getTime() - now.getTime();
+      const daysRemaining = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
+
+      // Reminders at 15, 7, 3, 1 days remaining
+      if ([15, 7, 3, 1].includes(daysRemaining)) {
+        const reminderId = `trial_remind_${docSnap.id}_${daysRemaining}`;
+        const reminderRef = db.collection("notifications").doc(reminderId);
+        const existing = await reminderRef.get();
+        if (!existing.exists) {
+          await reminderRef.set({
+            recipientId: sub.hostId,
+            title: `Your StayCo Free Trial has ${daysRemaining} day${daysRemaining === 1 ? "" : "s"} left`,
+            body: `Keep enjoying 0% booking commission and continuous listing on StayCo. Confirm your subscription now.`,
+            type: "trial_reminder",
+            daysRemaining,
+            subscriptionId: docSnap.id,
+            hostId: sub.hostId,
+            status: "pending",
+            createdAt: FieldValue.serverTimestamp(),
+          });
+        }
+      } else if (daysRemaining <= 0) {
+        // Trial expired
+        await docSnap.ref.update({
+          status: "expired",
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+
+        // Add alert to admin trial queue
+        const alertId = `trial_expired_${docSnap.id}`;
+        await db.collection("adminAlerts").doc(alertId).set(
+          {
+            type: "trial_expired",
+            subscriptionId: docSnap.id,
+            hostId: sub.hostId,
+            propertyId: sub.propertyId || null,
+            title: "Host Free Trial Expired",
+            message: `Free trial for host ${sub.hostId} has expired without an active paid subscription. Eligible for manual review/deactivation.`,
+            status: "pending_review",
+            createdAt: FieldValue.serverTimestamp(),
+          },
+          { merge: true },
+        );
+      }
+    }
+  },
+);
+
+

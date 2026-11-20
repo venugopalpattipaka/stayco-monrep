@@ -52,11 +52,32 @@ export function hasUnavailableNight(
   unitCount = 1,
 ) {
   return indiaDateRange(checkIn, checkOut).some((date) => {
+    const blockedDays = days.filter(
+      (day) =>
+        day.date === date &&
+        (day.status === "held" ||
+          day.status === "booked" ||
+          day.blockReason === "owner" ||
+          Boolean(day.bookingId)),
+    );
+
+    if (!blockedDays.length) return false;
+
+    // Check if there is an entire property block or booking:
+    // When day has no specific unitId, or unitId equals propertyId,
+    // or unitId includes "entire_property", or doc id is `${propertyId}_${date}`
+    const hasEntirePropertyBlock = blockedDays.some(
+      (day) =>
+        !day.unitId ||
+        day.unitId === day.propertyId ||
+        day.unitId.includes("entire_property") ||
+        day.id === `${day.propertyId}_${date}`,
+    );
+    if (hasEntirePropertyBlock) return true;
+
+    // Unit-level blocks: collect distinct blocked unit IDs
     const unavailableUnits = new Set(
-      days
-        .filter((day) => day.date === date)
-        .filter((day) => day.status === "held" || day.status === "booked" || day.blockReason === "owner")
-        .map((day) => day.unitId),
+      blockedDays.map((day) => day.unitId).filter(Boolean),
     );
     return unavailableUnits.size >= Math.max(1, unitCount);
   });

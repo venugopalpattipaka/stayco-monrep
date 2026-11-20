@@ -34,6 +34,15 @@ export {
   sendTestWhatsAppNotification,
   sendTestEmailNotification,
 } from "./notifications/index.js";
+export {
+  subscriptionCheckout,
+  verifySubscriptionPayment,
+  cancelHostSubscription,
+  subscriptionAdminOperation,
+  razorpaySubscriptionWebhook,
+  subscriptionTrialRemindersJob,
+} from "./subscriptions/subscriptionApi.js";
+import { activateTrialOnPropertyApproval } from "./domain/subscriptionEntitlements.js";
 
 initializeApp();
 const r2AccountId = defineSecret("R2_ACCOUNT_ID");
@@ -1910,6 +1919,15 @@ export const adminOperation = onCall(
       adminNote: input.note ?? "",
       updatedAt: FieldValue.serverTimestamp(),
     });
+    if ((status === "approved" || status === "published") && ownerId) {
+      try {
+        const selectedPlan = (propertyData.selectedPlanId as any) || "growth";
+        const billingCycle = (propertyData.billingCycle as any) || "monthly";
+        await activateTrialOnPropertyApproval(ownerId, input.targetId, selectedPlan, billingCycle);
+      } catch (trialError) {
+        console.error("Failed to activate 60-day trial on property approval:", trialError);
+      }
+    }
     if (status === "published") {
       if (ownerId) {
         const ownerProperties = await db

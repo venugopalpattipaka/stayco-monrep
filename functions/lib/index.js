@@ -3,7 +3,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.adminOperation = exports.expireBookingHolds = exports.razorpayWebhook = exports.verifyBookingPayment = exports.decideBookingRequest = exports.createBooking = exports.quoteStay = exports.setUserRole = exports.createSupportCase = exports.assignOwnerRecordId = exports.assignPropertyRecordId = exports.queueAdminSupportEmails = exports.queueAdminHostEmails = exports.notifyPendingPropertyChanges = exports.queueAdminPropertyEmails = exports.deliverWorkflowEmails = exports.scheduleStayEmails = exports.queuePaymentEmails = exports.queueBookingEmails = exports.queueWelcomeEmails = exports.manageEmailTemplates = exports.sendAdminTestEmail = exports.serviceCities = exports.adminWorkspace = exports.ownerAvailabilityBlock = exports.inventoryCommand = exports.manageUnitCatalogue = exports.mediaUpload = exports.unitDetails = exports.sendTestEmailNotification = exports.sendTestWhatsAppNotification = exports.deliverNotificationOutboxJob = exports.hostPayouts = exports.verifyEmailOtp = exports.requestEmailOtp = exports.checkInBooking = exports.couponCommand = exports.processIndividualRefunds = exports.individualBooking = exports.ownerUnitBookingControl = exports.assignGuestRecordId = exports.assignBookingReference = void 0;
+exports.adminOperation = exports.expireBookingHolds = exports.razorpayWebhook = exports.verifyBookingPayment = exports.decideBookingRequest = exports.createBooking = exports.quoteStay = exports.setUserRole = exports.createSupportCase = exports.assignOwnerRecordId = exports.assignPropertyRecordId = exports.queueAdminSupportEmails = exports.queueAdminHostEmails = exports.notifyPendingPropertyChanges = exports.queueAdminPropertyEmails = exports.deliverWorkflowEmails = exports.scheduleStayEmails = exports.queuePaymentEmails = exports.queueBookingEmails = exports.queueWelcomeEmails = exports.manageEmailTemplates = exports.sendAdminTestEmail = exports.serviceCities = exports.adminWorkspace = exports.ownerAvailabilityBlock = exports.inventoryCommand = exports.manageUnitCatalogue = exports.mediaUpload = exports.unitDetails = exports.subscriptionTrialRemindersJob = exports.razorpaySubscriptionWebhook = exports.subscriptionAdminOperation = exports.cancelHostSubscription = exports.verifySubscriptionPayment = exports.subscriptionCheckout = exports.sendTestEmailNotification = exports.sendTestWhatsAppNotification = exports.deliverNotificationOutboxJob = exports.hostPayouts = exports.verifyEmailOtp = exports.requestEmailOtp = exports.checkInBooking = exports.couponCommand = exports.processIndividualRefunds = exports.individualBooking = exports.ownerUnitBookingControl = exports.assignGuestRecordId = exports.assignBookingReference = void 0;
 exports.propertyPrefix = propertyPrefix;
 const app_1 = require("firebase-admin/app");
 const auth_1 = require("firebase-admin/auth");
@@ -50,6 +50,14 @@ var index_js_2 = require("./notifications/index.js");
 Object.defineProperty(exports, "deliverNotificationOutboxJob", { enumerable: true, get: function () { return index_js_2.deliverNotificationOutboxJob; } });
 Object.defineProperty(exports, "sendTestWhatsAppNotification", { enumerable: true, get: function () { return index_js_2.sendTestWhatsAppNotification; } });
 Object.defineProperty(exports, "sendTestEmailNotification", { enumerable: true, get: function () { return index_js_2.sendTestEmailNotification; } });
+var subscriptionApi_js_1 = require("./subscriptions/subscriptionApi.js");
+Object.defineProperty(exports, "subscriptionCheckout", { enumerable: true, get: function () { return subscriptionApi_js_1.subscriptionCheckout; } });
+Object.defineProperty(exports, "verifySubscriptionPayment", { enumerable: true, get: function () { return subscriptionApi_js_1.verifySubscriptionPayment; } });
+Object.defineProperty(exports, "cancelHostSubscription", { enumerable: true, get: function () { return subscriptionApi_js_1.cancelHostSubscription; } });
+Object.defineProperty(exports, "subscriptionAdminOperation", { enumerable: true, get: function () { return subscriptionApi_js_1.subscriptionAdminOperation; } });
+Object.defineProperty(exports, "razorpaySubscriptionWebhook", { enumerable: true, get: function () { return subscriptionApi_js_1.razorpaySubscriptionWebhook; } });
+Object.defineProperty(exports, "subscriptionTrialRemindersJob", { enumerable: true, get: function () { return subscriptionApi_js_1.subscriptionTrialRemindersJob; } });
+const subscriptionEntitlements_js_1 = require("./domain/subscriptionEntitlements.js");
 (0, app_1.initializeApp)();
 const r2AccountId = (0, params_1.defineSecret)("R2_ACCOUNT_ID");
 const r2AccessKeyId = (0, params_1.defineSecret)("R2_ACCESS_KEY_ID");
@@ -1561,6 +1569,16 @@ exports.adminOperation = (0, https_1.onCall)({
             adminNote: input.note ?? "",
             updatedAt: firestore_2.FieldValue.serverTimestamp(),
         });
+        if ((status === "approved" || status === "published") && ownerId) {
+            try {
+                const selectedPlan = propertyData.selectedPlanId || "growth";
+                const billingCycle = propertyData.billingCycle || "monthly";
+                await (0, subscriptionEntitlements_js_1.activateTrialOnPropertyApproval)(ownerId, input.targetId, selectedPlan, billingCycle);
+            }
+            catch (trialError) {
+                console.error("Failed to activate 60-day trial on property approval:", trialError);
+            }
+        }
         if (status === "published") {
             if (ownerId) {
                 const ownerProperties = await db

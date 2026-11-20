@@ -20,14 +20,18 @@ import {
   type QueryConstraint,
 } from "firebase/firestore";
 
+export type PropertySearchResult = {
+  items: Property[];
+  cursor: DocumentSnapshot | null;
+  blockedCount?: number;
+  blockedProperties?: { id: string; title: string; location: string }[];
+};
+
 export interface PropertyRepository {
   search(
     filters: SearchFilters,
     cursor?: DocumentSnapshot,
-  ): Promise<{
-    items: Property[];
-    cursor: DocumentSnapshot | null;
-  }>;
+  ): Promise<PropertySearchResult>;
   getBySlug(slug: string): Promise<Property | null>;
   featured(limit: number): Promise<Property[]>;
   similar(property: Property, limit: number): Promise<Property[]>;
@@ -198,7 +202,7 @@ export function toProperty(id: string, value: OwnerPropertyDraft & Record<string
   };
 }
 async function filterAvailable(items: Property[], filters: SearchFilters) {
-  if (!items.length) return items;
+  if (!items.length) return { items, blocked: [] as Property[] };
   let serviceCities = fallbackServiceCities;
   try {
     serviceCities = await getEnabledServiceCities();
@@ -210,14 +214,15 @@ async function filterAvailable(items: Property[], filters: SearchFilters) {
     const searchable = `${property.location} ${property.region}`.toLowerCase();
     return enabledNames.some((name) => searchable.includes(name));
   });
-  if (!filters.checkIn || !filters.checkOut || !cityFiltered.length) return cityFiltered;
+  if (!filters.checkIn || !filters.checkOut || !cityFiltered.length) {
+    return { items: cityFiltered, blocked: [] as Property[] };
+  }
   const liveItems = cityFiltered.filter(
     (property) => property.individualUnitBookingEnabled === true || property.inventoryVersion === 2,
   );
-  const legacyItems = cityFiltered.filter((property) => !liveItems.includes(property));
   const [availability, liveResult] = await Promise.all([
     getPropertiesAvailability(
-      legacyItems.map((property) => property.id),
+      cityFiltered.map((property) => property.id),
       filters.checkIn,
       filters.checkOut,
     ),
@@ -233,33 +238,49 @@ async function filterAvailable(items: Property[], filters: SearchFilters) {
         ]).catch(() => null)
       : Promise.resolve(null),
   ]);
-  const liveAvailability = new Map<string, boolean>(
-    liveItems.map((property) => [property.id, liveResult?.propertyIds.includes(property.id) ?? false]),
-  );
-  return cityFiltered.filter((property) => {
-    const liveResult = liveAvailability.get(property.id);
-    if (liveResult !== undefined) return liveResult;
+
+  const available: Property[] = [];
+  const blocked: Property[] = [];
+
+  for (const property of cityFiltered) {
     const unitCount =
       property.units?.reduce((total, unit) => total + Math.max(1, unit.quantity ?? 1), 0) ?? 1;
-    return !hasUnavailableNight(
-      availability.get(property.id) ?? [],
-      filters.checkIn!,
-      filters.checkOut!,
-      unitCount,
-    );
-  });
+    const propertyDays = availability.get(property.id) ?? [];
+
+    // Authoritative check against Firestore calendar availabilityDays:
+    // If the host blocked or confirmed bookings for these dates, exclude the property.
+    if (hasUnavailableNight(propertyDays, filters.checkIn!, filters.checkOut!, unitCount)) {
+      blocked.push(property);
+      continue;
+    }
+
+    // For individual unit inventory, if live search responded with available IDs, respect it
+    if (liveResult?.propertyIds && liveItems.some((item) => item.id === property.id)) {
+      if (!liveResult.propertyIds.includes(property.id)) {
+        blocked.push(property);
+        continue;
+      }
+    }
+
+    available.push(property);
+  }
+
+  return { items: available, blocked };
 }
 export const developmentPropertyRepository: PropertyRepository = {
   async search(filters) {
-    return {
-      items: await filterAvailable(
-        sort(
-          properties.filter((property) => matches(property, filters)),
-          filters.sort,
-        ),
-        filters,
+    const { items, blocked } = await filterAvailable(
+      sort(
+        properties.filter((property) => matches(property, filters)),
+        filters.sort,
       ),
+      filters,
+    );
+    return {
+      items,
       cursor: null,
+      blockedCount: blocked.length,
+      blockedProperties: blocked.map((p) => ({ id: p.id, title: p.title, location: p.location })),
     };
   },
   async getBySlug(slug) {
@@ -304,9 +325,12 @@ export const firestorePropertyRepository: PropertyRepository = {
         .filter((property) => matches(property, filters)),
       filters.sort,
     );
+    const { items, blocked } = await filterAvailable(candidates, filters);
     return {
-      items: await filterAvailable(candidates, filters),
+      items,
       cursor: result.docs[result.docs.length - 1] ?? null,
+      blockedCount: blocked.length,
+      blockedProperties: blocked.map((p) => ({ id: p.id, title: p.title, location: p.location })),
     };
   },
   async getBySlug(slug) {

@@ -17,6 +17,10 @@ describe("staging secret scopes", () => {
       "razorpayWebhook",
       "individualBooking",
       "processIndividualRefunds",
+      "subscriptionCheckout",
+      "verifySubscriptionPayment",
+      "cancelHostSubscription",
+      "razorpaySubscriptionWebhook",
     ]);
     let count = 0;
     for (const [name, fn] of Object.entries(functions)) {
@@ -24,17 +28,30 @@ describe("staging secret scopes", () => {
       count++;
       const endpoint = fn.__endpoint as { secretEnvironmentVariables?: { key: string }[] };
       const keys = (endpoint.secretEnvironmentVariables ?? []).map((s) => s.key).sort();
+      const notificationSecrets = [
+        "AISENSY_API_KEY",
+        "BREVO_API_KEY",
+        "MSG91_AUTH_KEY",
+        "TWILIO_ACCOUNT_SID",
+        "TWILIO_AUTH_TOKEN",
+        "TWILIO_FROM_NUMBER",
+      ];
       const expectedSecrets: Record<string, string[]> = {
         requestEmailOtp: ["BREVO_API_KEY"],
         mediaUpload: ["R2_ACCESS_KEY_ID", "R2_ACCOUNT_ID", "R2_SECRET_ACCESS_KEY"],
         adminOperation: ["R2_ACCESS_KEY_ID", "R2_ACCOUNT_ID", "R2_SECRET_ACCESS_KEY"],
+        deliverNotificationOutboxJob: notificationSecrets,
+        sendTestWhatsAppNotification: notificationSecrets,
+        sendTestEmailNotification: notificationSecrets,
+        queueBookingEmails: notificationSecrets,
       };
       expect(keys, name).toEqual(
         payment.has(name)
           ? [
               "RAZORPAY_KEY_ID",
               "RAZORPAY_KEY_SECRET",
-              ...(name === "razorpayWebhook" ? ["RAZORPAY_WEBHOOK_SECRET"] : []),
+              ...(name === "razorpayWebhook" || name === "razorpaySubscriptionWebhook" ? ["RAZORPAY_WEBHOOK_SECRET"] : []),
+              ...(name === "individualBooking" ? notificationSecrets : []),
             ].sort()
           : (expectedSecrets[name] ?? []).sort(),
       );
@@ -46,11 +63,17 @@ describe("staging secret scopes", () => {
       "assignGuestRecordId",
       "ownerUnitBookingControl",
       "unitDetails",
+      "subscriptionCheckout",
+      "verifySubscriptionPayment",
+      "cancelHostSubscription",
+      "subscriptionAdminOperation",
+      "razorpaySubscriptionWebhook",
+      "subscriptionTrialRemindersJob",
     ]) {
       expect(functions).toHaveProperty(name);
     }
-    expect(count).toBe(39);
-  }, 15000);
+    expect(count).toBe(48);
+  }, 30000);
 });
 
 // This suite is explicitly selected with the isolated, staging-only dotenv copy.

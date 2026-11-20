@@ -7,6 +7,7 @@ const columns = [
     links: [
       ["Home", "/"],
       ["Search stays", "/search"],
+      ["Pricing & Plans", "/pricing"],
       ["About StayCo", "/about"],
       ["Host with StayCo", "/host"],
     ],

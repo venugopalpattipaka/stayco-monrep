@@ -1,4 +1,5 @@
 import { FormField } from "@/components/FormField";
+import { OwnerShell } from "@/layouts/OwnerShell";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { useHostWorkspace } from "@/features/auth/useHostWorkspace";
 import { adminNavigation } from "@/lib/adminNavigation";
@@ -235,6 +236,30 @@ export function AccountProfilePage() {
           {onboarding ? "Complete profile" : "Save profile"}
         </button>
       </form>
+
+      {/* Guest to Host Upgrade Banner */}
+      {!roles.includes("owner") && (
+        <div className="mt-8 rounded-2xl border border-blue-200 bg-gradient-to-r from-blue-50/70 to-indigo-50/50 p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+          <div>
+            <span className="inline-flex items-center gap-1 rounded-full bg-blue-100 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-blue-800">
+              Host Privilege
+            </span>
+            <h3 className="mt-1 text-sm font-bold text-slate-900 sm:text-base">
+              Own a vacation stay or boutique retreat?
+            </h3>
+            <p className="mt-0.5 text-xs text-slate-600">
+              Upgrade your account to Host privileges. Get a 60-day free trial and 0% booking commission.
+            </p>
+          </div>
+          <Link
+            to="/host/onboarding"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-4 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#14233a] shrink-0"
+          >
+            <span>Upgrade to Host</span>
+            <span aria-hidden="true">&rarr;</span>
+          </Link>
+        </div>
+      )}
       <div className="mt-8 border-t border-[var(--color-border)] pt-6">
         <p className="text-sm text-[var(--color-muted-text)]">
           Email verification: {user.emailVerified ? "verified" : "not yet verified"}
@@ -344,89 +369,11 @@ function ProfileWelcome({ userId }: { userId: string }) {
 }
 
 export function AccountShell({ title, children }: { title: string; children: React.ReactNode }) {
-  const { roles, permissions } = useAuth();
-  const hasHostWorkspace = useHostWorkspace();
-  const hasAdminAccess = roles.some(isStaffRole);
-  const showHostWorkspace = hasHostWorkspace && !hasAdminAccess;
-  const adminLinks = adminNavigation.filter(
-    (item) => !item.permission || hasStaffPermission(roles, item.permission, permissions),
-  );
-  const sidebarLinkClass = ({ isActive }: { isActive: boolean }) =>
-    `focus-ring block rounded-xl px-3 py-2 text-sm font-semibold transition ${
-      isActive ? "bg-[var(--color-navy)] !text-white" : "text-[var(--color-navy)] hover:bg-white"
-    }`;
   return (
-    <section className="px-4 py-6 sm:px-6">
-      <div className="mx-auto grid w-full max-w-7xl gap-6 lg:grid-cols-[220px_minmax(0,1fr)] lg:gap-8">
-        <aside className="hidden lg:block">
-          <p className="text-xs font-semibold uppercase tracking-[0.22em] text-[var(--color-amber)]">
-            Your account
-          </p>
-          <nav className="mt-5 space-y-2">
-            {showHostWorkspace ? (
-              <>
-                {[
-                  ["Dashboard", "/host/dashboard"],
-                  ["My Properties", "/host/properties"],
-                  ["Bookings", "/host/bookings"],
-                  ["Calendar", "/host/calendar"],
-                  ["Earnings", "/host/earnings"],
-                  ["Reports", "/host/reports"],
-                  ["Coupons", "/host/coupons"],
-                  ["Profile", "/account/profile"],
-                  ["Wishlist", "/account/wishlist"],
-                ].map(([label, to]) => (
-                  <NavLink key={to} to={to} className={sidebarLinkClass}>
-                    {label}
-                  </NavLink>
-                ))}
-              </>
-            ) : (
-              <>
-                <NavLink to="/account/profile" className={sidebarLinkClass}>
-                  Profile
-                </NavLink>
-                <NavLink to="/account/wishlist" className={sidebarLinkClass}>
-                  Wishlist
-                </NavLink>
-                <NavLink to="/account/bookings" className={sidebarLinkClass}>
-                  Bookings
-                </NavLink>
-              </>
-            )}
-            {hasAdminAccess ? (
-              <Link
-                to="/admin"
-                className="focus-ring mt-6 block rounded-xl bg-[var(--color-navy)] px-3 py-2 text-sm font-semibold !text-white hover:bg-[var(--color-navy)]/90"
-              >
-                Admin access
-              </Link>
-            ) : null}
-            {hasAdminAccess ? (
-              <div className="mt-4 border-t border-[var(--color-border)] pt-5">
-                <p className="px-3 text-xs font-semibold uppercase tracking-[0.18em] text-[var(--color-amber)]">
-                  Admin control
-                </p>
-                <div className="mt-2 space-y-1">
-                  {adminLinks.map((item) => (
-                    <Link
-                      key={item.to}
-                      to={item.to}
-                      className="focus-ring block rounded-xl px-3 py-2 text-sm font-semibold text-[var(--color-navy)] hover:bg-white"
-                    >
-                      {item.label}
-                    </Link>
-                  ))}
-                </div>
-              </div>
-            ) : null}
-          </nav>
-        </aside>
-        <div className="min-w-0 rounded-[24px] border border-[var(--color-border)] bg-white p-4 shadow-[0_18px_55px_rgba(27,46,75,0.08)] sm:p-6">
-          <h1 className="font-display text-4xl text-[var(--color-navy)]">{title}</h1>
-          <div className="mt-6">{children}</div>
-        </div>
+    <OwnerShell title={title}>
+      <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs sm:p-7">
+        {children}
       </div>
-    </section>
+    </OwnerShell>
   );
 }

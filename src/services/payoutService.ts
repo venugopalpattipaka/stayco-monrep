@@ -54,7 +54,12 @@ async function getFirestorePayoutStatement(ownerId?: string): Promise<HostPayout
       const bookingStatus = String(data.status ?? "").toLowerCase();
       const paymentStatus = String(data.paymentStatus ?? "").toLowerCase();
       const gross = Number(data.totalAmount ?? data.total ?? 0);
-      const commissionPercent = Number(data.serviceFeePercent ?? 8);
+      // StayCo Commercial Policy: 0% booking commission for subscription-backed / active trial properties
+      const isZeroCommission =
+        data.subscriptionCovered === true ||
+        data.commissionPercent === 0 ||
+        data.serviceFeePercent === 0;
+      const commissionPercent = isZeroCommission ? 0 : Number(data.serviceFeePercent ?? (data.commissionPercent ?? 8));
       const commission = Math.round((gross * commissionPercent) / 100);
       return {
         id: item.id,

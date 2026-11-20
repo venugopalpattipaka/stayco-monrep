@@ -17,8 +17,17 @@ type SearchState = {
   error: string | null;
   isLoading: boolean;
   notice: string | null;
+  blockedCount: number;
+  blockedProperties: { id: string; title: string; location: string }[];
 };
-const initialState: SearchState = { data: [], error: null, isLoading: true, notice: null };
+const initialState: SearchState = {
+  data: [],
+  error: null,
+  isLoading: true,
+  notice: null,
+  blockedCount: 0,
+  blockedProperties: [],
+};
 
 const nearbyKeywordRadiusKm = 50;
 const nearbyFallbackRadiusKm = 100;
@@ -129,6 +138,8 @@ export function usePropertySearch(filters: SearchFilters) {
         error: dateError ?? "Guest count must be at least one.",
         isLoading: false,
         notice: null,
+        blockedCount: 0,
+        blockedProperties: [],
       });
       return () => {
         active = false;
@@ -143,6 +154,7 @@ export function usePropertySearch(filters: SearchFilters) {
         durationMs: Math.round(performance.now() - startedAt),
         candidateProperties: result.items.length,
         hasDates: Boolean(filters.checkIn && filters.checkOut),
+        blockedCount: result.blockedCount ?? 0,
       });
       if (!active) return;
       result.items.forEach((item) => items.set(item.id, item));
@@ -150,6 +162,8 @@ export function usePropertySearch(filters: SearchFilters) {
       const destination = filters.destination.trim();
       let data = candidates;
       let notice: string | null = null;
+      const blockedProps = result.blockedProperties ?? [];
+      const blockedCount = result.blockedCount ?? 0;
 
       if (destination) {
         const keywordMatches = candidates.filter((property) =>
@@ -201,7 +215,21 @@ export function usePropertySearch(filters: SearchFilters) {
         );
       }
 
-      if (active) setState({ data, error: null, isLoading: false, notice });
+      // If dates were searched and 0 available stays were returned:
+      // Check if candidate properties were blocked so we can explain WHY to the user.
+      if (data.length === 0 && filters.checkIn && filters.checkOut && blockedCount > 0) {
+        const blockedTarget = blockedProps.find((p) =>
+          destination ? p.title.toLowerCase().includes(destination.toLowerCase()) || p.location.toLowerCase().includes(destination.toLowerCase()) : false,
+        ) || blockedProps[0];
+
+        if (blockedTarget && destination) {
+          notice = `"${blockedTarget.title}" is not available for ${filters.checkIn} to ${filters.checkOut} because these dates are already booked or blocked by the host.`;
+        } else {
+          notice = `Stays are not available or already blocked for ${filters.checkIn} to ${filters.checkOut}.`;
+        }
+      }
+
+      if (active) setState({ data, error: null, isLoading: false, notice, blockedCount, blockedProperties: blockedProps });
     };
     load().catch((error: unknown) => {
       if (active)
@@ -211,6 +239,8 @@ export function usePropertySearch(filters: SearchFilters) {
             error instanceof Error ? error.message : "Something went wrong while loading stays.",
           isLoading: false,
           notice: null,
+          blockedCount: 0,
+          blockedProperties: [],
         });
     });
     return () => {

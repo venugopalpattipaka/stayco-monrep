@@ -27,6 +27,30 @@ describe("availability rules", () => {
     );
   });
 
+  it("rejects multi-unit stays when entire property or all units are blocked", () => {
+    // Entire property block without unitId
+    const entirePropertyDay: AvailabilityDayDocument = {
+      ...day("2026-04-11", "held"),
+      unitId: "",
+    };
+    expect(hasUnavailableNight([entirePropertyDay], "2026-04-10", "2026-04-12", 3)).toBe(true);
+
+    // Entire property block with entire_property suffix
+    const entirePropertySuffixDay: AvailabilityDayDocument = {
+      ...day("2026-04-11", "held"),
+      unitId: "property-1_entire_property",
+    };
+    expect(hasUnavailableNight([entirePropertySuffixDay], "2026-04-10", "2026-04-12", 2)).toBe(true);
+
+    // Booked night with bookingId and propertyId as unitId
+    const bookingDay: AvailabilityDayDocument = {
+      ...day("2026-04-11", "booked"),
+      unitId: "property-1",
+      bookingId: "bk_123",
+    };
+    expect(hasUnavailableNight([bookingDay], "2026-04-10", "2026-04-12", 4)).toBe(true);
+  });
+
   it("allows dates whose inventory remains available", () => {
     expect(hasUnavailableNight([day("2026-04-11", "available")], "2026-04-10", "2026-04-12")).toBe(
       false,

@@ -13,6 +13,7 @@ import {
 } from "@/utils/searchParams";
 import {
   ArrowUpDown,
+  Calendar,
   ChevronRight,
   Home,
   LayoutGrid,
@@ -43,7 +44,15 @@ export function SearchPage() {
     return { ...parsed, checkIn, checkOut };
   }, [searchParams]);
 
-  const { data, error, isLoading, notice, locationMessage } = usePropertySearch(filters);
+  const {
+    data,
+    error,
+    isLoading,
+    notice,
+    locationMessage,
+    blockedCount,
+    blockedProperties,
+  } = usePropertySearch(filters);
 
   const update = (next: SearchFilters) => {
     const params = filtersToSearchParams(next);
@@ -186,6 +195,36 @@ export function SearchPage() {
                   {locationMessage}
                 </p>
               ) : null}
+
+              {filters.checkIn && filters.checkOut && (
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200/80 bg-blue-50/80 px-3.5 py-2.5 text-xs text-blue-900 shadow-2xs">
+                  <div className="flex items-center gap-2">
+                    <Calendar className="h-4 w-4 shrink-0 text-[#1b2e4b]" />
+                    <span>
+                      Filtered for <strong className="font-semibold text-slate-900">{filters.checkIn}</strong> to{" "}
+                      <strong className="font-semibold text-slate-900">{filters.checkOut}</strong>.
+                      {blockedCount > 0 ? (
+                        <>
+                          {" "}
+                          <span className="font-semibold text-amber-800">
+                            {blockedCount} {blockedCount === 1 ? "stay is" : "stays are"} hidden
+                          </span>{" "}
+                          because calendar dates are already booked or blocked by hosts.
+                        </>
+                      ) : (
+                        " Stays with host-blocked or booked calendar dates are excluded."
+                      )}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => update({ ...filters, checkIn: "", checkOut: "" })}
+                    className="font-semibold text-blue-700 underline underline-offset-2 hover:text-blue-900 cursor-pointer"
+                  >
+                    Clear dates
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* Controls Toolbar (Count, Mobile Filter, Sort, View Modes) */}
@@ -326,6 +365,12 @@ export function SearchPage() {
               onRetry={() => update({ ...filters })}
               view={filters.view}
               propertySearch={propertySearch}
+              checkIn={filters.checkIn}
+              checkOut={filters.checkOut}
+              blockedCount={blockedCount}
+              blockedProperties={blockedProperties}
+              destination={filters.destination}
+              onClearDates={() => update({ ...filters, checkIn: "", checkOut: "" })}
             />
           </div>
         </div>

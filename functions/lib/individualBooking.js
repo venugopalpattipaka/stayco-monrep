@@ -165,6 +165,9 @@ class IndividualBookingService {
             }
         }
         const property = propertyDoc.data();
+        if (property?.subscriptionRestrictionActive === true) {
+            throw new https_1.HttpsError("failed-precondition", "This property is currently unavailable for new bookings due to an expired subscription.");
+        }
         if (!property ||
             (property.individualUnitBookingEnabled !== true && property.inventoryVersion !== 2) ||
             property.status !== "published" ||
@@ -326,7 +329,10 @@ class IndividualBookingService {
             (input.checkIn !== input.checkOut && dates.length < Number(property.minimumStay ?? 1)) ||
             input.guests > unitMaxGuests)
             throw new https_1.HttpsError("invalid-argument", "Dates or guest capacity are not valid for this unit.");
-        const legacy = await Promise.all(dates.map((date) => tx.get(this.db.doc(`availabilityDays/${input.propertyId}_${date}`))));
+        const legacy = await Promise.all(dates.flatMap((date) => [
+            tx.get(this.db.doc(`availabilityDays/${input.propertyId}_${date}`)),
+            tx.get(this.db.doc(`availabilityDays/${input.propertyId}_${input.unitId}_${date}`)),
+        ]));
         if (legacy.some((day) => day.exists && day.get("status") !== "available"))
             throw new https_1.HttpsError("failed-precondition", "Property dates are unavailable.");
         const baseNightlyRate = money.parse(unit.priceOverride ?? type.pricePerNight);
@@ -437,6 +443,7 @@ class IndividualBookingService {
             addRef(`propertyUnits/${input.unitId}`);
             for (const date of nights(input)) {
                 addRef(`availabilityDays/${input.propertyId}_${date}`);
+                addRef(`availabilityDays/${input.propertyId}_${input.unitId}_${date}`);
                 addRef(`unitInventoryDays/${input.propertyId}_${input.unitTypeId}_${input.unitId}_${date}`);
             }
         }
@@ -462,6 +469,9 @@ class IndividualBookingService {
             return nights(input).every((date) => {
                 const legacy = documents.get(`availabilityDays/${input.propertyId}_${date}`);
                 if (legacy?.exists && legacy.get("status") !== "available")
+                    return false;
+                const unitLegacy = documents.get(`availabilityDays/${input.propertyId}_${input.unitId}_${date}`);
+                if (unitLegacy?.exists && unitLegacy.get("status") !== "available")
                     return false;
                 const inventory = documents.get(`unitInventoryDays/${input.propertyId}_${input.unitTypeId}_${input.unitId}_${date}`);
                 const value = inventory?.data() ?? {};

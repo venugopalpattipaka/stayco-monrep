@@ -11,7 +11,8 @@ import { properties as catalogueProperties } from "@/data/properties";
 import { WishlistButton } from "@/features/wishlist/WishlistButton";
 import { usePropertyDetail, useSimilarProperties } from "@/hooks/useProperties";
 import { CheckoutPage } from "@/pages/CheckoutPage";
-import { validateStayRules } from "@/services/availabilityService";
+import { validateStayRules, getPropertyAvailability, hasUnavailableNight } from "@/services/availabilityService";
+import type { AvailabilityDayDocument } from "@/types/firestore";
 import { propertyCoordinates } from "@/services/locationSearch";
 import { calculateQuote } from "@/services/pricing";
 import type { Property } from "@/types/property";
@@ -30,6 +31,7 @@ import {
   Clock,
   Home,
   LayoutGrid,
+  Lock,
   MapPin,
   Minus,
   Navigation,
@@ -42,7 +44,7 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 
@@ -247,6 +249,21 @@ export function PropertyPage() {
   const recommended = (
     similar.length ? similar : catalogueProperties.filter((item) => item.id !== property.id)
   ).slice(0, 8);
+
+  const [propertyAvailability, setPropertyAvailability] = useState<AvailabilityDayDocument[]>([]);
+  useEffect(() => {
+    if (!property?.id) return;
+    void getPropertyAvailability(property.id)
+      .then(setPropertyAvailability)
+      .catch(() => setPropertyAvailability([]));
+  }, [property?.id]);
+
+  const datesBlocked = useMemo(() => {
+    if (!checkIn || !checkOut || !propertyAvailability.length) return false;
+    const unitCount =
+      property?.units?.reduce((total, u) => total + Math.max(1, u.quantity || 1), 0) ?? 1;
+    return hasUnavailableNight(propertyAvailability, checkIn, checkOut, unitCount);
+  }, [checkIn, checkOut, propertyAvailability, property]);
 
   let estimate = null;
   const dateError =
@@ -1473,8 +1490,8 @@ export function PropertyPage() {
                   </div>
                 </div>
 
-                {/* Date Error Message */}
-                {dateError && (
+                {/* Date Error or Blocked Message */}
+                {dateError ? (
                   <div
                     role="alert"
                     className="mt-3 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-2.5 text-xs text-red-800"
@@ -1482,10 +1499,25 @@ export function PropertyPage() {
                     <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-red-600" />
                     <span>{dateError}</span>
                   </div>
-                )}
+                ) : datesBlocked ? (
+                  <div
+                    role="alert"
+                    className="mt-3 rounded-xl border border-rose-200 bg-rose-50/90 p-3 text-xs text-rose-800"
+                  >
+                    <div className="flex items-start gap-2">
+                      <Lock className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
+                      <div>
+                        <p className="font-bold">Dates Not Available / Blocked</p>
+                        <p className="mt-0.5 leading-relaxed text-rose-700">
+                          This stay is already booked or blocked by the host for your selected dates ({checkIn} to {checkOut}). Please choose different dates.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                ) : null}
 
                 {/* Price Quote Breakdown */}
-                {estimate && !dateError ? (
+                {estimate && !dateError && !datesBlocked ? (
                   <dl className="mt-4 space-y-2 border-t border-slate-100 pt-3 text-xs text-slate-600">
                     <div className="flex justify-between">
                       <dt>
@@ -1524,12 +1556,23 @@ export function PropertyPage() {
                   </dl>
                 ) : (
                   <p className="mt-4 text-center text-xs text-slate-400">
-                    Select check-in and check-out dates to calculate total.
+                    {datesBlocked
+                      ? "Dates unavailable for booking."
+                      : "Select check-in and check-out dates to calculate total."}
                   </p>
                 )}
 
                 {/* Primary CTA Link to Checkout */}
-                {estimate && !dateError ? (
+                {datesBlocked ? (
+                  <button
+                    type="button"
+                    onClick={openDatesModal}
+                    className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-slate-200 py-3 text-sm font-semibold text-slate-700 transition hover:bg-slate-300 active:scale-[0.99]"
+                  >
+                    <Calendar className="h-4 w-4 text-slate-500" />
+                    <span>Change dates</span>
+                  </button>
+                ) : estimate && !dateError ? (
                   hasUnits ? (
                     <button
                       type="button"

@@ -121,6 +121,7 @@ export function Header() {
                         ["Earnings", "/host/earnings"],
                         ["Reports", "/host/reports"],
                         ["Coupons", "/host/coupons"],
+                        ["Subscription", "/host/subscription"],
                         ["Profile", "/account/profile"],
                         ["Wishlist", "/account/wishlist"],
                       ]
@@ -228,6 +229,7 @@ export function Header() {
                     ["Earnings", "/host/earnings"],
                     ["Reports", "/host/reports"],
                     ["Coupons", "/host/coupons"],
+                    ["Subscription", "/host/subscription"],
                     ["Profile", "/account/profile"],
                     ["Wishlist", "/account/wishlist"],
                   ].map(([label, to]) => (

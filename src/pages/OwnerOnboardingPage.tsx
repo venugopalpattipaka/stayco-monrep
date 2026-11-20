@@ -12,6 +12,7 @@ import {
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import type { OwnerPropertyImage } from "@/types/firestore";
+import { SimplifiedHostOnboarding } from "@/components/onboarding/SimplifiedHostOnboarding";
 
 const HostLocationPicker = lazy(() => import("@/components/HostLocationPicker"));
 
@@ -327,7 +328,7 @@ export function OwnerOnboardingPage() {
     }
   };
 
-  if (roles.includes("owner")) {
+  if (roles.includes("owner") && !searchParams.get("new")) {
     return (
       <section className="px-4 py-8 sm:px-6">
         <div className="mx-auto max-w-3xl rounded-[28px] bg-slate-50 p-5">
@@ -335,15 +336,29 @@ export function OwnerOnboardingPage() {
           <p className="mt-3 text-sm text-slate-500">
             Manage your listings, availability, and hosting details from your workspace.
           </p>
-          <a
-            className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] mt-5 inline-flex rounded-full bg-[#1b2e4b] px-5 py-3 text-sm font-semibold !text-white"
-            href="/host/dashboard"
-          >
-            Open dashboard
-          </a>
+          <div className="mt-5 flex flex-wrap gap-3">
+            <a
+              className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] inline-flex rounded-full bg-[#1b2e4b] px-5 py-3 text-sm font-semibold !text-white"
+              href="/host/dashboard"
+            >
+              Open dashboard
+            </a>
+            <button
+              type="button"
+              onClick={() => setSearchParams({ new: "1" })}
+              className="inline-flex rounded-full border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              Add another property
+            </button>
+          </div>
         </div>
       </section>
     );
+  }
+
+  // Modern 3-Step Simplified Host Onboarding Experience
+  if (!editingId && searchParams.get("mode") !== "legacy") {
+    return <SimplifiedHostOnboarding />;
   }
 
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {

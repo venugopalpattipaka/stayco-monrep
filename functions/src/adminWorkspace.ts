@@ -306,7 +306,15 @@ export const adminWorkspace = onCall(
           const property = propertySnapshot?.data() ?? null;
           const settlement = settlementSnapshot?.data() ?? {};
           const gross = Number(booking.totalAmount) || 0;
-          const commissionPercent = Number(property?.commissionPercent ?? defaultCommissionPercent);
+          // StayCo Policy: 0% booking commission for subscription-backed / trialing properties
+          const isZeroCommission =
+            booking.subscriptionCovered === true ||
+            property?.subscriptionStatus === "active" ||
+            property?.subscriptionStatus === "trialing" ||
+            property?.commissionPercent === 0;
+          const commissionPercent = isZeroCommission
+            ? 0
+            : Number(booking.commissionPercent ?? property?.commissionPercent ?? defaultCommissionPercent);
           const commission = Math.round((gross * commissionPercent) / 100);
           const quoteBreakdown =
             booking.quote &&

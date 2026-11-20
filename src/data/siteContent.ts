@@ -2,6 +2,7 @@ import type { FeatureCallout, NavItem, Step } from "@/types/content";
 
 export const navItems: NavItem[] = [
   { label: "Search", to: "/search" },
+  { label: "Pricing", to: "/pricing" },
   { label: "Become a Host", to: "/host" },
 ];
 

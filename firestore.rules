@@ -31,8 +31,17 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/propertyUnits/$(unitId)).data.propertyId == propertyId
         && get(/databases/$(database)/documents/propertyUnits/$(unitId)).data.ownerId == request.auth.uid;
     }
-    function publicProperty() { return resource.data.status == 'published' && resource.data.approvalStatus == 'approved'; }
-    function isPublicProperty(propertyId) { return get(/databases/$(database)/documents/properties/$(propertyId)).data.status == 'published' && get(/databases/$(database)/documents/properties/$(propertyId)).data.approvalStatus == 'approved'; }
+    function publicProperty() {
+      return resource.data.status == 'published'
+        && resource.data.approvalStatus == 'approved'
+        && resource.data.get('subscriptionRestrictionActive', false) != true;
+    }
+    function isPublicProperty(propertyId) {
+      let p = get(/databases/$(database)/documents/properties/$(propertyId)).data;
+      return p.status == 'published'
+        && p.approvalStatus == 'approved'
+        && p.get('subscriptionRestrictionActive', false) != true;
+    }
 
     match /users/{userId} {
       allow read: if isSelf(userId) || canManagePlatform();
@@ -172,5 +181,27 @@ service cloud.firestore {
     match /inventoryBlocks/{id} { allow read, write: if false; }
     match /inventoryAudit/{id} { allow read, write: if false; }
     match /unitRefunds/{id} { allow read, write: if false; }
+
+    // Host Subscriptions and Trial Management
+    match /subscriptionPlans/{id} {
+      allow read: if true;
+      allow write: if isSuperAdmin();
+    }
+    match /hostSubscriptions/{id} {
+      allow read: if isSelf(resource.data.hostId) || canOperate();
+      allow write: if false;
+    }
+    match /subscriptionPayments/{id} {
+      allow read: if isSelf(resource.data.hostId) || canViewFinance();
+      allow write: if false;
+    }
+    match /subscriptionEvents/{id} {
+      allow read: if canViewAudit();
+      allow write: if false;
+    }
+    match /trialAdjustments/{id} {
+      allow read: if canOperate();
+      allow write: if false;
+    }
   }
 }

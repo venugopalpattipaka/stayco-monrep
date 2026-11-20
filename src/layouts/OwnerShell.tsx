@@ -12,6 +12,7 @@ import {
   CalendarCheck2,
   ChevronRight,
   Coins,
+  CreditCard,
   ExternalLink,
   Heart,
   LayoutDashboard,
@@ -23,20 +24,18 @@ import {
   Ticket,
   User,
   X,
+  Sparkles,
 } from "lucide-react";
 
 export type OwnerNavItem = {
   label: string;
   to: string;
   icon: React.ComponentType<{ className?: string }>;
-  section: "Host Management" | "Account & Guest";
+  section: string;
   badge?: string;
 };
 
-export const hostSections = ["Host Management", "Account & Guest"] as const;
-export type HostSection = (typeof hostSections)[number];
-
-export const ownerNavigation: OwnerNavItem[] = [
+export const hostNavigation: OwnerNavItem[] = [
   { label: "Dashboard", to: "/host/dashboard", icon: LayoutDashboard, section: "Host Management" },
   { label: "My Properties", to: "/host/properties", icon: Building2, section: "Host Management" },
   { label: "Bookings", to: "/host/bookings", icon: CalendarCheck2, section: "Host Management" },
@@ -44,10 +43,22 @@ export const ownerNavigation: OwnerNavItem[] = [
   { label: "Earnings", to: "/host/earnings", icon: Coins, section: "Host Management" },
   { label: "Reports", to: "/host/reports", icon: BarChart3, section: "Host Management" },
   { label: "Coupons", to: "/host/coupons", icon: Ticket, section: "Host Management" },
+  { label: "Subscription", to: "/host/subscription", icon: CreditCard, section: "Host Management", badge: "0% Comm" },
   { label: "My Profile", to: "/account/profile", icon: User, section: "Account & Guest" },
   { label: "Wishlist", to: "/account/wishlist", icon: Heart, section: "Account & Guest" },
   { label: "Personal Bookings", to: "/account/bookings", icon: BookmarkCheck, section: "Account & Guest" },
 ];
+
+export const guestNavigation: OwnerNavItem[] = [
+  { label: "My Profile", to: "/account/profile", icon: User, section: "My Account" },
+  { label: "Wishlist", to: "/account/wishlist", icon: Heart, section: "My Account" },
+  { label: "Personal Bookings", to: "/account/bookings", icon: BookmarkCheck, section: "My Account" },
+  { label: "Become a Host", to: "/host/onboarding", icon: Building2, section: "Host on StayCo", badge: "60-Day Trial" },
+  { label: "Pricing & Plans", to: "/pricing", icon: CreditCard, section: "Host on StayCo", badge: "0% Comm" },
+  { label: "Host Program Info", to: "/host", icon: Sparkles, section: "Host on StayCo" },
+];
+
+export const ownerNavigation = hostNavigation;
 
 export function OwnerShell({
   title,
@@ -72,23 +83,28 @@ export function OwnerShell({
   const searchContainerRef = useRef<HTMLDivElement>(null);
 
   const isStaff = roles.some(isStaffRole);
+  const isHost = roles.includes("owner");
+
+  const currentSections = useMemo(() => {
+    return isHost ? ["Host Management", "Account & Guest"] : ["My Account", "Host on StayCo"];
+  }, [isHost]);
 
   const allNavigation = useMemo(() => {
-    const list = [...ownerNavigation];
+    const list = isHost ? [...hostNavigation] : [...guestNavigation];
     if (isStaff) {
       list.push({
         label: "Staff Admin Console",
         to: "/admin",
         icon: ShieldCheck,
-        section: "Account & Guest",
+        section: isHost ? "Account & Guest" : "Host on StayCo",
       });
     }
     return list;
-  }, [isStaff]);
+  }, [isHost, isStaff]);
 
   const groupedNavigation = useMemo(() => {
-    const map = new Map<HostSection, OwnerNavItem[]>();
-    for (const s of hostSections) {
+    const map = new Map<string, OwnerNavItem[]>();
+    for (const s of currentSections) {
       map.set(s, []);
     }
     for (const item of allNavigation) {
@@ -98,7 +114,7 @@ export function OwnerShell({
       }
     }
     return map;
-  }, [allNavigation]);
+  }, [currentSections, allNavigation]);
 
   const searchResults = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
@@ -141,7 +157,7 @@ export function OwnerShell({
 
           {/* Logo */}
           <Link
-            to="/host/dashboard"
+            to={isHost ? "/host/dashboard" : "/account/profile"}
             className="flex items-center gap-2.5 transition hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded-lg p-1"
           >
             <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#1b2e4b] font-display text-lg font-bold text-white shadow-sm shadow-[#1b2e4b]/20">
@@ -149,10 +165,10 @@ export function OwnerShell({
             </span>
             <div className="hidden sm:block">
               <span className="block text-sm font-bold tracking-tight text-[#1b2e4b]">
-                StayCo Host
+                {isHost ? "StayCo Host" : "StayCo Account"}
               </span>
               <span className="block -mt-0.5 text-[10px] font-semibold uppercase tracking-wider text-amber-700">
-                Partner Portal
+                {isHost ? "Partner Portal" : "Guest Portal"}
               </span>
             </div>
           </Link>
@@ -170,7 +186,7 @@ export function OwnerShell({
                 setSearchOpen(true);
               }}
               onFocus={() => setSearchOpen(true)}
-              placeholder="Search host portal sections..."
+              placeholder={isHost ? "Search host portal sections..." : "Search account sections..."}
               className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2 pl-10 pr-4 text-xs font-medium text-slate-800 placeholder:text-slate-400 transition hover:bg-slate-100/70 focus:border-[#1b2e4b] focus:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]/20"
             />
             {searchQuery && (
@@ -219,15 +235,26 @@ export function OwnerShell({
 
         {/* Right Actions */}
         <div className="flex items-center gap-2 sm:gap-3">
-          {/* Add property CTA */}
-          <Link
-            to="/host/properties/new"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-[#243d64] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
-          >
-            <Plus className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Add property</span>
-            <span className="sm:hidden">Add</span>
-          </Link>
+          {/* Add property / Become a Host CTA */}
+          {isHost ? (
+            <Link
+              to="/host/properties/new"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-[#243d64] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Add property</span>
+              <span className="sm:hidden">Add</span>
+            </Link>
+          ) : (
+            <Link
+              to="/host/onboarding"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-bold text-slate-950 shadow-xs transition hover:bg-amber-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Become a Host</span>
+              <span className="sm:hidden">Host</span>
+            </Link>
+          )}
 
           {/* Storefront Link */}
           <Link
@@ -240,12 +267,18 @@ export function OwnerShell({
           </Link>
 
           {/* Environment / Verified Host Badge */}
-          <div className="hidden items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 md:flex">
+          <div className={`hidden items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold md:flex ${
+            isHost ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-blue-200 bg-blue-50 text-blue-700"
+          }`}>
             <span className="relative flex h-2 w-2">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75"></span>
-              <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500"></span>
+              <span className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-75 ${
+                isHost ? "bg-emerald-400" : "bg-blue-400"
+              }`}></span>
+              <span className={`relative inline-flex h-2 w-2 rounded-full ${
+                isHost ? "bg-emerald-500" : "bg-blue-500"
+              }`}></span>
             </span>
-            <span>Verified Host</span>
+            <span>{isHost ? "Verified Host" : "Guest Account"}</span>
           </div>
 
           {/* Notification Center */}
@@ -265,9 +298,11 @@ export function OwnerShell({
               </div>
               <div className="hidden text-left sm:block">
                 <p className="max-w-[120px] truncate text-xs font-semibold text-slate-900">
-                  {user?.displayName || user?.email?.split("@")[0] || "Host"}
+                  {user?.displayName || user?.email?.split("@")[0] || (isHost ? "Host" : "Guest")}
                 </p>
-                <p className="text-[10px] font-medium text-amber-700">Verified Host</p>
+                <p className={`text-[10px] font-medium ${isHost ? "text-amber-700" : "text-blue-700"}`}>
+                  {isHost ? "Verified Host" : "Guest Profile"}
+                </p>
               </div>
             </button>
 
@@ -377,7 +412,7 @@ export function OwnerShell({
           {/* Mobile drawer header */}
           <div className="sticky top-0 z-10 flex h-16 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-4 lg:hidden">
             <div className="flex items-center gap-2 font-display text-base font-bold text-[#1b2e4b]">
-              <span>Host Navigation</span>
+              <span>{isHost ? "Host Navigation" : "Account Navigation"}</span>
             </div>
             <button
               type="button"
@@ -391,8 +426,8 @@ export function OwnerShell({
 
           {/* Navigation Items List */}
           <div className="flex-1 px-3 py-4">
-            <nav aria-label="Host navigation" className="space-y-6">
-              {hostSections.map((section) => {
+            <nav aria-label={isHost ? "Host navigation" : "Account navigation"} className="space-y-6">
+              {currentSections.map((section) => {
                 const items = groupedNavigation.get(section);
                 if (!items || items.length === 0) return null;
                 return (
@@ -407,7 +442,7 @@ export function OwnerShell({
                           key={item.to}
                           to={item.to}
                           onClick={() => setMobileMenuOpen(false)}
-                          end={item.to === "/host/dashboard"}
+                          end={item.to === "/host/dashboard" || item.to === "/account/profile"}
                           className={({ isActive }) =>
                             `group flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium transition ${
                               isActive
@@ -427,7 +462,11 @@ export function OwnerShell({
                               />
                               <span className="truncate">{item.label}</span>
                               {item.badge && (
-                                <span className="ml-auto rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                                <span className={`ml-auto rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                                  isActive
+                                    ? "bg-white/20 text-white"
+                                    : "bg-slate-100 text-slate-600"
+                                }`}>
                                   {item.badge}
                                 </span>
                               )}
@@ -444,16 +483,35 @@ export function OwnerShell({
 
           {/* Sidebar Footer Info Card */}
           <div className="mt-auto shrink-0 border-t border-slate-100 p-3 space-y-2">
-            <div className="rounded-xl border border-amber-200/80 bg-amber-50/60 p-3">
-              <div className="flex items-center gap-2 text-xs font-semibold text-amber-900">
-                <ShieldCheck className="h-4 w-4 text-[#1b2e4b]" />
-                <span>Partner Success</span>
+            {isHost ? (
+              <div className="rounded-xl border border-amber-200/80 bg-amber-50/60 p-3">
+                <div className="flex items-center gap-2 text-xs font-semibold text-amber-900">
+                  <ShieldCheck className="h-4 w-4 text-[#1b2e4b]" />
+                  <span>Partner Success</span>
+                </div>
+                <p className="mt-1 text-[11px] leading-relaxed text-amber-800">
+                  Need help? Reach our team directly at{" "}
+                  <span className="font-semibold text-amber-950">support@staycationinfra.com</span>
+                </p>
               </div>
-              <p className="mt-1 text-[11px] leading-relaxed text-amber-800">
-                Need help? Reach our team directly at{" "}
-                <span className="font-semibold text-amber-950">support@staycationinfra.com</span>
-              </p>
-            </div>
+            ) : (
+              <div className="rounded-xl border border-amber-200/80 bg-amber-50/70 p-3">
+                <div className="flex items-center gap-2 text-xs font-bold text-amber-950">
+                  <Building2 className="h-4 w-4 text-[#1b2e4b]" />
+                  <span>Host on StayCo</span>
+                </div>
+                <p className="mt-1 text-[11px] leading-relaxed text-amber-800">
+                  60-day free trial &amp; 0% commission on all guest bookings.
+                </p>
+                <Link
+                  to="/host/onboarding"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="mt-2 flex items-center justify-center gap-1 rounded-lg bg-[#1b2e4b] py-1.5 text-xs font-bold text-white shadow-xs hover:bg-[#14233a] transition"
+                >
+                  <span>Upgrade to Host &rarr;</span>
+                </Link>
+              </div>
+            )}
             <button
               type="button"
               onClick={() =>
@@ -475,10 +533,10 @@ export function OwnerShell({
           <div className="sticky top-0 z-20 border-b border-slate-200/80 bg-white/95 px-4 py-2.5 backdrop-blur-md lg:px-8">
             <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs text-slate-500">
               <Link
-                to="/host/dashboard"
+                to={isHost ? "/host/dashboard" : "/account/profile"}
                 className="font-medium hover:text-[#1b2e4b] transition focus:outline-none focus-visible:ring-1 focus-visible:ring-[#1b2e4b] rounded"
               >
-                Host Portal
+                {isHost ? "Host Portal" : "Account Portal"}
               </Link>
               <ChevronRight className="h-3 w-3 text-slate-300" />
               <span className="capitalize text-slate-800 font-semibold">{title}</span>

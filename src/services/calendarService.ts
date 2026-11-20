@@ -66,27 +66,105 @@ export async function saveAvailabilityDay(
   propertyId: string,
   unitId: string,
   date: string,
-  changes: {
+  changes: Partial<{
     status: "available" | "held";
     price: number | null;
     minimumStay: number | null;
     bookingDetailsName: string | null;
     bookingPurpose: string | null;
-  },
+    blockReason: string | null;
+  }>,
 ) {
   ready();
-  await setDoc(
-    doc(firestore!, "availabilityDays", `${propertyId}_${unitId}_${date}`),
-    {
-      propertyId,
-      unitId,
-      date,
-      bookingId: null,
-      blockReason: changes.status === "held" ? "owner" : null,
-      ...changes,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    },
-    { merge: true },
-  );
+  const effectiveBlockReason =
+    changes.blockReason !== undefined
+      ? changes.blockReason
+      : changes.status === "held"
+        ? "owner"
+        : null;
+
+  const writes = [
+    setDoc(
+      doc(firestore!, "availabilityDays", `${propertyId}_${unitId}_${date}`),
+      {
+        propertyId,
+        unitId,
+        date,
+        bookingId: null,
+        blockReason: effectiveBlockReason,
+        ...changes,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true },
+    ),
+  ];
+  if (!unitId || unitId === propertyId || unitId.includes("entire_property")) {
+    writes.push(
+      setDoc(
+        doc(firestore!, "availabilityDays", `${propertyId}_${date}`),
+        {
+          propertyId,
+          unitId: null,
+          date,
+          bookingId: null,
+          blockReason: effectiveBlockReason,
+          ...changes,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true },
+      ),
+    );
+  }
+  await Promise.all(writes);
+}
+
+export async function removeAvailabilityOverride(
+  propertyId: string,
+  unitId: string,
+  date: string,
+) {
+  ready();
+  const writes = [
+    setDoc(
+      doc(firestore!, "availabilityDays", `${propertyId}_${unitId}_${date}`),
+      {
+        propertyId,
+        unitId,
+        date,
+        status: "available",
+        bookingId: null,
+        blockReason: null,
+        price: null,
+        minimumStay: null,
+        bookingDetailsName: null,
+        bookingPurpose: null,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true },
+    ),
+  ];
+  if (!unitId || unitId === propertyId || unitId.includes("entire_property")) {
+    writes.push(
+      setDoc(
+        doc(firestore!, "availabilityDays", `${propertyId}_${date}`),
+        {
+          propertyId,
+          unitId: null,
+          date,
+          status: "available",
+          bookingId: null,
+          blockReason: null,
+          price: null,
+          minimumStay: null,
+          bookingDetailsName: null,
+          bookingPurpose: null,
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true },
+      ),
+    );
+  }
+  await Promise.all(writes);
 }
