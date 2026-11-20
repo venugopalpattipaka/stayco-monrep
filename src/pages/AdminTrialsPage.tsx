@@ -1,6 +1,5 @@
 import React, { useEffect, useState, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
-import { AdminLayout } from "@/layouts/AdminLayout";
 import {
   getAdminTrialQueue,
   adminAdjustTrial,
@@ -200,7 +199,8 @@ export function AdminTrialsPage() {
   };
 
   return (
-    <AdminLayout>
+    <>
+
       <div className="space-y-6 pb-12">
         {/* Header */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -258,11 +258,10 @@ export function AdminTrialsPage() {
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id as any)}
-              className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition cursor-pointer ${
-                activeTab === tab.id
-                  ? "bg-[#1b2e4b] text-white shadow-xs"
-                  : "bg-white text-slate-600 hover:bg-slate-100 border border-slate-200/80"
-              }`}
+              className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition cursor-pointer ${activeTab === tab.id
+                ? "bg-[#1b2e4b] text-white shadow-xs"
+                : "bg-white text-slate-600 hover:bg-slate-100 border border-slate-200/80"
+                }`}
             >
               {tab.label}
             </button>
@@ -323,15 +322,14 @@ export function AdminTrialsPage() {
                       </td>
                       <td className="py-3.5 px-4">
                         <span
-                          className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                            item.daysRemaining > 15
-                              ? "bg-emerald-50 text-emerald-700"
-                              : item.daysRemaining > 7
-                                ? "bg-blue-50 text-blue-700"
-                                : item.daysRemaining > 0
-                                  ? "bg-amber-50 text-amber-700"
-                                  : "bg-rose-50 text-rose-700"
-                          }`}
+                          className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold ${item.daysRemaining > 15
+                            ? "bg-emerald-50 text-emerald-700"
+                            : item.daysRemaining > 7
+                              ? "bg-blue-50 text-blue-700"
+                              : item.daysRemaining > 0
+                                ? "bg-amber-50 text-amber-700"
+                                : "bg-rose-50 text-rose-700"
+                            }`}
                         >
                           {item.daysRemaining > 0 ? `${item.daysRemaining} days left` : "Expired"}
                         </span>
@@ -514,11 +512,10 @@ export function AdminTrialsPage() {
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className={`rounded-xl px-5 py-2 text-xs font-bold text-white shadow-xs disabled:opacity-50 ${
-                    actionType === "deactivate"
-                      ? "bg-rose-600 hover:bg-rose-700"
-                      : "bg-[#1b2e4b] hover:bg-slate-800"
-                  }`}
+                  className={`rounded-xl px-5 py-2 text-xs font-bold text-white shadow-xs disabled:opacity-50 ${actionType === "deactivate"
+                    ? "bg-rose-600 hover:bg-rose-700"
+                    : "bg-[#1b2e4b] hover:bg-slate-800"
+                    }`}
                 >
                   {isSubmitting ? "Applying..." : "Confirm & Save Override"}
                 </button>
@@ -612,7 +609,8 @@ export function AdminTrialsPage() {
           </div>
         </div>
       )}
-    </AdminLayout>
+
+    </>
   );
 }
 

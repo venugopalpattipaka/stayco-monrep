@@ -1,6 +1,5 @@
 import React, { useEffect, useState, useMemo } from "react";
 import { Link } from "react-router-dom";
-import { AdminLayout } from "@/layouts/AdminLayout";
 import { SUBSCRIPTION_PLANS } from "@/services/subscriptionPlans";
 import { getAdminTrialQueue } from "@/services/subscriptionService";
 import {
@@ -79,7 +78,7 @@ export function AdminSubscriptionsPage() {
   }, [items]);
 
   return (
-    <AdminLayout>
+    <>
       <div className="space-y-6 pb-12">
         {/* Header */}
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -230,13 +229,12 @@ export function AdminSubscriptionsPage() {
                         </td>
                         <td className="py-3.5 px-4">
                           <span
-                            className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold capitalize ${
-                              item.status === "active"
+                            className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold capitalize ${item.status === "active"
                                 ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
                                 : item.status === "trialing"
                                   ? "bg-blue-50 text-blue-700 border border-blue-200"
                                   : "bg-rose-50 text-rose-700 border border-rose-200"
-                            }`}
+                              }`}
                           >
                             {item.status}
                           </span>
@@ -244,9 +242,8 @@ export function AdminSubscriptionsPage() {
                         <td className="py-3.5 px-4 text-slate-600">
                           {new Date(item.trialEnd).toLocaleDateString("en-IN")}
                           <div
-                            className={`text-[10px] font-semibold ${
-                              item.daysRemaining <= 7 ? "text-rose-600" : "text-slate-400"
-                            }`}
+                            className={`text-[10px] font-semibold ${item.daysRemaining <= 7 ? "text-rose-600" : "text-slate-400"
+                              }`}
                           >
                             {item.daysRemaining > 0
                               ? `${item.daysRemaining} days left`
@@ -283,7 +280,7 @@ export function AdminSubscriptionsPage() {
           )}
         </div>
       </div>
-    </AdminLayout>
+    </>
   );
 }
 
