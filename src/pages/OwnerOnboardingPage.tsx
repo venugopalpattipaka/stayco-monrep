@@ -9,10 +9,26 @@ import {
   updateOwnerApplication,
   saveOwnerApplicationDraft,
 } from "@/services/ownerService";
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import {
+  SUBSCRIPTION_PLANS,
+  calculateSubscriptionPricing,
+} from "@/services/subscriptionPlans";
+import type { SubscriptionPlanId, BillingCycle } from "@/types/subscription";
 import type { OwnerPropertyImage } from "@/types/firestore";
-import { SimplifiedHostOnboarding } from "@/components/onboarding/SimplifiedHostOnboarding";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import {
+  ArrowRight,
+  Check,
+  CheckCircle2,
+  ExternalLink,
+  Sparkles,
+  AlertCircle,
+  Building2,
+  ChevronDown,
+  ChevronUp,
+} from "lucide-react";
+import { toast } from "sonner";
 
 const HostLocationPicker = lazy(() => import("@/components/HostLocationPicker"));
 
@@ -119,25 +135,25 @@ function CounterRow({
   onChange: (value: number) => void;
 }) {
   return (
-    <div className="flex items-center justify-between border-b border-slate-200 py-4 last:border-0">
-      <span className="font-medium text-slate-900">{label}</span>
-      <div className="flex items-center gap-4">
+    <div className="flex items-center justify-between border-b border-slate-200 py-2.5 last:border-0">
+      <span className="text-xs sm:text-sm font-medium text-slate-800">{label}</span>
+      <div className="flex items-center gap-3">
         <button
           type="button"
           aria-label={`Decrease ${label}`}
           disabled={value <= minimum}
           title={value <= minimum ? `Minimum ${minimum} reached` : undefined}
           onClick={() => onChange(value - 1)}
-          className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] grid h-8 w-8 sm:h-9 sm:w-9 place-items-center rounded-full border border-slate-300 text-lg font-semibold text-slate-900 disabled:cursor-not-allowed disabled:opacity-40 active:scale-95"
+          className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] grid h-7 w-7 sm:h-8 sm:w-8 place-items-center rounded-full border border-slate-300 text-base font-semibold text-slate-800 disabled:cursor-not-allowed disabled:opacity-40 active:scale-95 transition"
         >
           -
         </button>
-        <span className="w-4 text-center font-semibold text-slate-900">{value}</span>
+        <span className="w-5 text-center text-xs sm:text-sm font-bold text-slate-900">{value}</span>
         <button
           type="button"
           aria-label={`Increase ${label}`}
           onClick={() => onChange(value + 1)}
-          className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] grid h-8 w-8 sm:h-9 sm:w-9 place-items-center rounded-full border border-slate-300 text-lg font-semibold text-slate-900 active:scale-95"
+          className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] grid h-7 w-7 sm:h-8 sm:w-8 place-items-center rounded-full border border-slate-300 text-base font-semibold text-slate-800 active:scale-95 transition"
         >
           +
         </button>
@@ -158,10 +174,10 @@ function Toggle({
   onChange: (checked: boolean) => void;
 }) {
   return (
-    <div className="flex items-center justify-between gap-4 border-b border-slate-200 py-4 last:border-0">
+    <div className="flex items-center justify-between gap-4 border-b border-slate-200 py-2.5 last:border-0">
       <div>
-        <p className="font-medium text-slate-900">{label}</p>
-        <p className="text-xs text-slate-500">{detail}</p>
+        <p className="text-xs sm:text-sm font-medium text-slate-800">{label}</p>
+        <p className="text-[11px] text-slate-500">{detail}</p>
       </div>
       <button
         type="button"
@@ -169,10 +185,10 @@ function Toggle({
         aria-checked={checked}
         aria-label={label}
         onClick={() => onChange(!checked)}
-        className={`outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] relative h-7 w-12 rounded-full transition ${checked ? "bg-[#1b2e4b]" : "bg-slate-200"}`}
+        className={`outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] relative h-6 w-11 rounded-full transition ${checked ? "bg-[#1b2e4b]" : "bg-slate-300"}`}
       >
         <span
-          className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition ${checked ? "left-6" : "left-1"}`}
+          className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${checked ? "left-5.5" : "left-0.5"}`}
         />
       </button>
     </div>
@@ -181,7 +197,7 @@ function Toggle({
 
 export function OwnerOnboardingPage() {
   const { user, roles, isConfigured } = useAuth();
-  const [property, setProperty] = useState(initialProperty);
+  const [property, setProperty] = useState<PropertyApplication>(initialProperty);
   const [status, setStatus] = useState("");
   const [customAmenity, setCustomAmenity] = useState("");
   const [error, setError] = useState("");
@@ -194,6 +210,32 @@ export function OwnerOnboardingPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const editingId = searchParams.get("application");
 
+  // Plan Selection State (extracted from URL query, preserved across steps)
+  const planParam = searchParams.get("plan") as SubscriptionPlanId;
+  const cycleParam = searchParams.get("cycle") as BillingCycle;
+
+  const [selectedPlanId, setSelectedPlanId] = useState<SubscriptionPlanId>(
+    planParam && ["starter", "growth", "premium"].includes(planParam) ? planParam : "growth"
+  );
+  const [selectedBillingCycle, setSelectedBillingCycle] = useState<BillingCycle>(
+    cycleParam && ["monthly", "annual"].includes(cycleParam) ? cycleParam : "monthly"
+  );
+  const [showPlanSwitcher, setShowPlanSwitcher] = useState(false);
+
+  // Synchronize plan from query params when they change
+  useEffect(() => {
+    if (planParam && ["starter", "growth", "premium"].includes(planParam)) {
+      setSelectedPlanId(planParam);
+    }
+    if (cycleParam && ["monthly", "annual"].includes(cycleParam)) {
+      setSelectedBillingCycle(cycleParam);
+    }
+  }, [planParam, cycleParam]);
+
+  const currentPlan = SUBSCRIPTION_PLANS[selectedPlanId] || SUBSCRIPTION_PLANS.growth;
+  const currentPricing = calculateSubscriptionPricing(selectedPlanId, selectedBillingCycle);
+
+  // Load existing applications
   useEffect(() => {
     if (!user) return;
     void listOwnerApplications(user.uid)
@@ -201,10 +243,20 @@ export function OwnerOnboardingPage() {
         setApplications(items);
         const editingApplication = items.find((item) => item.id === editingId);
         if (editingApplication && ["draft", "pending"].includes(editingApplication.status)) {
+          const profile = editingApplication.propertyProfile as Partial<PropertyApplication> & {
+            selectedPlanId?: SubscriptionPlanId;
+            billingCycle?: BillingCycle;
+          };
           setProperty({
             ...initialProperty,
-            ...(editingApplication.propertyProfile as Partial<PropertyApplication>),
+            ...profile,
           });
+          if (profile.selectedPlanId && ["starter", "growth", "premium"].includes(profile.selectedPlanId)) {
+            setSelectedPlanId(profile.selectedPlanId);
+          }
+          if (profile.billingCycle && ["monthly", "annual"].includes(profile.billingCycle)) {
+            setSelectedBillingCycle(profile.billingCycle);
+          }
         }
       })
       .catch(() => undefined);
@@ -212,13 +264,19 @@ export function OwnerOnboardingPage() {
 
   const update = (changes: Partial<PropertyApplication>) =>
     setProperty((current) => ({ ...current, ...changes }));
+
   const updateUnit = (index: number, changes: Partial<PropertyApplication["units"][number]>) =>
     update({
       units: property.units.map((unit, unitIndex) =>
         unitIndex === index ? { ...unit, ...changes } : unit,
       ),
     });
-  const addUnit = () =>
+
+  const addUnit = () => {
+    const currentTotalUnits = property.units.reduce((sum, u) => sum + (Number(u.quantity) || 1), 0);
+    if (currentTotalUnits >= currentPlan.maximumUnits) {
+      toast.error(`Your ${currentPlan.name} plan includes up to ${currentPlan.maximumUnits} units. Please upgrade or adjust quantity.`);
+    }
     update({
       units: [
         ...property.units,
@@ -228,35 +286,54 @@ export function OwnerOnboardingPage() {
           bedrooms: 1,
           bathrooms: 1,
           maxGuests: Math.max(1, property.guests),
-          pricePerNight: property.basePrice,
+          pricePerNight: property.basePrice || "3500",
         },
       ],
     });
-  const applicationProfile = property.hasMultipleUnits
-    ? {
-        ...property,
-        units: property.units.map((unit) => ({
-          ...unit,
-          bedrooms: unit.bedrooms ?? 1,
-          bathrooms: unit.bathrooms ?? 1,
-        })),
-        bedrooms: property.units.reduce(
-          (total, unit) => total + Number(unit.bedrooms || 0) * Number(unit.quantity || 0),
-          0,
-        ),
-        bathrooms: property.units.reduce(
-          (total, unit) => total + Number(unit.bathrooms || 0) * Number(unit.quantity || 0),
-          0,
-        ),
-        guests: property.units.reduce(
-          (total, unit) => total + Number(unit.maxGuests || 0) * Number(unit.quantity || 0),
-          0,
-        ),
-        basePrice: property.units.length
-          ? String(Math.min(...property.units.map((unit) => Number(unit.pricePerNight) || 0)))
-          : "",
-      }
-    : { ...property, units: [] };
+  };
+
+  const totalUnitsUsed = useMemo(() => {
+    if (!property.hasMultipleUnits) return 1;
+    return property.units.reduce((total, unit) => total + Number(unit.quantity || 1), 0);
+  }, [property.hasMultipleUnits, property.units]);
+
+  const applicationProfile = useMemo(() => {
+    const base = property.hasMultipleUnits
+      ? {
+          ...property,
+          units: property.units.map((unit) => ({
+            ...unit,
+            bedrooms: unit.bedrooms ?? 1,
+            bathrooms: unit.bathrooms ?? 1,
+          })),
+          bedrooms: property.units.reduce(
+            (total, unit) => total + Number(unit.bedrooms || 0) * Number(unit.quantity || 0),
+            0,
+          ),
+          bathrooms: property.units.reduce(
+            (total, unit) => total + Number(unit.bathrooms || 0) * Number(unit.quantity || 0),
+            0,
+          ),
+          guests: property.units.reduce(
+            (total, unit) => total + Number(unit.maxGuests || 0) * Number(unit.quantity || 0),
+            0,
+          ),
+          basePrice: property.units.length
+            ? String(Math.min(...property.units.map((unit) => Number(unit.pricePerNight) || 0)))
+            : "",
+        }
+      : { ...property, units: [] };
+
+    return {
+      ...base,
+      selectedPlanId,
+      billingCycle: selectedBillingCycle,
+      pricingModel: "0_commission_subscription",
+      eligibleForTrial: true,
+      trialDays: 60,
+    };
+  }, [property, selectedPlanId, selectedBillingCycle]);
+
   const toggleAmenity = (amenity: string) => {
     update({
       amenities: property.amenities.includes(amenity)
@@ -264,6 +341,7 @@ export function OwnerOnboardingPage() {
         : [...property.amenities, amenity],
     });
   };
+
   const addCustomAmenity = () => {
     const value = customAmenity.trim().replace(/\s+/g, " ");
     if (!value || property.amenities.some((item) => item.toLowerCase() === value.toLowerCase()))
@@ -284,7 +362,7 @@ export function OwnerOnboardingPage() {
     try {
       const applicationId =
         editingId ?? (await saveOwnerApplicationDraft(user.uid, applicationProfile));
-      if (!editingId) setSearchParams({ application: applicationId }, { replace: true });
+      if (!editingId) setSearchParams({ application: applicationId, plan: selectedPlanId, cycle: selectedBillingCycle }, { replace: true });
       const uploaded: OwnerPropertyImage[] = [];
       const failed: string[] = [];
       for (const file of selected) {
@@ -321,34 +399,37 @@ export function OwnerOnboardingPage() {
       setStatus(
         `${images.length} photo${images.length === 1 ? "" : "s"} saved.${failed.length ? ` ${failed.join(" ")}` : ""}`,
       );
+      toast.success("Photos saved successfully!");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not upload photos.");
+      toast.error(reason instanceof Error ? reason.message : "Photo upload failed.");
     } finally {
       setIsUploading(false);
     }
   };
 
-  if (roles.includes("owner") && !searchParams.get("new")) {
+  // If already an active owner and not intentionally submitting a new property
+  if (roles.includes("owner") && !searchParams.get("new") && !searchParams.get("plan") && !editingId) {
     return (
       <section className="px-4 py-8 sm:px-6">
-        <div className="mx-auto max-w-3xl rounded-[28px] bg-slate-50 p-5">
-          <h1 className="font-display text-4xl text-slate-900">Host access is active</h1>
-          <p className="mt-3 text-sm text-slate-500">
-            Manage your listings, availability, and hosting details from your workspace.
+        <div className="mx-auto max-w-3xl rounded-2xl bg-white border border-slate-200 p-6 shadow-xs">
+          <h1 className="font-display text-2xl sm:text-3xl text-slate-900">Host access is active</h1>
+          <p className="mt-2 text-xs sm:text-sm text-slate-500">
+            Manage your listings, availability, calendar, and hosting details from your workspace.
           </p>
           <div className="mt-5 flex flex-wrap gap-3">
-            <a
-              className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] inline-flex rounded-full bg-[#1b2e4b] px-5 py-3 text-sm font-semibold !text-white"
-              href="/host/dashboard"
+            <Link
+              className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] inline-flex rounded-xl bg-[#1b2e4b] px-5 py-2.5 text-xs font-bold !text-white hover:bg-slate-800 transition"
+              to="/host/dashboard"
             >
-              Open dashboard
-            </a>
+              Open host dashboard
+            </Link>
             <button
               type="button"
-              onClick={() => setSearchParams({ new: "1" })}
-              className="inline-flex rounded-full border border-slate-300 bg-white px-5 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+              onClick={() => setSearchParams({ new: "1", plan: selectedPlanId, cycle: selectedBillingCycle })}
+              className="inline-flex rounded-xl border border-slate-300 bg-white px-5 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 transition"
             >
-              Add another property
+              + Add another property
             </button>
           </div>
         </div>
@@ -356,20 +437,22 @@ export function OwnerOnboardingPage() {
     );
   }
 
-  // Modern 3-Step Simplified Host Onboarding Experience
-  if (!editingId && searchParams.get("mode") !== "legacy") {
-    return <SimplifiedHostOnboarding />;
-  }
-
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setStatus("");
     if (!user || !isConfigured) {
       setError("Sign in with Firebase configured to submit your property.");
+      toast.error("Sign in with Firebase configured to submit your property.");
+      return;
+    }
+    if (!property.name.trim()) {
+      setError("Add a property name.");
+      toast.error("Add a property name.");
       return;
     }
     if (!property.description.trim()) {
       setError("Add a short description so the review team can understand your property.");
+      toast.error("Add a short description so the review team can understand your property.");
       return;
     }
     if (
@@ -390,29 +473,37 @@ export function OwnerOnboardingPage() {
             Number(unit.pricePerNight) <= 0,
         ))
     ) {
-      setError("Add a name, valid capacity and a nightly price for every unit.");
+      setError("Add a name, valid capacity, and a nightly price for every unit.");
+      toast.error("Add a name, valid capacity, and a nightly price for every unit.");
       return;
     }
+
+    if (property.hasMultipleUnits && totalUnitsUsed > currentPlan.maximumUnits) {
+      const msg = `Your ${currentPlan.name} plan permits up to ${currentPlan.maximumUnits} units. Currently you have ${totalUnitsUsed} units configured. Please upgrade plan or adjust units.`;
+      setError(msg);
+      toast.error(msg);
+      return;
+    }
+
     setIsSubmitting(true);
     try {
       const message = `Application for ${property.name}: ${property.description}`;
       if (editingId) {
         await updateOwnerApplication(editingId, message, applicationProfile);
-        setStatus(
-          "Your property has been updated. It remains private until a platform administrator approves it.",
-        );
+        setStatus("Property application updated successfully.");
+        toast.success("Property application updated successfully!");
       } else {
-        const id = await applyForOwner(user.uid, message, applicationProfile);
-        setSearchParams({ application: id }, { replace: true });
-        setStatus(
-          "Your property has been submitted for review. It remains private until a platform administrator approves it.",
-        );
+        await applyForOwner(user.uid, message, applicationProfile);
+        setStatus("Application submitted. The StayCo review team will verify your listing.");
+        toast.success("Property application submitted for review! 60-day free trial will activate on approval.");
       }
       setError("");
       const updatedApplications = await listOwnerApplications(user.uid);
       setApplications(updatedApplications);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Could not submit your property.");
+      const msg = reason instanceof Error ? reason.message : "Could not submit your property.";
+      setError(msg);
+      toast.error(msg);
     } finally {
       setIsSubmitting(false);
     }
@@ -421,6 +512,7 @@ export function OwnerOnboardingPage() {
   const saveDraft = async () => {
     if (!user || !isConfigured) {
       setError("Sign in to save your draft to your account.");
+      toast.error("Sign in to save your draft.");
       return;
     }
     setIsSubmitting(true);
@@ -432,54 +524,254 @@ export function OwnerOnboardingPage() {
         applicationProfile,
         editingId ?? undefined,
       );
-      setSearchParams({ application: id }, { replace: true });
+      setSearchParams({ application: id, plan: selectedPlanId, cycle: selectedBillingCycle }, { replace: true });
       setApplications(await listOwnerApplications(user.uid));
       setStatus("Draft saved. You can return later to update it and submit it for review.");
+      toast.success("Draft saved successfully to cloud!");
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Could not save your draft.");
+      const msg = reason instanceof Error ? reason.message : "Could not save your draft.";
+      setError(msg);
+      toast.error(msg);
     } finally {
       setIsSubmitting(false);
     }
   };
 
+  const handleSwitchPlan = (planId: SubscriptionPlanId, cycle: BillingCycle) => {
+    setSelectedPlanId(planId);
+    setSelectedBillingCycle(cycle);
+    setSearchParams(
+      (prev) => {
+        prev.set("plan", planId);
+        prev.set("cycle", cycle);
+        return prev;
+      },
+      { replace: true }
+    );
+    setShowPlanSwitcher(false);
+    toast.info(`Updated to ${SUBSCRIPTION_PLANS[planId].name} (${cycle} billing).`);
+  };
+
   return (
-    <section className="bg-[#f4f6ff] px-4 py-6 sm:px-6 sm:py-14">
-      <div className="mx-auto max-w-5xl">
-        <div className="mb-8 max-w-2xl">
-          <p className="text-xs font-semibold uppercase tracking-[0.22em] text-[#9a5b16]">
-            Host with StayCo
-          </p>
-          <h1 className="mt-3 font-display text-4xl text-slate-900 sm:text-5xl">
-            {editingId ? "Edit your property" : "Tell us about your place"}
-          </h1>
-          <p className="mt-3 text-sm leading-6 text-slate-500">
-            Submit one complete property application. Your listing stays private while our platform
-            team verifies and approves it.
+    <section className="min-h-screen bg-slate-50/70 px-3 py-4 sm:px-6 sm:py-6 text-slate-900">
+      <div className="mx-auto max-w-4xl space-y-3.5 sm:space-y-4">
+        
+        {/* Unified Luxury Host Membership & Subscription Status Banner */}
+        <div className="relative overflow-hidden rounded-2xl border border-slate-800/20 bg-gradient-to-br from-[#122238] via-[#1b2e4b] to-[#15253e] p-4 sm:p-5 text-white shadow-md">
+          {/* Subtle Ambient Brand Glows */}
+          <div className="pointer-events-none absolute -right-10 -top-10 h-40 w-40 rounded-full bg-amber-500/15 blur-2xl" />
+          <div className="pointer-events-none absolute -left-10 -bottom-10 h-40 w-40 rounded-full bg-emerald-500/15 blur-2xl" />
+
+          <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4">
+            {/* Left Content */}
+            <div className="space-y-1.5 sm:space-y-2">
+              {/* Badges */}
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-400/20 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-amber-300 border border-amber-400/30">
+                  <Sparkles className="h-3 w-3" />
+                  <span>StayCo Host Membership</span>
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-400/20 px-2.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-emerald-300 border border-emerald-400/30">
+                  <CheckCircle2 className="h-3 w-3" />
+                  <span>60-Day Free Trial · ₹0 Due Today</span>
+                </span>
+              </div>
+
+              {/* Title & Price Display */}
+              <div className="flex flex-wrap items-baseline gap-2 sm:gap-3">
+                <h2 className="text-lg sm:text-2xl font-black font-display tracking-tight text-white">
+                  {currentPlan.name} Plan
+                </h2>
+                <div className="flex items-baseline gap-1 text-amber-400">
+                  <span className="text-xl sm:text-2xl font-extrabold font-display">
+                    ₹{currentPricing.baseAmount.toLocaleString("en-IN")}
+                  </span>
+                  <span className="text-xs text-slate-300 font-medium">
+                    /{selectedBillingCycle === "annual" ? "year" : "month"}
+                  </span>
+                </div>
+                {selectedBillingCycle === "annual" && (
+                  <span className="rounded-md bg-amber-400 px-1.5 py-0.5 text-[9px] font-black text-slate-950 uppercase tracking-wide">
+                    Save ~16%
+                  </span>
+                )}
+              </div>
+
+              {/* Core Perks Checklist */}
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-200">
+                <span className="flex items-center gap-1">
+                  <Check className="h-3.5 w-3.5 text-emerald-400 stroke-[3]" />
+                  <span><strong>0%</strong> StayCo Commission</span>
+                </span>
+                <span className="flex items-center gap-1">
+                  <Check className="h-3.5 w-3.5 text-emerald-400 stroke-[3]" />
+                  <span>Up to <strong>{currentPlan.maximumUnits}</strong> bookable units</span>
+                </span>
+                <span className="flex items-center gap-1">
+                  <Check className="h-3.5 w-3.5 text-emerald-400 stroke-[3]" />
+                  <span>Unlimited bookings</span>
+                </span>
+              </div>
+            </div>
+
+            {/* Right Actions */}
+            <div className="flex flex-col sm:flex-row md:flex-col lg:flex-row items-stretch sm:items-center gap-2 shrink-0 self-start md:self-center">
+              <button
+                type="button"
+                onClick={() => setShowPlanSwitcher((prev) => !prev)}
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 px-3.5 py-2 text-xs font-bold text-white backdrop-blur-xs transition shadow-2xs cursor-pointer active:scale-95"
+              >
+                <span>{showPlanSwitcher ? "Hide options" : "Change plan"}</span>
+                {showPlanSwitcher ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+              </button>
+
+              <Link
+                to="/pricing"
+                className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 px-3.5 py-2 text-xs font-bold text-slate-950 transition shadow-xs cursor-pointer active:scale-95"
+              >
+                <span>Compare plans</span>
+                <ExternalLink className="h-3.5 w-3.5" />
+              </Link>
+            </div>
+          </div>
+        </div>
+
+        {/* Interactive Compact Plan Switcher (Appears only when clicking 'Change plan') */}
+        {showPlanSwitcher && (
+          <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm space-y-3 transition-all animate-fadeIn">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div>
+                <h4 className="text-xs font-bold text-slate-900 uppercase tracking-wider">Switch Subscription Tier</h4>
+                <p className="text-[11px] text-slate-500">Pick any plan or switch between monthly and annual billing.</p>
+              </div>
+              <div className="flex rounded-xl bg-slate-100 p-0.5 self-start sm:self-auto">
+                <button
+                  type="button"
+                  onClick={() => handleSwitchPlan(selectedPlanId, "monthly")}
+                  className={`rounded-lg px-3 py-1 text-xs font-bold transition ${selectedBillingCycle === "monthly" ? "bg-white text-slate-900 shadow-2xs" : "text-slate-600 hover:text-slate-900"}`}
+                >
+                  Monthly
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSwitchPlan(selectedPlanId, "annual")}
+                  className={`flex items-center gap-1 rounded-lg px-3 py-1 text-xs font-bold transition ${selectedBillingCycle === "annual" ? "bg-emerald-600 text-white shadow-2xs" : "text-slate-600 hover:text-slate-900"}`}
+                >
+                  <span>Annual</span>
+                  <span className="rounded bg-amber-400 px-1 py-0.2 text-[8px] font-extrabold text-slate-950">SAVE 16%</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="grid gap-2 sm:grid-cols-3">
+              {(["starter", "growth", "premium"] as SubscriptionPlanId[]).map((planId) => {
+                const plan = SUBSCRIPTION_PLANS[planId];
+                const isSelected = selectedPlanId === planId;
+                const price = calculateSubscriptionPricing(planId, selectedBillingCycle);
+                return (
+                  <button
+                    key={planId}
+                    type="button"
+                    onClick={() => handleSwitchPlan(planId, selectedBillingCycle)}
+                    className={`rounded-xl border p-3 text-left transition flex flex-col justify-between ${isSelected ? "border-emerald-600 bg-emerald-50/40 ring-1 ring-emerald-500" : "border-slate-200 bg-white hover:border-slate-300"}`}
+                  >
+                    <div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs font-bold text-slate-900">{plan.name}</span>
+                        {isSelected && <span className="text-xs font-bold text-emerald-700">✓ Selected</span>}
+                      </div>
+                      <div className="mt-1 flex items-baseline gap-1">
+                        <span className="text-base font-extrabold text-slate-900">₹{price.baseAmount.toLocaleString("en-IN")}</span>
+                        <span className="text-[10px] text-slate-500">/{selectedBillingCycle === "annual" ? "yr" : "mo"}</span>
+                      </div>
+                      <p className="mt-1 text-[11px] text-slate-600">Up to <strong>{plan.maximumUnits}</strong> bookable {plan.maximumUnits === 1 ? "unit" : "units"}</p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* 2. Modern 3-Step Segmented Progress Track */}
+        <div className="rounded-2xl border border-slate-200/90 bg-white p-3 sm:p-3.5 shadow-2xs">
+          <div className="grid grid-cols-3 gap-2 sm:gap-3 max-w-2xl mx-auto">
+            {/* Step 1: Account */}
+            <div className="flex items-center gap-2 sm:gap-2.5 rounded-xl bg-slate-50 p-2 sm:p-2.5 border border-slate-200/70">
+              <div className="flex h-6 w-6 sm:h-7 sm:w-7 items-center justify-center rounded-full bg-emerald-600 text-white text-xs font-bold shrink-0 shadow-2xs">
+                <Check className="h-3.5 w-3.5 stroke-[3]" />
+              </div>
+              <div className="min-w-0">
+                <span className="block text-[9px] sm:text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Step 1</span>
+                <span className="block text-xs font-bold text-slate-800 truncate">Account</span>
+              </div>
+            </div>
+
+            {/* Step 2: Plan */}
+            <div className="flex items-center gap-2 sm:gap-2.5 rounded-xl bg-slate-50 p-2 sm:p-2.5 border border-slate-200/70">
+              <div className="flex h-6 w-6 sm:h-7 sm:w-7 items-center justify-center rounded-full bg-emerald-600 text-white text-xs font-bold shrink-0 shadow-2xs">
+                <Check className="h-3.5 w-3.5 stroke-[3]" />
+              </div>
+              <div className="min-w-0">
+                <span className="block text-[9px] sm:text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Step 2</span>
+                <span className="block text-xs font-bold text-slate-800 truncate">{currentPlan.name} Plan</span>
+              </div>
+            </div>
+
+            {/* Step 3: Property Details */}
+            <div className="flex items-center gap-2 sm:gap-2.5 rounded-xl bg-[#1b2e4b] p-2 sm:p-2.5 text-white shadow-xs">
+              <div className="flex h-6 w-6 sm:h-7 sm:w-7 items-center justify-center rounded-full bg-amber-400 text-slate-950 text-xs font-black shrink-0">
+                3
+              </div>
+              <div className="min-w-0">
+                <span className="block text-[9px] sm:text-[10px] font-extrabold uppercase tracking-wider text-amber-300">In Progress</span>
+                <span className="block text-xs font-bold text-white truncate">Property Details</span>
+              </div>
+            </div>
+          </div>
+          <p className="mt-2 text-center text-[11px] text-slate-500">
+            Your account and selected plan are verified with this application. No payment is charged today during your 60-day trial.
           </p>
         </div>
 
-        <form onSubmit={submit} className="space-y-6">
-          <section className="rounded-[28px] bg-white p-5 shadow-[0_10px_30px_rgba(27,46,75,0.07)] sm:p-5">
-            <h2 className="text-xl font-semibold text-slate-900">Property type</h2>
-            <p className="mt-1 text-sm text-slate-500">
-              Choose what best describes your property.
-            </p>
-            <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {/* Header Heading */}
+        <div className="pt-1 pb-1">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-[#9a5b16]">
+            Host with StayCo
+          </p>
+          <h1 className="mt-0.5 font-display text-2xl sm:text-3xl text-slate-900">
+            {editingId ? "Edit your property application" : "Tell us about your place"}
+          </h1>
+          <p className="mt-0.5 text-xs text-slate-500">
+            Submit one complete property application. Your listing stays private while our platform team verifies and approves it.
+          </p>
+        </div>
+
+        {/* 4. Complete Property Onboarding Form (Screenshots 3-9) */}
+        <form onSubmit={submit} className="space-y-3.5 sm:space-y-4">
+          
+          {/* Section: Property Type & Name */}
+          <section className="rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 shadow-2xs">
+            <h2 className="text-sm sm:text-base font-bold text-slate-900">Property type</h2>
+            <p className="text-xs text-slate-500">Choose what best describes your property.</p>
+            
+            <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
               {propertyTypes.map(([value, label, icon]) => (
                 <button
                   key={value}
                   type="button"
                   onClick={() => update({ category: value })}
-                  className={`outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] min-h-28 rounded-2xl border p-3 text-center transition ${property.category === value ? "border-[#1b2e4b] bg-[#1b2e4b] !text-white" : "border-slate-200 bg-white text-slate-900 hover:border-[#1b2e4b]"}`}
+                  className={`outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] min-h-[68px] sm:min-h-[76px] rounded-xl border p-2 text-center transition ${property.category === value ? "border-[#1b2e4b] bg-[#1b2e4b] !text-white shadow-2xs" : "border-slate-200 bg-white text-slate-800 hover:border-slate-300"}`}
                 >
-                  <span className="block text-2xl" aria-hidden="true">
+                  <span className="block text-xl sm:text-2xl" aria-hidden="true">
                     {icon}
                   </span>
-                  <span className="mt-2 block text-xs font-medium">{label}</span>
+                  <span className="mt-1 block text-xs font-semibold">{label}</span>
                 </button>
               ))}
             </div>
-            <div className="mt-6 grid gap-4 sm:grid-cols-2">
+
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
               <FormField id="property-name" label="Property name *">
                 <input
                   id="property-name"
@@ -487,7 +779,7 @@ export function OwnerOnboardingPage() {
                   value={property.name}
                   placeholder="e.g. Green Valley Farmstay"
                   onChange={(event) => update({ name: event.target.value })}
-                  className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700 outline-none placeholder:text-slate-500"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2 text-xs sm:text-sm text-slate-800 outline-none focus:border-[#1b2e4b] focus:bg-white placeholder:text-slate-400"
                 />
               </FormField>
               <FormField id="property-tagline" label="Tagline">
@@ -496,31 +788,34 @@ export function OwnerOnboardingPage() {
                   value={property.tagline}
                   placeholder="e.g. Your escape amidst the hills"
                   onChange={(event) => update({ tagline: event.target.value })}
-                  className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700 outline-none placeholder:text-slate-500"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2 text-xs sm:text-sm text-slate-800 outline-none focus:border-[#1b2e4b] focus:bg-white placeholder:text-slate-400"
                 />
               </FormField>
             </div>
           </section>
 
-          <section className="rounded-[28px] bg-white p-5 shadow-[0_10px_30px_rgba(27,46,75,0.07)] sm:p-5">
-            <h2 className="text-xl font-semibold text-slate-900">Where is it located?</h2>
-            <div className="mt-5 grid gap-4 sm:grid-cols-2">
+          {/* Section: Location */}
+          <section className="rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 shadow-2xs">
+            <h2 className="text-sm sm:text-base font-bold text-slate-900">Where is it located?</h2>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
               <HostLocationFields city={property.city} state={property.state} onChange={update} />
             </div>
-            <div className="mt-4">
+            
+            <div className="mt-3">
               <FormField id="property-address" label="Full address *">
                 <textarea
                   id="property-address"
                   required
-                  rows={3}
+                  rows={2}
                   value={property.address}
                   placeholder="House/Survey No., Village, Taluk..."
                   onChange={(event) => update({ address: event.target.value })}
-                  className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] w-full resize-none rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700 outline-none placeholder:text-slate-500"
+                  className="w-full resize-none rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2 text-xs sm:text-sm text-slate-800 outline-none focus:border-[#1b2e4b] focus:bg-white placeholder:text-slate-400"
                 />
               </FormField>
             </div>
-            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
               <FormField id="property-postcode" label="Postcode *">
                 <input
                   id="property-postcode"
@@ -532,47 +827,49 @@ export function OwnerOnboardingPage() {
                   onChange={(event) =>
                     update({ postcode: event.target.value.replace(/[^0-9]/g, "").slice(0, 10) })
                   }
-                  className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700 outline-none placeholder:text-slate-500"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2 text-xs sm:text-sm text-slate-800 outline-none focus:border-[#1b2e4b] focus:bg-white placeholder:text-slate-400"
                 />
               </FormField>
-            </div>
-            <div className="mt-4">
               <FormField id="property-landmark" label="Nearest landmark">
                 <input
                   id="property-landmark"
                   value={property.landmark}
                   placeholder="e.g. 2 km from Madikeri Fort"
                   onChange={(event) => update({ landmark: event.target.value })}
-                  className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700 outline-none placeholder:text-slate-500"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2 text-xs sm:text-sm text-slate-800 outline-none focus:border-[#1b2e4b] focus:bg-white placeholder:text-slate-400"
                 />
               </FormField>
             </div>
-            <Suspense
-              fallback={
-                <p role="status" className="mt-5">
-                  Loading location picker...
-                </p>
-              }
-            >
-              <HostLocationPicker
-                latitude={property.latitude}
-                longitude={property.longitude}
-                onChange={update}
-              />
-            </Suspense>
+
+            <div className="mt-3.5">
+              <Suspense
+                fallback={
+                  <div className="h-44 w-full grid place-items-center rounded-xl bg-slate-100 text-xs text-slate-500">
+                    Loading location picker map...
+                  </div>
+                }
+              >
+                <HostLocationPicker
+                  latitude={property.latitude}
+                  longitude={property.longitude}
+                  onChange={update}
+                />
+              </Suspense>
+            </div>
           </section>
 
-          <section className="rounded-[28px] bg-white p-5 shadow-[0_10px_30px_rgba(27,46,75,0.07)] sm:p-5">
-            <h2 className="text-xl font-semibold text-slate-900">
+          {/* Section: House Rules and Cancellation */}
+          <section className="rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 shadow-2xs">
+            <h2 className="text-sm sm:text-base font-bold text-slate-900">
               House rules and cancellation
             </h2>
-            <div className="mt-5 grid gap-5 sm:grid-cols-2">
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
               <FormField id="house-rules" label="House rules" hint="One rule per line.">
                 <textarea
                   id="house-rules"
-                  rows={6}
+                  rows={4}
                   value={property.houseRules.join("\n")}
-                  placeholder="No smoking\nNo parties\nQuiet hours after 10 PM"
+                  placeholder="No smoking&#10;No parties&#10;Quiet hours after 10 PM"
                   onChange={(event) =>
                     update({
                       houseRules: event.target.value
@@ -581,7 +878,7 @@ export function OwnerOnboardingPage() {
                         .filter(Boolean),
                     })
                   }
-                  className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] w-full resize-none rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm outline-none"
+                  className="w-full resize-none rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2 text-xs sm:text-sm text-slate-800 outline-none focus:border-[#1b2e4b] focus:bg-white placeholder:text-slate-400"
                 />
               </FormField>
               <FormField id="cancellation-policy" label="Cancellation policy">
@@ -594,7 +891,7 @@ export function OwnerOnboardingPage() {
                         .value as PropertyApplication["cancellationPolicy"],
                     })
                   }
-                  className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm outline-none"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2 text-xs sm:text-sm text-slate-800 outline-none focus:border-[#1b2e4b] focus:bg-white"
                 >
                   <option value="">Choose a policy</option>
                   <option value="flexible">
@@ -609,33 +906,34 @@ export function OwnerOnboardingPage() {
             </div>
           </section>
 
-          <section className="rounded-[28px] bg-white p-5 shadow-[0_10px_30px_rgba(27,46,75,0.07)] sm:p-5">
-            <h2 className="text-xl font-semibold text-slate-900">
+          {/* Section: Description & Amenities */}
+          <section className="rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 shadow-2xs">
+            <h2 className="text-sm sm:text-base font-bold text-slate-900">
               Tell guests about your place
             </h2>
-            <div className="mt-5">
+            <div className="mt-3">
               <FormField id="property-description" label="Description *">
                 <textarea
                   id="property-description"
                   required
-                  rows={5}
+                  rows={3}
                   value={property.description}
                   placeholder="Describe the property, surroundings, and unique experiences..."
                   onChange={(event) => update({ description: event.target.value })}
-                  className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] w-full resize-none rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700 outline-none placeholder:text-slate-500"
+                  className="w-full resize-none rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2 text-xs sm:text-sm text-slate-800 outline-none focus:border-[#1b2e4b] focus:bg-white placeholder:text-slate-400"
                 />
               </FormField>
             </div>
 
-            <div className="mt-6">
-              <h3 className="font-semibold text-slate-900">Amenities</h3>
-              <div className="mt-3 flex flex-wrap gap-2">
+            <div className="mt-4">
+              <h3 className="text-xs sm:text-sm font-bold text-slate-800">Amenities</h3>
+              <div className="mt-2 flex flex-wrap gap-1.5 sm:gap-2">
                 {amenities.map((amenity) => (
                   <button
                     key={amenity}
                     type="button"
                     onClick={() => toggleAmenity(amenity)}
-                    className={`outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded-full border px-4 py-2 text-sm transition ${property.amenities.includes(amenity) ? "border-[#1b2e4b] bg-[#1b2e4b] !text-white" : "border-slate-300 bg-white text-slate-900"}`}
+                    className={`rounded-full border px-3 py-1 text-xs font-semibold transition ${property.amenities.includes(amenity) ? "border-[#1b2e4b] bg-[#1b2e4b] !text-white" : "border-slate-300 bg-white text-slate-700 hover:border-slate-400"}`}
                   >
                     {amenity}
                   </button>
@@ -647,13 +945,14 @@ export function OwnerOnboardingPage() {
                       key={amenity}
                       type="button"
                       onClick={() => toggleAmenity(amenity)}
-                      className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded-full border border-[#1b2e4b] bg-[#1b2e4b] px-4 py-2 text-sm !text-white"
+                      className="rounded-full border border-[#1b2e4b] bg-[#1b2e4b] px-3 py-1 text-xs font-semibold !text-white"
                     >
-                      {amenity} <span aria-hidden="true">×</span>
+                      {amenity} <span aria-hidden="true">&times;</span>
                     </button>
                   ))}
               </div>
-              <div className="mt-3 flex gap-2">
+              
+              <div className="mt-2.5 flex gap-2">
                 <input
                   aria-label="Custom amenity"
                   value={customAmenity}
@@ -666,36 +965,45 @@ export function OwnerOnboardingPage() {
                   }}
                   placeholder="Add another amenity"
                   maxLength={60}
-                  className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-sm outline-none"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-1.5 text-xs text-slate-800 outline-none focus:border-[#1b2e4b] focus:bg-white"
                 />
                 <button
                   type="button"
                   onClick={addCustomAmenity}
-                  className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded-xl border border-[#1b2e4b] px-4 py-2 text-sm font-semibold text-slate-900"
+                  className="rounded-xl border border-[#1b2e4b] px-3.5 py-1.5 text-xs font-bold text-[#1b2e4b] hover:bg-slate-50 shrink-0"
                 >
                   Add
                 </button>
               </div>
-              <p className="mt-2 text-xs text-slate-500">
+              <p className="mt-1 text-[11px] text-slate-500">
                 Custom amenities are saved with your listing and become searchable after approval.
               </p>
             </div>
           </section>
 
+          {/* Section: Units, Capacity and Pricing */}
           <section
             aria-label="Units, capacity and pricing"
-            className="rounded-[28px] bg-white p-5 shadow-[0_10px_30px_rgba(27,46,75,0.07)] sm:p-5"
+            className="rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 shadow-2xs"
           >
-            <h2 className="text-xl font-semibold text-slate-900">
-              Units, capacity and pricing
-            </h2>
-            <h3 className="mt-5 font-semibold text-slate-900">
-              Does this property have multiple bookable units?
-            </h3>
-            <p className="mt-1 text-sm leading-6 text-slate-500">
-              For example, cottages, rooms, villas, or cabins that guests can reserve separately.
-            </p>
-            <div className="mt-5 grid gap-3 sm:grid-cols-2">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm sm:text-base font-bold text-slate-900">
+                  Units, capacity and pricing
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Does this property have multiple bookable units?
+                </p>
+              </div>
+              <div className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-3 py-1 text-[11px] font-bold text-slate-700">
+                <span>Plan unit capacity:</span>
+                <span className="text-[#1b2e4b]">
+                  {totalUnitsUsed}/{currentPlan.maximumUnits} used
+                </span>
+              </div>
+            </div>
+
+            <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
               {[false, true].map((value) => (
                 <button
                   key={String(value)}
@@ -713,19 +1021,19 @@ export function OwnerOnboardingPage() {
                                 bedrooms: 1,
                                 bathrooms: 1,
                                 maxGuests: Math.max(1, property.guests),
-                                pricePerNight: property.basePrice,
+                                pricePerNight: property.basePrice || "3500",
                               },
                             ]
                           : property.units,
                     })
                   }
-                  className={`outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded-2xl border p-4 text-left transition ${property.hasMultipleUnits === value ? "border-[#1b2e4b] bg-[#1b2e4b] text-white" : "border-slate-200 bg-white text-slate-900 hover:border-[#1b2e4b]"}`}
+                  className={`rounded-xl border p-3 text-left transition ${property.hasMultipleUnits === value ? "border-[#1b2e4b] bg-[#1b2e4b] text-white shadow-2xs" : "border-slate-200 bg-white text-slate-900 hover:border-slate-300"}`}
                 >
-                  <span className="block font-semibold">
+                  <span className="block text-xs font-bold">
                     {value ? "Yes, add separate units" : "No, one property booking"}
                   </span>
                   <span
-                    className={`mt-1 block text-sm ${property.hasMultipleUnits === value ? "text-white/75" : "text-slate-500"}`}
+                    className={`mt-0.5 block text-[11px] ${property.hasMultipleUnits === value ? "text-white/80" : "text-slate-500"}`}
                   >
                     {value
                       ? "Set up named individual units for review."
@@ -734,32 +1042,47 @@ export function OwnerOnboardingPage() {
                 </button>
               ))}
             </div>
+
+            {/* Multiple Units Builder */}
             {property.hasMultipleUnits ? (
-              <div className="mt-6 rounded-2xl bg-[#f4f6ff] p-4 sm:p-5">
-                <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="mt-4 rounded-xl bg-slate-50/80 p-3.5 sm:p-4 border border-slate-200/80">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h3 className="font-semibold text-slate-900">Individual units</h3>
-                    <p className="mt-1 text-sm text-slate-500">
-                      Enter capacity and nightly price for each separately bookable space.
+                    <h3 className="text-xs sm:text-sm font-bold text-slate-900">Individual units</h3>
+                    <p className="text-[11px] text-slate-500">
+                      Enter capacity and nightly price for each space. {totalUnitsUsed}/{currentPlan.maximumUnits} bookable units used for {currentPlan.name}.
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={addUnit}
-                    className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded-full border border-[#1b2e4b] px-4 py-2 text-sm font-semibold text-slate-900"
+                    className="rounded-xl border border-[#1b2e4b] bg-white px-3 py-1.5 text-xs font-bold text-slate-900 hover:bg-slate-50 shadow-2xs"
                   >
-                    Add unit
+                    + Add unit
                   </button>
                 </div>
-                <p className="mt-1 text-xs text-slate-500">
-                  Add one row for each accommodation type. Quantity is the number of identical
-                  cottages guests can select.
-                </p>
-                <div className="mt-4 space-y-3">
+
+                {totalUnitsUsed > currentPlan.maximumUnits && (
+                  <div className="mt-2.5 rounded-xl border border-rose-200 bg-rose-50 p-2.5 flex items-center gap-2 text-xs text-rose-800">
+                    <AlertCircle className="h-4 w-4 shrink-0 text-rose-600" />
+                    <span>
+                      Unit limit exceeded ({totalUnitsUsed}/{currentPlan.maximumUnits}). Please adjust unit quantities or{" "}
+                      <button
+                        type="button"
+                        onClick={() => setShowPlanSwitcher(true)}
+                        className="font-bold underline hover:text-rose-950"
+                      >
+                        upgrade your plan
+                      </button>.
+                    </span>
+                  </div>
+                )}
+
+                <div className="mt-3 space-y-2.5">
                   {property.units.map((unit, index) => (
                     <div
                       key={index}
-                      className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:grid-cols-2 lg:grid-cols-3 sm:items-end"
+                      className="grid gap-2.5 rounded-xl border border-slate-200 bg-white p-3 sm:grid-cols-2 lg:grid-cols-3 sm:items-end shadow-2xs"
                     >
                       <FormField id={`unit-name-${index}`} label={`Unit ${index + 1} name *`}>
                         <input
@@ -768,7 +1091,7 @@ export function OwnerOnboardingPage() {
                           value={unit.name}
                           placeholder="e.g. 2 BHK Cottage"
                           onChange={(event) => updateUnit(index, { name: event.target.value })}
-                          className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm outline-none"
+                          className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-1.5 text-xs text-slate-800 outline-none focus:border-[#1b2e4b] focus:bg-white"
                         />
                       </FormField>
                       <FormField id={`unit-quantity-${index}`} label="Quantity">
@@ -784,7 +1107,7 @@ export function OwnerOnboardingPage() {
                               quantity: event.target.value === "" ? "" : Number(event.target.value),
                             })
                           }
-                          className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm outline-none"
+                          className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-1.5 text-xs text-slate-800 outline-none focus:border-[#1b2e4b] focus:bg-white"
                         />
                       </FormField>
                       <FormField id={`unit-bedrooms-${index}`} label="Bedrooms">
@@ -800,7 +1123,7 @@ export function OwnerOnboardingPage() {
                               bedrooms: event.target.value === "" ? "" : Number(event.target.value),
                             })
                           }
-                          className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm outline-none"
+                          className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-1.5 text-xs text-slate-800 outline-none focus:border-[#1b2e4b] focus:bg-white"
                         />
                       </FormField>
                       <FormField id={`unit-bathrooms-${index}`} label="Bathrooms">
@@ -813,11 +1136,10 @@ export function OwnerOnboardingPage() {
                           value={unit.bathrooms ?? ""}
                           onChange={(event) =>
                             updateUnit(index, {
-                              bathrooms:
-                                event.target.value === "" ? "" : Number(event.target.value),
+                              bathrooms: event.target.value === "" ? "" : Number(event.target.value),
                             })
                           }
-                          className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm outline-none"
+                          className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-1.5 text-xs text-slate-800 outline-none focus:border-[#1b2e4b] focus:bg-white"
                         />
                       </FormField>
                       <FormField id={`unit-guests-${index}`} label="Max guests">
@@ -829,14 +1151,13 @@ export function OwnerOnboardingPage() {
                           value={unit.maxGuests}
                           onChange={(event) =>
                             updateUnit(index, {
-                              maxGuests:
-                                event.target.value === "" ? "" : Number(event.target.value),
+                              maxGuests: event.target.value === "" ? "" : Number(event.target.value),
                             })
                           }
-                          className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm outline-none"
+                          className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-1.5 text-xs text-slate-800 outline-none focus:border-[#1b2e4b] focus:bg-white"
                         />
                       </FormField>
-                      <FormField id={`unit-price-${index}`} label="Price per night">
+                      <FormField id={`unit-price-${index}`} label="Price per night (INR)">
                         <input
                           id={`unit-price-${index}`}
                           required
@@ -847,31 +1168,33 @@ export function OwnerOnboardingPage() {
                           onChange={(event) =>
                             updateUnit(index, { pricePerNight: event.target.value })
                           }
-                          className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm outline-none"
+                          className="w-full rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-1.5 text-xs text-slate-800 outline-none focus:border-[#1b2e4b] focus:bg-white"
                         />
                       </FormField>
-                      <button
-                        type="button"
-                        disabled={property.units.length === 1}
-                        title={property.units.length === 1 ? "At least one unit is required" : undefined}
-                        onClick={() =>
-                          update({
-                            units: property.units.filter((_, unitIndex) => unitIndex !== index),
-                          })
-                        }
-                        className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] min-h-[40px] rounded-xl sm:rounded-full border border-slate-300 px-3 py-2 text-xs sm:text-sm font-semibold text-rose-700 disabled:cursor-not-allowed disabled:opacity-40 active:scale-95"
-                      >
-                        Remove
-                      </button>
+                      <div className="sm:col-span-2 lg:col-span-3 flex justify-end">
+                        <button
+                          type="button"
+                          disabled={property.units.length === 1}
+                          title={property.units.length === 1 ? "At least one unit is required" : undefined}
+                          onClick={() =>
+                            update({
+                              units: property.units.filter((_, unitIndex) => unitIndex !== index),
+                            })
+                          }
+                          className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-700 disabled:opacity-40"
+                        >
+                          Remove Unit
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>
               </div>
-            ) : null}
-            {!property.hasMultipleUnits ? (
+            ) : (
+              /* Single Unit Capacity */
               <>
-                <div className="mt-6 rounded-2xl bg-[#f4f6ff] p-4 sm:p-5">
-                  <h3 className="font-semibold text-slate-900">Capacity</h3>
+                <div className="mt-3 rounded-xl bg-slate-50/80 p-3 sm:p-4 border border-slate-200/80">
+                  <h3 className="text-xs sm:text-sm font-bold text-slate-900">Capacity</h3>
                   <CounterRow
                     label="Bedrooms"
                     value={property.bedrooms}
@@ -891,11 +1214,11 @@ export function OwnerOnboardingPage() {
                     onChange={(guests) => update({ guests })}
                   />
                 </div>
-                <div className="mt-5">
+                <div className="mt-3">
                   <FormField id="base-price" label="Base price per night (INR) *">
-                    <div className="flex overflow-hidden rounded-xl border border-slate-200 bg-slate-50">
-                      <span className="grid w-14 place-items-center border-r border-slate-200 font-semibold text-slate-900">
-                        INR
+                    <div className="flex overflow-hidden rounded-xl border border-slate-200 bg-slate-50/70">
+                      <span className="grid w-12 place-items-center border-r border-slate-200 text-xs font-bold text-slate-800">
+                        ₹
                       </span>
                       <input
                         id="base-price"
@@ -906,31 +1229,28 @@ export function OwnerOnboardingPage() {
                         value={property.basePrice}
                         placeholder="3500"
                         onChange={(event) => update({ basePrice: event.target.value })}
-                        className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] min-w-0 flex-1 bg-transparent px-4 py-3 text-sm text-slate-700 outline-none placeholder:text-slate-500"
+                        className="min-w-0 flex-1 bg-transparent px-3 py-2 text-xs sm:text-sm text-slate-800 outline-none placeholder:text-slate-400"
                       />
-                      <span className="grid w-16 place-items-center text-xs text-slate-500">
+                      <span className="grid w-14 place-items-center text-[11px] text-slate-500">
                         /night
                       </span>
                     </div>
                   </FormField>
                 </div>
               </>
-            ) : null}
-            <div className="mt-6 border-t border-slate-200 pt-5">
-              <h3 className="font-semibold text-slate-900">
+            )}
+
+            {/* Booking Settings */}
+            <div className="mt-4 border-t border-slate-200 pt-3">
+              <h3 className="text-xs sm:text-sm font-bold text-slate-900">
                 Booking settings{property.hasMultipleUnits ? " for all units" : ""}
               </h3>
-              <div className="mt-5">
+              <div className="mt-2.5">
                 <div className="flex items-center justify-between">
-                  <label
-                    htmlFor="weekend-premium"
-                    className="text-sm font-medium text-slate-900"
-                  >
+                  <label htmlFor="weekend-premium" className="text-xs font-semibold text-slate-800">
                     Weekend premium
                   </label>
-                  <span className="font-semibold text-slate-900">
-                    {property.weekendPremium}%
-                  </span>
+                  <span className="text-xs font-bold text-slate-900">{property.weekendPremium}%</span>
                 </div>
                 <input
                   id="weekend-premium"
@@ -939,14 +1259,14 @@ export function OwnerOnboardingPage() {
                   max="100"
                   value={property.weekendPremium}
                   onChange={(event) => update({ weekendPremium: Number(event.target.value) })}
-                  className="mt-3 w-full accent-[#1b2e4b]"
+                  className="mt-1.5 w-full accent-[#1b2e4b]"
                 />
-                <div className="flex justify-between text-xs text-slate-500">
+                <div className="flex justify-between text-[10px] text-slate-400">
                   <span>0%</span>
                   <span>100%</span>
                 </div>
               </div>
-              <div className="mt-6 rounded-2xl bg-[#f4f6ff] px-4 sm:px-5">
+              <div className="mt-3 rounded-xl bg-slate-50/80 px-3 sm:px-4 border border-slate-200/80">
                 <CounterRow
                   label="Minimum nights"
                   value={property.minimumStay}
@@ -969,19 +1289,20 @@ export function OwnerOnboardingPage() {
             </div>
           </section>
 
-          <section className="rounded-[28px] bg-white p-5 shadow-[0_10px_30px_rgba(27,46,75,0.07)] sm:p-5">
+          {/* Section: Photos */}
+          <section className="rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 shadow-2xs">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <div>
-                <h2 className="text-xl font-semibold text-slate-900">Add photos</h2>
-                <p className="mt-1 text-sm text-slate-500">
-                  Choose up to four photos for the review team. Each photo must be smaller than 5
-                  MB.
+                <h2 className="text-sm sm:text-base font-bold text-slate-900">Add photos</h2>
+                <p className="text-xs text-slate-500">
+                  Choose up to four photos for the review team (max 5 MB each).
                 </p>
               </div>
-              <span className="text-xs text-slate-500">
+              <span className="text-xs font-bold text-slate-600">
                 {property.selectedPhotoCount}/4 selected
               </span>
             </div>
+            
             <input
               ref={fileInput}
               className="sr-only"
@@ -993,7 +1314,8 @@ export function OwnerOnboardingPage() {
                 event.currentTarget.value = "";
               }}
             />
-            <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+            
+            <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
               {Array.from({ length: 4 }, (_, index) => {
                 const image = property.images[index];
                 return (
@@ -1003,7 +1325,7 @@ export function OwnerOnboardingPage() {
                     disabled={isUploading || property.images.length >= 4}
                     title={property.images.length >= 4 ? "Maximum 4 photos reached" : undefined}
                     onClick={() => fileInput.current?.click()}
-                    className={`outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] relative grid aspect-square place-items-center overflow-hidden rounded-2xl border-2 border-dashed p-3 text-center ${index === 0 ? "border-[#1b2e4b] bg-[#f4f6ff]" : "border-slate-200 bg-white"}`}
+                    className={`relative grid aspect-square place-items-center overflow-hidden rounded-xl border-2 border-dashed p-2 text-center transition ${index === 0 ? "border-[#1b2e4b] bg-slate-50" : "border-slate-200 bg-white hover:border-slate-300"}`}
                   >
                     {image ? (
                       <img
@@ -1013,13 +1335,10 @@ export function OwnerOnboardingPage() {
                       />
                     ) : (
                       <span>
-                        <span
-                          className="block text-2xl text-slate-900"
-                          aria-hidden="true"
-                        >
+                        <span className="block text-xl text-slate-800" aria-hidden="true">
                           &#128247;
                         </span>
-                        <span className="mt-2 block text-xs font-medium text-slate-900">
+                        <span className="mt-1 block text-[11px] font-semibold text-slate-700">
                           {index === 0 ? "Cover photo" : "Add photo"}
                         </span>
                       </span>
@@ -1028,75 +1347,74 @@ export function OwnerOnboardingPage() {
                 );
               })}
             </div>
-            <p className="mt-3 text-xs text-slate-500">
-              Photos are selected for review; uploads are completed after host approval.
+            <p className="mt-2 text-[11px] text-slate-500">
+              Photos are selected for curation review. Verified upon listing approval.
             </p>
           </section>
 
-          <section className="rounded-[28px] bg-white p-5 shadow-[0_10px_30px_rgba(27,46,75,0.07)] sm:p-5">
-            <h2 className="text-xl font-semibold text-slate-900">Review summary</h2>
-            <dl className="mt-4 divide-y divide-slate-200 text-sm">
-              <div className="flex justify-between gap-4 py-3">
+          {/* Section: Review Summary */}
+          <section className="rounded-2xl border border-slate-200/90 bg-white p-4 sm:p-5 shadow-2xs">
+            <h2 className="text-sm sm:text-base font-bold text-slate-900">Review summary</h2>
+            <dl className="mt-2 divide-y divide-slate-100 text-xs sm:text-sm">
+              <div className="flex justify-between gap-4 py-2">
                 <dt className="text-slate-500">Name</dt>
-                <dd className="font-medium text-slate-900">
-                  {property.name || "Not added"}
-                </dd>
+                <dd className="font-semibold text-slate-900">{property.name || "Not added"}</dd>
               </div>
-              <div className="flex justify-between gap-4 py-3">
+              <div className="flex justify-between gap-4 py-2">
                 <dt className="text-slate-500">Type</dt>
-                <dd className="font-medium text-slate-900">{property.category}</dd>
+                <dd className="font-semibold text-slate-900">{property.category}</dd>
               </div>
-              <div className="flex justify-between gap-4 py-3">
+              <div className="flex justify-between gap-4 py-2">
                 <dt className="text-slate-500">Location</dt>
-                <dd className="font-medium text-slate-900">
-                  {property.city && property.state
-                    ? `${property.city}, ${property.state}`
-                    : "Not added"}
+                <dd className="font-semibold text-slate-900">
+                  {property.city && property.state ? `${property.city}, ${property.state}` : "Not added"}
                 </dd>
               </div>
-              <div className="flex justify-between gap-4 py-3">
+              <div className="flex justify-between gap-4 py-2">
                 <dt className="text-slate-500">Price</dt>
-                <dd className="font-medium text-slate-900">
+                <dd className="font-semibold text-slate-900">
                   {applicationProfile.basePrice
-                    ? `${property.hasMultipleUnits ? "From " : ""}INR ${applicationProfile.basePrice}/night${property.hasMultipleUnits ? " per unit" : ""}`
+                    ? `${property.hasMultipleUnits ? "From " : ""}₹${applicationProfile.basePrice}/night${property.hasMultipleUnits ? " per unit" : ""}`
                     : "Not added"}
                 </dd>
               </div>
-              <div className="flex justify-between gap-4 py-3">
-                <dt className="text-slate-500">Amenities</dt>
-                <dd className="font-medium text-slate-900">
-                  {property.amenities.length} selected
+              <div className="flex justify-between gap-4 py-2">
+                <dt className="text-slate-500">Selected Plan</dt>
+                <dd className="font-semibold text-emerald-800">
+                  {currentPlan.name} (₹{currentPricing.baseAmount.toLocaleString("en-IN")}/{selectedBillingCycle === "annual" ? "yr" : "mo"}) · 60-Day Free Trial
                 </dd>
               </div>
-              <div className="flex justify-between gap-4 py-3">
-                <dt className="text-slate-500">Guests</dt>
-                <dd className="font-medium text-slate-900">
-                  Up to {applicationProfile.guests} guests
-                  {property.hasMultipleUnits ? ` across ${property.units.length} units` : ""}
+              <div className="flex justify-between gap-4 py-2">
+                <dt className="text-slate-500">Amenities</dt>
+                <dd className="font-semibold text-slate-900">{property.amenities.length} selected</dd>
+              </div>
+              <div className="flex justify-between gap-4 py-2">
+                <dt className="text-slate-500">Capacity</dt>
+                <dd className="font-semibold text-slate-900">
+                  Up to {applicationProfile.guests} guests {property.hasMultipleUnits ? `across ${property.units.length} units` : ""}
                 </dd>
               </div>
             </dl>
+
             {error ? (
-              <p
-                role="alert"
-                className="mt-5 rounded-xl bg-rose-50 p-3 text-sm text-rose-700"
-              >
+              <p role="alert" className="mt-3 rounded-xl bg-rose-50 p-2.5 text-xs text-rose-700">
                 {error}
               </p>
             ) : null}
             {status ? (
-              <p role="status" className="mt-5 rounded-xl bg-[#edf8f1] p-3 text-sm text-[#1e6b45]">
+              <p role="status" className="mt-3 rounded-xl bg-emerald-50 p-2.5 text-xs text-emerald-800">
                 {status}
               </p>
             ) : null}
-            <div className="mt-6 flex flex-col gap-3 sm:flex-row">
-              {(!editingId ||
-                applications.find((item) => item.id === editingId)?.status === "draft") && (
+
+            {/* Submission Action Buttons */}
+            <div className="mt-4 flex flex-col gap-2.5 sm:flex-row">
+              {(!editingId || applications.find((item) => item.id === editingId)?.status === "draft") && (
                 <button
                   disabled={isSubmitting}
                   type="button"
                   onClick={saveDraft}
-                  className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] min-h-12 flex-1 rounded-2xl border border-[#1b2e4b] px-5 py-4 font-semibold text-slate-900 disabled:opacity-60"
+                  className="min-h-11 flex-1 rounded-xl border border-[#1b2e4b] bg-white px-4 py-2.5 text-xs sm:text-sm font-bold text-slate-900 hover:bg-slate-50 transition disabled:opacity-50"
                 >
                   Save Draft
                 </button>
@@ -1104,7 +1422,7 @@ export function OwnerOnboardingPage() {
               <button
                 disabled={isSubmitting}
                 type="submit"
-                className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] min-h-12 flex-1 rounded-2xl bg-[#f58a20] px-5 py-4 text-base font-semibold !text-white transition hover:bg-[#dc7617] disabled:cursor-not-allowed disabled:opacity-60"
+                className="min-h-11 flex-1 rounded-xl bg-[#f58a20] px-4 py-2.5 text-xs sm:text-sm font-bold !text-white hover:bg-[#dc7617] transition shadow-xs disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {isSubmitting
                   ? "Saving property..."
@@ -1113,62 +1431,73 @@ export function OwnerOnboardingPage() {
                     : "Submit for review"}
               </button>
             </div>
-            <p className="mt-3 text-center text-xs text-slate-500">
-              Submitting does not publish your listing. A platform administrator must approve it
-              first.
+            
+            <p className="mt-2 text-center text-[11px] text-slate-500">
+              Submitting does not publish your listing. A platform administrator will approve it and activate your 60-day trial.
             </p>
           </section>
         </form>
 
+        {/* 5. User Submissions: Properties Under Review (Screenshot 9 Match) */}
         {applications.length ? (
-          <section className="mt-8 rounded-[28px] border border-slate-200 bg-white p-5 sm:p-5">
+          <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-2xs">
             <div className="flex items-center justify-between gap-4">
               <div>
-                <p className="text-xs font-semibold uppercase tracking-[0.18em] text-[#9a5b16]">
+                <p className="text-[10px] font-bold uppercase tracking-widest text-[#9a5b16]">
                   Your submissions
                 </p>
-                <h2 className="mt-1 font-display text-3xl text-slate-900">
+                <h2 className="mt-0.5 font-display text-xl sm:text-2xl text-slate-900">
                   Properties under review
                 </h2>
               </div>
-              <a
-                href="#top"
-                className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded-full border border-slate-300 px-4 py-2 text-sm font-semibold text-slate-900"
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchParams({ new: "1", plan: selectedPlanId, cycle: selectedBillingCycle });
+                  setProperty(initialProperty);
+                  window.scrollTo({ top: 0, behavior: "smooth" });
+                }}
+                className="rounded-xl border border-slate-300 px-3.5 py-1.5 text-xs font-bold text-slate-800 hover:bg-slate-50"
               >
-                Add another
-              </a>
+                + Add another
+              </button>
             </div>
-            <div className="mt-5 space-y-3">
+
+            <div className="mt-3.5 space-y-2.5">
               {applications.map((application) => {
-                const profile = application.propertyProfile ?? {};
-                const name =
-                  typeof profile.name === "string" ? profile.name : "Property application";
-                const city = typeof profile.city === "string" ? profile.city : "Location pending";
+                const profile = (application.propertyProfile ?? {}) as Record<string, any>;
+                const name = typeof profile.name === "string" && profile.name ? profile.name : "Property application";
+                const city = typeof profile.city === "string" && profile.city ? profile.city : "Location pending";
                 const canManage = ["draft", "pending"].includes(application.status);
+                
                 return (
                   <article
                     key={application.id}
-                    className="flex flex-col justify-between gap-4 rounded-2xl bg-slate-50 p-4 sm:flex-row sm:items-center"
+                    className="flex flex-col justify-between gap-3 rounded-xl bg-slate-50/80 p-3.5 sm:flex-row sm:items-center border border-slate-200/70"
                   >
                     <div>
-                      <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#9a5b16]">
+                      <span className="inline-block rounded-md bg-amber-100 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wider text-amber-900">
                         {application.status.replace(/_/g, " ")}
-                      </p>
-                      <h3 className="mt-1 font-semibold text-slate-900">{name}</h3>
-                      <p className="mt-1 text-sm text-slate-500">
+                      </span>
+                      <h3 className="mt-1 text-sm font-bold text-slate-900">{name}</h3>
+                      <p className="text-xs text-slate-500">
                         {city}. StayCo will notify you after review.
                       </p>
                     </div>
-                    <div className="flex items-center gap-3">
-                      <span className="rounded-full border border-slate-300 px-3 py-1 text-xs font-semibold text-slate-900">
+
+                    <div className="flex items-center gap-2.5">
+                      <span className="rounded-full border border-slate-300 px-2.5 py-0.5 text-[10px] font-semibold text-slate-700 bg-white">
                         Private
                       </span>
                       {canManage ? (
                         <>
                           <button
                             type="button"
-                            onClick={() => setSearchParams({ application: application.id })}
-                            className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] text-sm font-semibold text-slate-900 underline underline-offset-4"
+                            onClick={() => {
+                              setSearchParams({ application: application.id, plan: selectedPlanId, cycle: selectedBillingCycle });
+                              window.scrollTo({ top: 0, behavior: "smooth" });
+                            }}
+                            className="text-xs font-bold text-slate-900 underline underline-offset-2 hover:text-blue-800"
                           >
                             Edit
                           </button>
@@ -1177,20 +1506,19 @@ export function OwnerOnboardingPage() {
                             onClick={() => {
                               if (!window.confirm("Delete this property application?")) return;
                               void removeOwnerApplication(application.id)
-                                .then(() =>
+                                .then(() => {
                                   setApplications((items) =>
                                     items.filter((item) => item.id !== application.id),
-                                  ),
-                                )
-                                .catch((reason) =>
-                                  setError(
-                                    reason instanceof Error
-                                      ? reason.message
-                                      : "Could not delete your property.",
-                                  ),
-                                );
+                                  );
+                                  toast.success("Property application deleted.");
+                                })
+                                .catch((reason) => {
+                                  const err = reason instanceof Error ? reason.message : "Could not delete.";
+                                  setError(err);
+                                  toast.error(err);
+                                });
                             }}
-                            className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] text-sm font-semibold text-rose-700 underline underline-offset-4"
+                            className="text-xs font-bold text-rose-700 underline underline-offset-2 hover:text-rose-900"
                           >
                             Delete
                           </button>

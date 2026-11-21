@@ -12,7 +12,9 @@ export function AppLayout() {
   const { user, isLoading, profileComplete, roles } = useAuth();
   const isAdminWorkspace = location.pathname.startsWith("/admin");
   const isHostWorkspace =
-    location.pathname.startsWith("/host/") && location.pathname !== "/host/onboarding";
+    location.pathname.startsWith("/host/") &&
+    location.pathname !== "/host/onboarding" &&
+    location.pathname !== "/host/pricing";
   const isAccountWorkspace = location.pathname.startsWith("/account");
   const isDedicatedWorkspace = isAdminWorkspace || isHostWorkspace || isAccountWorkspace;
   const needsProfileCompletion =
