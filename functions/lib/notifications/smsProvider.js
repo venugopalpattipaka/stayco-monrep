@@ -1,7 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.sendBookingSms = sendBookingSms;
-const secrets_js_1 = require("./secrets.js");
 const whatsappProvider_js_1 = require("./whatsappProvider.js");
 const templates_js_1 = require("./templates.js");
 async function sendBookingSms(recipient, context, eventType = "booking_confirmed") {
@@ -14,28 +13,20 @@ async function sendBookingSms(recipient, context, eventType = "booking_confirmed
             retryable: false,
         };
     }
-    let twilioSid = "";
-    let twilioToken = "";
-    let twilioFrom = "";
-    let msg91Key = "";
-    try {
-        twilioSid = secrets_js_1.twilioAccountSid.value() || process.env.TWILIO_ACCOUNT_SID || "";
-        twilioToken = secrets_js_1.twilioAuthToken.value() || process.env.TWILIO_AUTH_TOKEN || "";
-        twilioFrom = secrets_js_1.twilioFromNumber.value() || process.env.TWILIO_FROM_NUMBER || "";
-    }
-    catch {
-        twilioSid = process.env.TWILIO_ACCOUNT_SID || "";
-        twilioToken = process.env.TWILIO_AUTH_TOKEN || "";
-        twilioFrom = process.env.TWILIO_FROM_NUMBER || "";
-    }
-    try {
-        msg91Key = secrets_js_1.msg91AuthKey.value() || process.env.MSG91_AUTH_KEY || "";
-    }
-    catch {
-        msg91Key = process.env.MSG91_AUTH_KEY || "";
-    }
+    const twilioSid = process.env.TWILIO_ACCOUNT_SID || "";
+    const twilioToken = process.env.TWILIO_AUTH_TOKEN || "";
+    const twilioFrom = process.env.TWILIO_FROM_NUMBER || "";
+    const msg91Key = process.env.MSG91_AUTH_KEY || "";
     const isCancelled = eventType === "booking_cancelled";
-    const messageText = isCancelled ? (0, templates_js_1.buildCancellationSmsMessage)(context) : (0, templates_js_1.buildBookingSmsMessage)(context);
+    const isPending = eventType === "booking_pending" || eventType === "payment_pending";
+    const isFailed = eventType === "payment_failed";
+    const messageText = isCancelled
+        ? (0, templates_js_1.buildCancellationSmsMessage)(context)
+        : isPending
+            ? (0, templates_js_1.buildPendingSmsMessage)(context)
+            : isFailed
+                ? (0, templates_js_1.buildFailedSmsMessage)(context)
+                : (0, templates_js_1.buildBookingSmsMessage)(context);
     // Priority 1: Twilio SMS Gateway
     if (twilioSid && twilioToken && twilioFrom) {
         try {

@@ -142,8 +142,10 @@ class InventoryService {
             const type = await this.assertCatalogue(tx, input);
             const capacity = input.unitId ? 1 : Number(type.get("quantity") ?? 0);
             const allocationRefs = dates(input.checkIn, input.checkOut).map((date) => this.db.doc(`unitInventoryDays/${inventoryKey(input.propertyId, input.unitTypeId, input.unitId ?? null, date)}`));
-            const snapshots = await Promise.all(allocationRefs.map((ref) => tx.get(ref)));
-            const allocationSnapshots = await Promise.all(dates(input.checkIn, input.checkOut).map((date) => tx.get(this.db.doc(`inventoryAllocations/${allocationKey(input.bookingId, input.unitTypeId, input.unitId ?? null, date)}`))));
+            const [snapshots, allocationSnapshots] = await Promise.all([
+                Promise.all(allocationRefs.map((ref) => tx.get(ref))),
+                Promise.all(dates(input.checkIn, input.checkOut).map((date) => tx.get(this.db.doc(`inventoryAllocations/${allocationKey(input.bookingId, input.unitTypeId, input.unitId ?? null, date)}`)))),
+            ]);
             if (allocationSnapshots.some((snap) => snap.exists))
                 throw new https_1.HttpsError("already-exists", "Existing allocations require reconciliation.");
             if (snapshots.some((snap) => {

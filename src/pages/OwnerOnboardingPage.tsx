@@ -600,7 +600,7 @@ export function OwnerOnboardingPage() {
                 )}
               </div>
               <p className="text-[11px] text-slate-300">
-                Base fee: ₹{currentPricing.baseAmount.toLocaleString("en-IN")} + ₹{currentPricing.taxAmount.toLocaleString("en-IN")} tax · Your {currentPlan.maximumUnits}-unit plan selection is carried through signup. ₹0 due today.
+                Base fee: ₹{currentPricing.baseAmount.toLocaleString("en-IN")} · Your {currentPlan.maximumUnits}-unit plan selection is carried through signup. ₹0 due today.
               </p>
 
               {/* Core Perks Checklist */}
@@ -698,7 +698,7 @@ export function OwnerOnboardingPage() {
                         </span>
                       </div>
                       <p className="text-[10px] text-slate-400">
-                        Base fee: ₹{price.baseAmount.toLocaleString("en-IN")} + ₹{price.taxAmount.toLocaleString("en-IN")} tax
+                        Base fee: ₹{price.baseAmount.toLocaleString("en-IN")}
                       </p>
                       <p className="mt-1 text-[11px] text-slate-600">Up to <strong>{plan.maximumUnits}</strong> bookable {plan.maximumUnits === 1 ? "unit" : "units"}</p>
                     </div>

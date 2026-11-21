@@ -13,7 +13,7 @@ const zod_1 = require("zod");
 const environmentSafety_js_1 = require("./environmentSafety.js");
 const mailTemplates_js_1 = require("./mailTemplates.js");
 const brevoApiKey = (0, params_1.defineSecret)("BREVO_API_KEY");
-const testRecipient = (0, params_1.defineString)("BREVO_TEST_RECIPIENT", { default: "" });
+const testRecipient = { value: () => process.env.BREVO_TEST_RECIPIENT || "" };
 // This module deliberately exports no workflow sender or automatic triggers.
 exports.AUTOMATIC_WORKFLOW_EMAILS_ENABLED = false;
 function brevoFailure(status, body) {

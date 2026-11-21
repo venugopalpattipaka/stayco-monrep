@@ -144,7 +144,7 @@ export function PricingPage() {
                       </span>
                     </div>
                     <p className="mt-2 text-xs text-slate-500">
-                      Base price: ₹{pricing.baseAmount.toLocaleString("en-IN")} + ₹{pricing.taxAmount.toLocaleString("en-IN")} tax
+                      Base price: ₹{pricing.baseAmount.toLocaleString("en-IN")}
                     </p>
                     {billingCycle === "annual" && (
                       <p className="mt-1.5 text-xs font-semibold text-emerald-600">

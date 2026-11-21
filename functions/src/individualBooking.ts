@@ -179,7 +179,14 @@ export class IndividualBookingService {
     },
     input: Selection,
   ) {
-    let propertyDoc = await tx.get(this.db.doc(`properties/${input.propertyId}`));
+    const [propertyDocInit, typeDocInit, unitDocInit] = await Promise.all([
+      tx.get(this.db.doc(`properties/${input.propertyId}`)),
+      tx.get(this.db.doc(`unitTypes/${input.unitTypeId}`)),
+      tx.get(this.db.doc(`propertyUnits/${input.unitId}`)),
+    ]);
+    let propertyDoc = propertyDocInit;
+    let typeDoc = typeDocInit;
+    let unitDoc = unitDocInit;
     let actualPropertyId = input.propertyId;
     if (!propertyDoc.exists) {
       const slugQuery = await tx.get(
@@ -210,8 +217,6 @@ export class IndividualBookingService {
     )
       throw new HttpsError("failed-precondition", "Individual booking is not enabled.");
 
-    let typeDoc = await tx.get(this.db.doc(`unitTypes/${input.unitTypeId}`));
-    let unitDoc = await tx.get(this.db.doc(`propertyUnits/${input.unitId}`));
     let type = typeDoc.data();
     let unit = unitDoc.data();
 

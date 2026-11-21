@@ -2,7 +2,14 @@ import { getAuth } from "firebase-admin/auth";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { onDocumentWritten } from "firebase-functions/firestore";
 import { notifyIndividualConfirmation } from "./notifications.js";
-import { enqueueBookingNotifications, enqueueBookingCancellationNotifications, deliverAllPendingNotifications, allNotificationSecrets } from "./notifications/index.js";
+import {
+  enqueueBookingNotifications,
+  enqueueBookingCancellationNotifications,
+  enqueueBookingPendingNotifications,
+  enqueuePaymentFailedNotifications,
+  deliverAllPendingNotifications,
+  allNotificationSecrets,
+} from "./notifications/index.js";
 import { onSchedule } from "firebase-functions/scheduler";
 import { onCall, HttpsError } from "firebase-functions/https";
 import { defineSecret } from "firebase-functions/params";
@@ -242,7 +249,7 @@ export const queueBookingEmails = onDocumentWritten(
       booking.status === "confirmed" &&
       booking.paymentStatus === "paid"
     ) {
-      await enqueueBookingNotifications(getFirestore(), event.params.id, event.id);
+      await enqueueBookingNotifications(getFirestore(), event.params.id, event.id, true, "booking_confirmed");
     }
 
     // Multi-channel cancellation notifications: Email & WhatsApp triggered when booking transitions to cancelled
@@ -252,9 +259,20 @@ export const queueBookingEmails = onDocumentWritten(
       await enqueueBookingCancellationNotifications(getFirestore(), event.params.id, event.id);
     }
 
+    // Multi-channel pending notifications: intentionally disabled to avoid sending unneeded/confusing pending messages
+    // (Confirmed bookings will still receive confirmation notifications once payment completes)
+
+    // Multi-channel failed notifications: Email & WhatsApp triggered on payment failure
+    const isFailedStatus = ["payment_failed"].includes(booking.status) || booking.paymentStatus === "failed";
+    const wasFailedStatus = ["payment_failed"].includes(before?.status ?? "") || before?.paymentStatus === "failed";
+    if (isFailedStatus && !wasFailedStatus) {
+      await enqueuePaymentFailedNotifications(getFirestore(), event.params.id, event.id);
+    }
+
     if (!(await active(event.time))) return;
     await queueAdminAlert("bookings", event.params.id, event.id, before, booking, event.time);
     for (const type of bookingEmailTypes(before?.status, booking.status)) {
+      if (type === "booking_pending" || type === "payment_pending") continue;
       const recipients =
         type === "booking_request"
           ? [booking.ownerId]

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { getAuth } from "firebase-admin/auth";
 import { FieldValue, type Firestore, type Transaction } from "firebase-admin/firestore";
 import { info, warn } from "firebase-functions/logger";
 import { emailSite } from "../environmentSafety.js";
@@ -30,7 +31,11 @@ export async function enqueueBookingNotifications(
   bookingId: string,
   eventId: string,
   autoDispatch = true,
-  eventType: "booking_confirmed" | "booking_cancelled" = "booking_confirmed",
+  eventType:
+    | "booking_confirmed"
+    | "booking_cancelled"
+    | "booking_pending"
+    | "payment_failed" = "booking_confirmed",
 ): Promise<string[]> {
   const bookingSnap = await db.doc(`bookings/${bookingId}`).get();
   if (!bookingSnap.exists) {
@@ -58,11 +63,26 @@ export async function enqueueBookingNotifications(
       });
       return [];
     }
+  } else if (eventType === "booking_pending") {
+    // Pending messages are intentionally disabled to avoid sending confusing/slow notifications
+    return [];
+  } else if (eventType === "payment_failed") {
+    const isFailed = ["payment_failed", "failed", "expired"].includes(booking.status) || booking.paymentStatus === "failed";
+    if (!isFailed) {
+      info("Skipping payment failed notifications: booking is not in a failed state", {
+        bookingId,
+        status: booking.status,
+        paymentStatus: booking.paymentStatus,
+      });
+      return [];
+    }
   }
 
   let propertyName = "StayCo Property";
   let propertyLocation = "";
   let propertyContactEmail = "";
+  let propertyContactPhone = "";
+  let propertyOwnerId = "";
   if (booking.propertyId) {
     const propSnap = await db.doc(`properties/${booking.propertyId}`).get();
     if (propSnap.exists) {
@@ -70,34 +90,84 @@ export async function enqueueBookingNotifications(
       propertyName = propData.name || propData.title || propertyName;
       propertyLocation = propData.location || propData.city || propData.address || "";
       propertyContactEmail = String(propData.contactEmail || propData.email || propData.hostEmail || "").trim();
+      propertyContactPhone = String(propData.contactPhone || propData.phone || propData.hostPhone || propData.mobile || "").trim();
+      propertyOwnerId = String(propData.ownerId || propData.userId || "").trim();
     }
   }
 
   let guestUser: Record<string, unknown> = {};
+  let guestAuthUser: { email?: string; phoneNumber?: string; displayName?: string } | null = null;
   if (booking.guestId) {
     const guestSnap = await db.doc(`users/${booking.guestId}`).get();
     if (guestSnap.exists) guestUser = guestSnap.data() ?? {};
+    try {
+      const authUser = await getAuth().getUser(String(booking.guestId));
+      guestAuthUser = {
+        email: authUser.email,
+        phoneNumber: authUser.phoneNumber,
+        displayName: authUser.displayName,
+      };
+    } catch {
+      // Ignored
+    }
   }
 
+  const effectiveOwnerId = booking.ownerId || propertyOwnerId;
   let hostUser: Record<string, unknown> = {};
-  if (booking.ownerId) {
-    const hostSnap = await db.doc(`users/${booking.ownerId}`).get();
+  let hostAuthUser: { email?: string; phoneNumber?: string; displayName?: string } | null = null;
+  if (effectiveOwnerId) {
+    const hostSnap = await db.doc(`users/${effectiveOwnerId}`).get();
     if (hostSnap.exists) hostUser = hostSnap.data() ?? {};
+    try {
+      const authUser = await getAuth().getUser(String(effectiveOwnerId));
+      hostAuthUser = {
+        email: authUser.email,
+        phoneNumber: authUser.phoneNumber,
+        displayName: authUser.displayName,
+      };
+    } catch {
+      // Ignored
+    }
   }
 
   const guestName =
-    String(booking.guestDetails?.fullName || guestUser.displayName || guestUser.name || "Guest").trim();
+    String(booking.guestDetails?.fullName || guestUser.displayName || guestAuthUser?.displayName || guestUser.name || "Guest").trim();
   const guestEmail =
-    String(booking.guestDetails?.email || guestUser.email || "").trim();
+    String(booking.guestDetails?.email || guestUser.email || guestAuthUser?.email || "").trim();
   const guestPhone =
-    String(booking.guestDetails?.phone || guestUser.phoneNumber || guestUser.phone || "").trim();
+    String(
+      booking.guestDetails?.phone ||
+      guestUser.alternateMobileNumber ||
+      guestUser.mobileNumber ||
+      guestAuthUser?.phoneNumber ||
+      guestUser.phoneNumber ||
+      guestUser.phone ||
+      ""
+    ).trim();
 
   const hostName =
-    String(hostUser.displayName || hostUser.name || "Host").trim();
+    String(hostUser.displayName || hostAuthUser?.displayName || hostUser.name || "Host").trim();
   const hostEmail =
-    String(hostUser.email || propertyContactEmail || process.env.SUPER_ADMIN_EMAIL || "").trim();
+    String(
+      hostUser.email ||
+      hostAuthUser?.email ||
+      propertyContactEmail ||
+      booking.ownerEmail ||
+      process.env.SUPER_ADMIN_EMAIL ||
+      ""
+    ).trim();
   const hostPhone =
-    String(hostUser.phoneNumber || hostUser.phone || "").trim();
+    String(
+      hostUser.alternateMobileNumber ||
+      hostUser.mobileNumber ||
+      hostAuthUser?.phoneNumber ||
+      hostUser.phoneNumber ||
+      hostUser.phone ||
+      hostUser.contactPhone ||
+      propertyContactPhone ||
+      booking.ownerPhone ||
+      ""
+    ).trim();
 
   const context: BookingNotificationContext = {
     bookingId,
@@ -152,12 +222,18 @@ export async function enqueueBookingNotifications(
           { channel: "email", recipient: hostRecipient },
           { channel: "whatsapp", recipient: hostRecipient },
         ]
-      : [
-          { channel: "email", recipient: guestRecipient },
-          { channel: "whatsapp", recipient: guestRecipient },
-          { channel: "sms", recipient: guestRecipient },
-          { channel: "email", recipient: hostRecipient },
-        ];
+      : eventType === "payment_failed"
+        ? [
+            { channel: "email", recipient: guestRecipient },
+            { channel: "whatsapp", recipient: guestRecipient },
+          ]
+        : [
+              { channel: "email", recipient: guestRecipient },
+              { channel: "whatsapp", recipient: guestRecipient },
+              { channel: "sms", recipient: guestRecipient },
+              { channel: "email", recipient: hostRecipient },
+              { channel: "whatsapp", recipient: hostRecipient },
+            ];
 
   const queuedIds: string[] = [];
 
@@ -221,6 +297,25 @@ export async function enqueueBookingCancellationNotifications(
   autoDispatch = true,
 ): Promise<string[]> {
   return enqueueBookingNotifications(db, bookingId, eventId, autoDispatch, "booking_cancelled");
+}
+
+export async function enqueueBookingPendingNotifications(
+  _db: Firestore,
+  _bookingId: string,
+  _eventId: string,
+  _autoDispatch = true,
+): Promise<string[]> {
+  // Pending notifications disabled as requested to avoid sending confusing/slow notifications
+  return [];
+}
+
+export async function enqueuePaymentFailedNotifications(
+  db: Firestore,
+  bookingId: string,
+  eventId: string,
+  autoDispatch = true,
+): Promise<string[]> {
+  return enqueueBookingNotifications(db, bookingId, eventId, autoDispatch, "payment_failed");
 }
 
 export async function processNotificationRecord(

@@ -1,6 +1,10 @@
-import { twilioAccountSid, twilioAuthToken, twilioFromNumber, msg91AuthKey } from "./secrets.js";
 import { normalizePhoneNumber } from "./whatsappProvider.js";
-import { buildBookingSmsMessage, buildCancellationSmsMessage } from "./templates.js";
+import {
+  buildBookingSmsMessage,
+  buildCancellationSmsMessage,
+  buildPendingSmsMessage,
+  buildFailedSmsMessage,
+} from "./templates.js";
 import type { BookingNotificationContext, NotificationRecipient, ProviderDispatchResult } from "./types.js";
 
 export async function sendBookingSms(
@@ -18,29 +22,22 @@ export async function sendBookingSms(
     };
   }
 
-  let twilioSid = "";
-  let twilioToken = "";
-  let twilioFrom = "";
-  let msg91Key = "";
-
-  try {
-    twilioSid = twilioAccountSid.value() || process.env.TWILIO_ACCOUNT_SID || "";
-    twilioToken = twilioAuthToken.value() || process.env.TWILIO_AUTH_TOKEN || "";
-    twilioFrom = twilioFromNumber.value() || process.env.TWILIO_FROM_NUMBER || "";
-  } catch {
-    twilioSid = process.env.TWILIO_ACCOUNT_SID || "";
-    twilioToken = process.env.TWILIO_AUTH_TOKEN || "";
-    twilioFrom = process.env.TWILIO_FROM_NUMBER || "";
-  }
-
-  try {
-    msg91Key = msg91AuthKey.value() || process.env.MSG91_AUTH_KEY || "";
-  } catch {
-    msg91Key = process.env.MSG91_AUTH_KEY || "";
-  }
+  const twilioSid = process.env.TWILIO_ACCOUNT_SID || "";
+  const twilioToken = process.env.TWILIO_AUTH_TOKEN || "";
+  const twilioFrom = process.env.TWILIO_FROM_NUMBER || "";
+  const msg91Key = process.env.MSG91_AUTH_KEY || "";
 
   const isCancelled = eventType === "booking_cancelled";
-  const messageText = isCancelled ? buildCancellationSmsMessage(context) : buildBookingSmsMessage(context);
+  const isPending = eventType === "booking_pending" || eventType === "payment_pending";
+  const isFailed = eventType === "payment_failed";
+
+  const messageText = isCancelled
+    ? buildCancellationSmsMessage(context)
+    : isPending
+      ? buildPendingSmsMessage(context)
+      : isFailed
+        ? buildFailedSmsMessage(context)
+        : buildBookingSmsMessage(context);
 
   // Priority 1: Twilio SMS Gateway
   if (twilioSid && twilioToken && twilioFrom) {

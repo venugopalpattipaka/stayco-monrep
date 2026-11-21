@@ -1,5 +1,10 @@
-import { aisensyApiKey, twilioAccountSid, twilioAuthToken, twilioFromNumber } from "./secrets.js";
-import { buildBookingWhatsAppMessage, buildCancellationWhatsAppMessage } from "./templates.js";
+import { aisensyApiKey } from "./secrets.js";
+import {
+  buildBookingWhatsAppMessage,
+  buildCancellationWhatsAppMessage,
+  buildPendingWhatsAppMessage,
+  buildFailedWhatsAppMessage,
+} from "./templates.js";
 import type { BookingNotificationContext, NotificationRecipient, ProviderDispatchResult } from "./types.js";
 
 /** Normalize Indian and international mobile numbers into E.164 standard */
@@ -82,6 +87,27 @@ export function buildAiSensyTemplateParams(
     ];
   }
 
+  if (campaignName === "BOOKING_PENDING") {
+    return [
+      name,
+      context.bookingReference,
+      context.propertyName,
+      context.checkIn,
+      context.checkOut,
+      `₹${context.totalAmountRupees}`,
+    ];
+  }
+
+  if (campaignName === "PAYMENT_FAILED") {
+    return [
+      name,
+      context.bookingReference,
+      context.propertyName,
+      `₹${context.totalAmountRupees}`,
+      context.bookingDetailsUrl,
+    ];
+  }
+
   // Fallback for custom configured campaigns
   return isCancelled
     ? [
@@ -114,6 +140,9 @@ async function sendViaAiSensy(
   eventType: string = "booking_confirmed",
 ): Promise<ProviderDispatchResult> {
   const isCancelled = eventType === "booking_cancelled";
+  const isPending = eventType === "booking_pending" || eventType === "payment_pending";
+  const isFailed = eventType === "payment_failed";
+
   const campaignName = isCancelled
     ? (recipient.role === "host"
         ? process.env.AISENSY_HOST_CANCELLATION || process.env.AISENSY_HOST_CANCEL_CAMPAIGN_NAME || "HOST_CANCELLATION"
@@ -121,12 +150,20 @@ async function sendViaAiSensy(
       process.env.AISENSY_BOOKING_CANCELLED ||
       process.env.AISENSY_CANCEL_CAMPAIGN_NAME ||
       "BOOKING_CANCELLED"
-    : (recipient.role === "host"
-        ? process.env.AISENSY_HOST_NEW_BOOKING || process.env.AISENSY_HOST_CAMPAIGN_NAME || "HOST_NEW_BOOKING"
-        : undefined) ||
-      process.env.AISENSY_BOOKING_CONFIRMED ||
-      process.env.AISENSY_CAMPAIGN_NAME ||
-      "BOOKING_CONFIRMED";
+    : isPending
+      ? (recipient.role === "host"
+          ? process.env.AISENSY_HOST_BOOKING_PENDING || process.env.AISENSY_BOOKING_PENDING || "BOOKING_PENDING"
+          : undefined) ||
+        process.env.AISENSY_BOOKING_PENDING ||
+        "BOOKING_PENDING"
+      : isFailed
+        ? process.env.AISENSY_PAYMENT_FAILED || "PAYMENT_FAILED"
+        : (recipient.role === "host"
+            ? process.env.AISENSY_HOST_NEW_BOOKING || process.env.AISENSY_HOST_CAMPAIGN_NAME || "HOST_NEW_BOOKING"
+            : undefined) ||
+          process.env.AISENSY_BOOKING_CONFIRMED ||
+          process.env.AISENSY_CAMPAIGN_NAME ||
+          "BOOKING_CONFIRMED";
 
   // AiSensy expects destination phone with country code (e.g. 919876543210)
   const destination = (process.env.AISENSY_TEST_RECIPIENT || phone).replace(/^\+/, "");
@@ -199,6 +236,45 @@ async function sendViaAiSensy(
       };
     }
 
+    // Host WhatsApp Fallback: if HOST_NEW_BOOKING fails or is unapproved in AiSensy, fallback to BOOKING_CONFIRMED
+    if (recipient.role === "host" && campaignName === "HOST_NEW_BOOKING") {
+      const fallbackCampaign =
+        process.env.AISENSY_BOOKING_CONFIRMED ||
+        process.env.AISENSY_CAMPAIGN_NAME ||
+        "BOOKING_CONFIRMED";
+      const fallbackParams = buildAiSensyTemplateParams(fallbackCampaign, recipient, context, isCancelled);
+      try {
+        const fallbackRes = await fetch("https://backend.aisensy.com/campaign/t1/api/v2", {
+          method: "POST",
+          signal: AbortSignal.timeout(15000),
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({
+            ...payload,
+            campaignName: fallbackCampaign,
+            templateParams: fallbackParams,
+          }),
+        });
+        const fbResult = (await fallbackRes.json().catch(() => null)) as {
+          success?: boolean | string;
+          status?: string;
+          submitted_message_id?: string;
+          messageId?: string;
+          id?: string;
+        } | null;
+        if (
+          fallbackRes.ok &&
+          (fbResult?.success === true || fbResult?.success === "true" || Boolean(fbResult?.submitted_message_id)) &&
+          fbResult?.status !== "error"
+        ) {
+          const fbMessageId =
+            fbResult?.submitted_message_id || fbResult?.messageId || fbResult?.id || `aisensy_${Date.now()}`;
+          return { status: "ACCEPTED", provider: "aisensy", providerMessageId: String(fbMessageId) };
+        }
+      } catch {
+        // Fall through to original error report
+      }
+    }
+
     const errorMsg =
       result?.errorMessage || result?.message || result?.error || `AiSensy HTTP ${response.status}`;
     const isRetryable = response.status === 429 || response.status >= 500;
@@ -255,15 +331,9 @@ export async function sendBookingWhatsApp(
     aisensyKey = process.env.AISENSY_API_KEY || "";
   }
 
-  try {
-    twilioSid = twilioAccountSid.value() || process.env.TWILIO_ACCOUNT_SID || "";
-    twilioToken = twilioAuthToken.value() || process.env.TWILIO_AUTH_TOKEN || "";
-    twilioFrom = twilioFromNumber.value() || process.env.TWILIO_FROM_NUMBER || "";
-  } catch {
-    twilioSid = process.env.TWILIO_ACCOUNT_SID || "";
-    twilioToken = process.env.TWILIO_AUTH_TOKEN || "";
-    twilioFrom = process.env.TWILIO_FROM_NUMBER || "";
-  }
+  twilioSid = process.env.TWILIO_ACCOUNT_SID || "";
+  twilioToken = process.env.TWILIO_AUTH_TOKEN || "";
+  twilioFrom = process.env.TWILIO_FROM_NUMBER || "";
 
   // Priority 1: AiSensy WhatsApp API
   if (aisensyKey) {
@@ -274,9 +344,16 @@ export async function sendBookingWhatsApp(
   if (twilioSid && twilioToken && twilioFrom) {
     try {
       const isCancelled = eventType === "booking_cancelled";
+      const isPending = eventType === "booking_pending" || eventType === "payment_pending";
+      const isFailed = eventType === "payment_failed";
+
       const messageText = isCancelled
         ? buildCancellationWhatsAppMessage(recipient, context)
-        : buildBookingWhatsAppMessage(recipient, context);
+        : isPending
+          ? buildPendingWhatsAppMessage(recipient, context)
+          : isFailed
+            ? buildFailedWhatsAppMessage(recipient, context)
+            : buildBookingWhatsAppMessage(recipient, context);
       const fromNumber = twilioFrom.startsWith("whatsapp:") ? twilioFrom : `whatsapp:${twilioFrom}`;
       const toNumber = `whatsapp:${phone}`;
       const form = new URLSearchParams({

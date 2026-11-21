@@ -11,7 +11,7 @@ import {
 import { emailActionUrl, renderTemplate, templateIds, templateSchema } from "./mailTemplates.js";
 
 const brevoApiKey = defineSecret("BREVO_API_KEY");
-const testRecipient = defineString("BREVO_TEST_RECIPIENT", { default: "" });
+const testRecipient = { value: () => process.env.BREVO_TEST_RECIPIENT || "" };
 
 // This module deliberately exports no workflow sender or automatic triggers.
 export const AUTOMATIC_WORKFLOW_EMAILS_ENABLED = false;

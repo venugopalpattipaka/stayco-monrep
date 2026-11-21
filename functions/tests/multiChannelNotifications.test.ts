@@ -4,6 +4,8 @@ import { memoryFirestore } from "./memoryFirestore";
 import {
   enqueueBookingNotifications,
   enqueueBookingCancellationNotifications,
+  enqueueBookingPendingNotifications,
+  enqueuePaymentFailedNotifications,
   generateNotificationRecordId,
   processNotificationRecord,
   deliverAllPendingNotifications,
@@ -15,6 +17,10 @@ import {
   buildCancellationEmailContent,
   buildCancellationWhatsAppMessage,
   buildCancellationSmsMessage,
+  buildPendingEmailContent,
+  buildPendingWhatsAppMessage,
+  buildFailedEmailContent,
+  buildFailedWhatsAppMessage,
 } from "../src/notifications/templates";
 import { normalizePhoneNumber } from "../src/notifications/whatsappProvider";
 import { sendBookingEmail } from "../src/notifications/emailProvider";
@@ -101,10 +107,10 @@ describe("StayCo Multi-Channel Booking Notifications", () => {
   describe("Phase 1 & 2: Authoritative Confirmation Enqueueing & Idempotency", () => {
     it("enqueues Email, WhatsApp, and SMS for confirmed & paid bookings", async () => {
       const queuedIds = await enqueueBookingNotifications(db, "b_123", "evt_1", false);
-      expect(queuedIds.length).toBe(4); // Guest Email, Guest WhatsApp, Guest SMS, Host Email
+      expect(queuedIds.length).toBe(5); // Guest Email, Guest WhatsApp, Guest SMS, Host Email, Host WhatsApp
 
       const outbox = await db.collection("notificationOutbox").get();
-      expect(outbox.size).toBe(4);
+      expect(outbox.size).toBe(5);
 
       const channels = outbox.docs.map((d) => d.get("channel"));
       expect(channels).toContain("email");
@@ -131,7 +137,7 @@ describe("StayCo Multi-Channel Booking Notifications", () => {
       await enqueueBookingNotifications(db, "b_123", "evt_3", false);
 
       const outbox = await db.collection("notificationOutbox").get();
-      expect(outbox.size).toBe(4); // Still exactly 4, no duplicates
+      expect(outbox.size).toBe(5); // Still exactly 5, no duplicates
     });
 
     it("ignores bookings that are not confirmed and paid", async () => {
@@ -414,7 +420,7 @@ describe("StayCo Multi-Channel Booking Notifications", () => {
     it("delivers pending notifications via batch runner without blocking", async () => {
       await enqueueBookingNotifications(db, "b_123", "evt_1", false);
       const summary = await deliverAllPendingNotifications(db);
-      expect(summary.processed).toBe(4);
+      expect(summary.processed).toBe(5);
     });
   });
 
@@ -508,6 +514,94 @@ describe("StayCo Multi-Channel Booking Notifications", () => {
       expect(parsed.templateParams).toContain("₹3240");
       expect(parsed.attributes.status).toBe("cancelled");
       expect(parsed.attributes.refundAmount).toBe("3240");
+    });
+  });
+
+  describe("Phase 10: Booking Pending & Payment Failed Multi-Channel Notifications", () => {
+    it("safely ignores booking pending notifications when booking is awaiting payment (suppressed as per user preference)", async () => {
+      await db.doc("bookings/b_pending_test").set({
+        status: "payment_pending",
+        paymentStatus: "pending",
+        guestId: "guest_1",
+        ownerId: "host_1",
+        propertyId: "prop_1",
+        bookingReference: "STAY-PENDING-001",
+        totalAmount: 5000,
+      });
+
+      const queuedIds = await enqueueBookingPendingNotifications(db, "b_pending_test", "evt_pend_1", false);
+      expect(queuedIds.length).toBe(0); // Suppressed so pending notifications don't spam users
+    });
+
+    it("enqueues payment failed notifications with direct retry links", async () => {
+      await db.doc("bookings/b_failed_test").set({
+        status: "payment_failed",
+        paymentStatus: "failed",
+        guestId: "guest_1",
+        ownerId: "host_1",
+        propertyId: "prop_1",
+        bookingReference: "STAY-FAILED-001",
+        totalAmount: 5000,
+      });
+
+      const queuedIds = await enqueuePaymentFailedNotifications(db, "b_failed_test", "evt_fail_1", false);
+      expect(queuedIds.length).toBe(2); // Guest Email, Guest WhatsApp
+
+      const outbox = await db.collection("notificationOutbox").get();
+      const failedItems = outbox.docs.filter((d) => d.get("bookingId") === "b_failed_test");
+      expect(failedItems.length).toBe(2);
+      expect(failedItems.map((d) => d.get("channel"))).toContain("email");
+      expect(failedItems.map((d) => d.get("channel"))).toContain("whatsapp");
+    });
+
+    it("builds pending and failed email and WhatsApp templates accurately", () => {
+      const pendingEmail = buildPendingEmailContent(sampleGuest, sampleContext);
+      expect(pendingEmail.subject).toContain("Pending: StayCo booking");
+      expect(pendingEmail.htmlContent).toContain("PAYMENT PENDING");
+      expect(pendingEmail.textContent).toContain("PAYMENT PENDING");
+
+      const failedEmail = buildFailedEmailContent(sampleGuest, sampleContext);
+      expect(failedEmail.subject).toContain("Action Required: Payment failed");
+      expect(failedEmail.htmlContent).toContain("PAYMENT FAILED");
+      expect(failedEmail.textContent).toContain("FAILED / INCOMPLETE");
+
+      const pendingWa = buildPendingWhatsAppMessage(sampleGuest, sampleContext);
+      expect(pendingWa).toContain("*StayCo - Booking Request Pending*");
+      expect(pendingWa).toContain("STAY-2030-ABC");
+      expect(pendingWa).toContain("Payment Pending");
+
+      const failedWa = buildFailedWhatsAppMessage(sampleGuest, sampleContext);
+      expect(failedWa).toContain("*StayCo - Payment Incomplete / Failed*");
+      expect(failedWa).toContain("STAY-2030-ABC");
+      expect(failedWa).toContain("Payment Incomplete / Failed");
+    });
+
+    it("dispatches AiSensy WhatsApp pending and payment failed campaigns", async () => {
+      vi.stubEnv("AISENSY_API_KEY", "test_aisensy_secret_key");
+      vi.stubEnv("AISENSY_BOOKING_PENDING", "booking_pending_campaign");
+
+      let sentBody = "";
+      vi.spyOn(globalThis, "fetch").mockImplementationOnce(async (_url, init) => {
+        sentBody = String(init?.body);
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            success: true,
+            messageId: "aisensy_pending_msg_101",
+          }),
+        } as Response;
+      });
+
+      const result = await sendBookingWhatsApp(sampleGuest, sampleContext, "booking_pending");
+      expect(result.status).toBe("ACCEPTED");
+      expect(result.provider).toBe("aisensy");
+      expect(result.providerMessageId).toBe("aisensy_pending_msg_101");
+
+      const parsed = JSON.parse(sentBody);
+      expect(parsed.campaignName).toBe("booking_pending_campaign");
+      expect(parsed.tags).toContain("booking-confirmed"); // Or appropriate tag
+      expect(parsed.templateParams).toContain("₹6480");
     });
   });
 });
