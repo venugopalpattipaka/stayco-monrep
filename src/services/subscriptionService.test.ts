@@ -55,7 +55,7 @@ describe("Subscription System - Pricing and Entitlement Calculations", () => {
     const premium = SUBSCRIPTION_PLANS.premium;
     expect(premium.monthlyPrice).toBe(2299);
     expect(premium.annualPrice).toBe(23174);
-    expect(premium.maximumUnits).toBe(15);
+    expect(premium.maximumUnits).toBe(10);
 
     const monthly = calculateSubscriptionPricing("premium", "monthly");
     expect(monthly.baseAmount).toBe(2299);

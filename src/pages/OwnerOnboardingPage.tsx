@@ -577,17 +577,20 @@ export function OwnerOnboardingPage() {
                 </span>
               </div>
 
-              {/* Title & Price Display */}
+              {/* Title & Price Display with 18% GST added */}
               <div className="flex flex-wrap items-baseline gap-2 sm:gap-3">
                 <h2 className="text-lg sm:text-2xl font-black font-display tracking-tight text-white">
                   {currentPlan.name} Plan
                 </h2>
-                <div className="flex items-baseline gap-1 text-amber-400">
+                <div className="flex items-baseline gap-1.5 flex-wrap text-amber-400">
                   <span className="text-xl sm:text-2xl font-extrabold font-display">
-                    ₹{currentPricing.baseAmount.toLocaleString("en-IN")}
+                    ₹{currentPricing.totalAmount.toLocaleString("en-IN")}
                   </span>
                   <span className="text-xs text-slate-300 font-medium">
                     /{selectedBillingCycle === "annual" ? "year" : "month"}
+                  </span>
+                  <span className="rounded-md bg-emerald-500/20 px-1.5 py-0.5 text-[9px] font-bold text-emerald-300 border border-emerald-400/30">
+                    incl. 18% GST
                   </span>
                 </div>
                 {selectedBillingCycle === "annual" && (
@@ -596,6 +599,9 @@ export function OwnerOnboardingPage() {
                   </span>
                 )}
               </div>
+              <p className="text-[11px] text-slate-300">
+                Base fee: ₹{currentPricing.baseAmount.toLocaleString("en-IN")} + ₹{currentPricing.taxAmount.toLocaleString("en-IN")} tax · Your {currentPlan.maximumUnits}-unit plan selection is carried through signup. ₹0 due today.
+              </p>
 
               {/* Core Perks Checklist */}
               <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-200">
@@ -680,10 +686,20 @@ export function OwnerOnboardingPage() {
                         <span className="text-xs font-bold text-slate-900">{plan.name}</span>
                         {isSelected && <span className="text-xs font-bold text-emerald-700">✓ Selected</span>}
                       </div>
-                      <div className="mt-1 flex items-baseline gap-1">
-                        <span className="text-base font-extrabold text-slate-900">₹{price.baseAmount.toLocaleString("en-IN")}</span>
-                        <span className="text-[10px] text-slate-500">/{selectedBillingCycle === "annual" ? "yr" : "mo"}</span>
+                      <div className="mt-1 flex items-baseline gap-1 flex-wrap">
+                        <span className="text-base font-extrabold text-slate-900">
+                          ₹{price.totalAmount.toLocaleString("en-IN")}
+                        </span>
+                        <span className="text-[10px] text-slate-500">
+                          /{selectedBillingCycle === "annual" ? "yr" : "mo"}
+                        </span>
+                        <span className="rounded bg-emerald-50 px-1 py-0.2 text-[8px] font-bold text-emerald-700">
+                          incl. 18% GST
+                        </span>
                       </div>
+                      <p className="text-[10px] text-slate-400">
+                        Base fee: ₹{price.baseAmount.toLocaleString("en-IN")} + ₹{price.taxAmount.toLocaleString("en-IN")} tax
+                      </p>
                       <p className="mt-1 text-[11px] text-slate-600">Up to <strong>{plan.maximumUnits}</strong> bookable {plan.maximumUnits === 1 ? "unit" : "units"}</p>
                     </div>
                   </button>
@@ -1279,12 +1295,6 @@ export function OwnerOnboardingPage() {
                   checked={property.instantBook}
                   onChange={(instantBook) => update({ instantBook })}
                 />
-                <Toggle
-                  label="Free cancellation"
-                  detail="Up to 48 hours before check-in"
-                  checked={property.freeCancellation}
-                  onChange={(freeCancellation) => update({ freeCancellation })}
-                />
               </div>
             </div>
           </section>
@@ -1381,7 +1391,7 @@ export function OwnerOnboardingPage() {
               <div className="flex justify-between gap-4 py-2">
                 <dt className="text-slate-500">Selected Plan</dt>
                 <dd className="font-semibold text-emerald-800">
-                  {currentPlan.name} (₹{currentPricing.baseAmount.toLocaleString("en-IN")}/{selectedBillingCycle === "annual" ? "yr" : "mo"}) · 60-Day Free Trial
+                  {currentPlan.name} (₹{currentPricing.totalAmount.toLocaleString("en-IN")}/{selectedBillingCycle === "annual" ? "yr" : "mo"} incl. 18% GST) · 60-Day Free Trial
                 </dd>
               </div>
               <div className="flex justify-between gap-4 py-2">

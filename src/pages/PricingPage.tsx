@@ -130,23 +130,25 @@ export function PricingPage() {
                     </span>
                   </div>
 
-                  {/* Price display */}
+                  {/* Price display with 18% GST added */}
                   <div className="mt-6 border-b border-slate-100 pb-6">
-                    <div className="flex items-baseline gap-1">
+                    <div className="flex items-baseline gap-1.5 flex-wrap">
                       <span className="text-4xl font-extrabold tracking-tight text-slate-900">
-                        ₹{pricing.baseAmount.toLocaleString("en-IN")}
+                        ₹{pricing.totalAmount.toLocaleString("en-IN")}
                       </span>
                       <span className="text-sm font-semibold text-slate-500">
                         /{billingCycle === "annual" ? "year" : "month"}
                       </span>
+                      <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-700 border border-emerald-200">
+                        incl. 18% GST
+                      </span>
                     </div>
-                    <p className="mt-1.5 text-xs text-slate-400">
-                      ₹{pricing.taxAmount.toLocaleString("en-IN")} GST (18%) · Total: ₹
-                      {pricing.totalAmount.toLocaleString("en-IN")} incl. taxes
+                    <p className="mt-2 text-xs text-slate-500">
+                      Base price: ₹{pricing.baseAmount.toLocaleString("en-IN")} + ₹{pricing.taxAmount.toLocaleString("en-IN")} tax
                     </p>
                     {billingCycle === "annual" && (
-                      <p className="mt-2 text-xs font-semibold text-emerald-600">
-                        Effective ₹{pricing.effectiveMonthlyRate.toLocaleString("en-IN")}/month (~16% discount)
+                      <p className="mt-1.5 text-xs font-semibold text-emerald-600">
+                        Effective ₹{Math.round(pricing.totalAmount / 12).toLocaleString("en-IN")}/month (~16% discount)
                       </p>
                     )}
                   </div>
@@ -281,7 +283,7 @@ export function PricingPage() {
                 <td className="py-4 px-6 font-semibold text-slate-900">Bookable Units Included</td>
                 <td className="py-4 px-6 text-center font-bold text-slate-800">1 Unit</td>
                 <td className="py-4 px-6 text-center font-bold text-emerald-800 bg-emerald-50/30">Up to 5 Units</td>
-                <td className="py-4 px-6 text-center font-bold text-slate-800">Up to 15 Units</td>
+                <td className="py-4 px-6 text-center font-bold text-slate-800">Up to 10 Units</td>
               </tr>
               <tr>
                 <td className="py-4 px-6 font-semibold text-slate-900">Unlimited Confirmed Bookings</td>

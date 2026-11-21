@@ -95,6 +95,22 @@ export function PropertyPage() {
       }
     });
   }, [property?.id]);
+
+  const [propertyAvailability, setPropertyAvailability] = useState<AvailabilityDayDocument[]>([]);
+  useEffect(() => {
+    if (!property?.id) return;
+    void getPropertyAvailability(property.id)
+      .then(setPropertyAvailability)
+      .catch(() => setPropertyAvailability([]));
+  }, [property?.id]);
+
+  const datesBlocked = useMemo(() => {
+    if (!checkIn || !checkOut || !propertyAvailability.length) return false;
+    const unitCount =
+      property?.units?.reduce((total, u) => total + Math.max(1, u.quantity || 1), 0) ?? 1;
+    return hasUnavailableNight(propertyAvailability, checkIn, checkOut, unitCount);
+  }, [checkIn, checkOut, propertyAvailability, property]);
+
   const [searchRevision, setSearchRevision] = useState(0);
   const [descriptionExpanded, setDescriptionExpanded] = useState(false);
   const guestPickerRef = useRef<HTMLDivElement>(null);
@@ -249,21 +265,6 @@ export function PropertyPage() {
   const recommended = (
     similar.length ? similar : catalogueProperties.filter((item) => item.id !== property.id)
   ).slice(0, 8);
-
-  const [propertyAvailability, setPropertyAvailability] = useState<AvailabilityDayDocument[]>([]);
-  useEffect(() => {
-    if (!property?.id) return;
-    void getPropertyAvailability(property.id)
-      .then(setPropertyAvailability)
-      .catch(() => setPropertyAvailability([]));
-  }, [property?.id]);
-
-  const datesBlocked = useMemo(() => {
-    if (!checkIn || !checkOut || !propertyAvailability.length) return false;
-    const unitCount =
-      property?.units?.reduce((total, u) => total + Math.max(1, u.quantity || 1), 0) ?? 1;
-    return hasUnavailableNight(propertyAvailability, checkIn, checkOut, unitCount);
-  }, [checkIn, checkOut, propertyAvailability, property]);
 
   let estimate = null;
   const dateError =
