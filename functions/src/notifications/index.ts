@@ -43,25 +43,28 @@ export const sendTestWhatsAppNotification = onCall(
     if (!phone) {
       throw new HttpsError("invalid-argument", "Phone number is required");
     }
+    const eventType = String(request.data?.eventType || "booking_confirmed");
+    const role = (request.data?.role === "host" ? "host" : "guest") as "host" | "guest";
     const recipient: NotificationRecipient = {
-      role: "guest",
-      name: String(request.data?.name || "Test Guest"),
+      role,
+      name: String(request.data?.name || (role === "host" ? "StayCo Host" : "StayCo Guest")),
       phone,
     };
     const context: BookingNotificationContext = {
-      bookingId: "test_b_001",
-      bookingReference: "STAY-TEST-001",
-      propertyName: "Vruksha Vihaar Nature Stay",
-      unitName: "1 BHK Cottage",
-      checkIn: "2026-12-01",
-      checkOut: "2026-12-03",
-      guestCount: 2,
-      totalAmountRupees: 5000,
-      paymentStatus: "paid",
+      bookingId: String(request.data?.bookingId || "test_b_001"),
+      bookingReference: String(request.data?.bookingReference || "STAY-TEST-001"),
+      propertyName: String(request.data?.propertyName || "Vruksha Vihaar Nature Stay"),
+      unitName: String(request.data?.unitName || "1 BHK Cottage"),
+      checkIn: String(request.data?.checkIn || "2026-12-01"),
+      checkOut: String(request.data?.checkOut || "2026-12-03"),
+      guestCount: Number(request.data?.guestCount || 2),
+      totalAmountRupees: Number(request.data?.totalAmountRupees || 5000),
+      refundAmountRupees: Number(request.data?.refundAmountRupees || 0),
+      paymentStatus: eventType === "booking_confirmed" ? "paid" : eventType === "payment_failed" ? "failed" : "pending",
       bookingDetailsUrl: "https://stayo-staging.web.app",
       supportEmail: "support@staycationinfra.com",
     };
-    return await sendBookingWhatsApp(recipient, context, "booking_confirmed");
+    return await sendBookingWhatsApp(recipient, context, eventType);
   },
 );
 
@@ -76,25 +79,28 @@ export const sendTestEmailNotification = onCall(
     if (!email) {
       throw new HttpsError("invalid-argument", "Email address is required");
     }
+    const eventType = String(request.data?.eventType || "booking_confirmed");
+    const role = (request.data?.role === "host" ? "host" : "guest") as "host" | "guest";
     const recipient: NotificationRecipient = {
-      role: "guest",
-      name: String(request.data?.name || "Test Guest"),
+      role,
+      name: String(request.data?.name || (role === "host" ? "StayCo Host" : "StayCo Guest")),
       email,
     };
     const context: BookingNotificationContext = {
-      bookingId: "test_b_001",
-      bookingReference: "STAY-TEST-001",
-      propertyName: "Vruksha Vihaar Nature Stay",
-      unitName: "1 BHK Cottage",
-      checkIn: "2026-12-01",
-      checkOut: "2026-12-03",
-      guestCount: 2,
-      totalAmountRupees: 5000,
-      paymentStatus: "paid",
+      bookingId: String(request.data?.bookingId || "test_b_001"),
+      bookingReference: String(request.data?.bookingReference || "STAY-TEST-001"),
+      propertyName: String(request.data?.propertyName || "Vruksha Vihaar Nature Stay"),
+      unitName: String(request.data?.unitName || "1 BHK Cottage"),
+      checkIn: String(request.data?.checkIn || "2026-12-01"),
+      checkOut: String(request.data?.checkOut || "2026-12-03"),
+      guestCount: Number(request.data?.guestCount || 2),
+      totalAmountRupees: Number(request.data?.totalAmountRupees || 5000),
+      refundAmountRupees: Number(request.data?.refundAmountRupees || 0),
+      paymentStatus: eventType === "booking_confirmed" ? "paid" : eventType === "payment_failed" ? "failed" : "pending",
       bookingDetailsUrl: "https://stayo-staging.web.app",
       supportEmail: "support@staycationinfra.com",
     };
-    return await sendBookingEmail(recipient, context, "booking_confirmed");
+    return await sendBookingEmail(recipient, context, eventType);
   },
 );
 

@@ -23,6 +23,7 @@ import {
 import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
+import { SUBSCRIPTION_PLANS } from "@/services/subscriptionPlans";
 
 function looksLikePhone(value: string) {
   return !value.includes("@") && /^[+\d][\d\s().-]{6,}$/.test(value.trim());
@@ -78,6 +79,9 @@ export function LoginPage() {
   const [phoneMode, setPhoneMode] = useState(false);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const planParam = params.get("plan");
+  const cycleParam = params.get("cycle") || "monthly";
+  const selectedPlanConfig = planParam && (SUBSCRIPTION_PLANS as any)[planParam];
   const destination = loginDestination(
     params.get("redirect"),
     roles.some(isStaffRole),
@@ -219,14 +223,40 @@ export function LoginPage() {
             </Link>
           </div>
 
+          {/* Selected Plan Summary Banner (for Host Onboarding Funnel) */}
+          {selectedPlanConfig && (
+            <div className="mb-4 rounded-2xl border border-emerald-200 bg-emerald-50/80 p-3.5 flex items-center justify-between text-xs">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-7 w-7 items-center justify-center rounded-xl bg-emerald-600 text-white font-bold text-xs shrink-0 shadow-xs">
+                  ✓
+                </div>
+                <div>
+                  <p className="font-bold text-emerald-950">
+                    {selectedPlanConfig.name} Plan ({cycleParam === "annual" ? "Annual" : "Monthly"})
+                  </p>
+                  <p className="text-[11px] text-emerald-700">60-Day Free Trial · ₹0 due today</p>
+                </div>
+              </div>
+              <span className="rounded-full bg-emerald-200/60 px-2 py-0.5 text-[10px] font-bold text-emerald-900 uppercase tracking-wider">
+                Selected
+              </span>
+            </div>
+          )}
+
           {/* Title & Subtitle */}
           <div className="mb-4">
             <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
-              {step === "identifier" ? "Sign in or register" : "Verification code"}
+              {selectedPlanConfig
+                ? "Start your 60-day free trial"
+                : step === "identifier"
+                  ? "Sign in or register"
+                  : "Verification code"}
             </h1>
             <p className="mt-1 text-xs leading-relaxed text-slate-500 sm:text-sm">
               {step === "identifier"
-                ? "Enter your email or phone to receive an instant code."
+                ? selectedPlanConfig
+                  ? "Sign up or sign in to activate your free trial with zero upfront charge."
+                  : "Enter your email or phone to receive an instant code."
                 : `Enter the 6-digit code sent to ${identifier.trim()}.`}
             </p>
           </div>

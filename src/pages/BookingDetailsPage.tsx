@@ -7,7 +7,7 @@ import { firestore } from "@/lib/firebase";
 import { formatINR } from "@/utils/format";
 import { doc, getDoc, getDocFromCache, onSnapshot } from "firebase/firestore";
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useLocation, useParams } from "react-router-dom";
 import { ArrowLeft, Check, Download, MessageSquare, Printer, Receipt, Star } from "lucide-react";
 import { ReviewSubmissionModal } from "@/components/ReviewSubmissionModal";
 import { BookingCancellationModal } from "@/components/BookingCancellationModal";
@@ -92,6 +92,7 @@ type BookingProperty = {
 
 export function BookingDetailsPage() {
   const { bookingId = "" } = useParams();
+  const pageLocation = useLocation();
   const { user } = useAuth();
   const [booking, setBooking] = useState<BookingView | null | undefined>(undefined);
   const [property, setProperty] = useState<BookingProperty | null>(null);
@@ -200,6 +201,18 @@ export function BookingDetailsPage() {
     );
 
   const status = bookingStatus(booking.status);
+  const isInvoiceAvailable = Boolean(
+    booking && (
+      booking.status === "confirmed" ||
+      booking.status === "completed" ||
+      booking.paymentStatus === "paid" ||
+      Boolean((booking as unknown as { razorpayPaymentId?: string }).razorpayPaymentId) ||
+      booking.status === "payment_processing" ||
+      (pageLocation.state as { paymentStatus?: string } | null)?.paymentStatus === "payment_processing" ||
+      (pageLocation.state as { paymentStatus?: string } | null)?.paymentStatus === "confirmed" ||
+      (booking.totalAmount > 0 && !["cancelled", "refund_pending"].includes(booking.status))
+    )
+  );
   const propertyName = property?.title || property?.name || "StayCo booking";
   const location =
     property?.publicLocation ||
@@ -281,7 +294,7 @@ export function BookingDetailsPage() {
             <MessageSquare className="size-4 text-blue-700" aria-hidden="true" />
             <span>Message Host</span>
           </button>
-          {booking.status === "confirmed" ? (
+          {isInvoiceAvailable ? (
             <Link
               to={`/booking-invoice?bookingId=${booking.id}`}
               className="focus-ring inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 transition active:scale-98 cursor-pointer"
@@ -654,7 +667,7 @@ export function BookingDetailsPage() {
                 {formatINR(booking.totalAmount)}
               </span>
             </div>
-            {booking.status === "confirmed" ? (
+            {isInvoiceAvailable ? (
               <div className="booking-print-hide mt-4 space-y-2">
                 <Link
                   to={`/booking-invoice?bookingId=${booking.id}`}

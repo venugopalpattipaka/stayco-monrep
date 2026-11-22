@@ -21,7 +21,7 @@ import {
 } from "lucide-react";
 
 export function PricingPage() {
-  const { user } = useAuth();
+  const { user, roles } = useAuth();
   const navigate = useNavigate();
   const [billingCycle, setBillingCycle] = useState<BillingCycle>("monthly");
 
@@ -32,49 +32,45 @@ export function PricingPage() {
   ];
 
   const handleSelectPlan = (planId: SubscriptionPlanId) => {
+    const onboardingUrl = `/host/onboarding?plan=${planId}&cycle=${billingCycle}`;
     if (user) {
-      navigate(`/host/subscription?plan=${planId}&cycle=${billingCycle}`);
+      if (roles.includes("owner")) {
+        navigate(`/host/subscription?plan=${planId}&cycle=${billingCycle}`);
+      } else {
+        navigate(onboardingUrl);
+      }
     } else {
-      navigate(`/signup?role=owner&plan=${planId}&cycle=${billingCycle}`);
+      const redirect = encodeURIComponent(onboardingUrl);
+      navigate(`/signup?redirect=${redirect}&role=owner&plan=${planId}&cycle=${billingCycle}`);
     }
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
-      {/* Hero Banner */}
-      <section className="relative overflow-hidden bg-[#1b2e4b] px-4 py-20 text-white sm:px-6 lg:px-8">
+    <div className="min-h-screen bg-slate-50 text-slate-900 pb-16">
+      {/* Sleek, Compact Header */}
+      <section className="relative overflow-hidden bg-[#1b2e4b] px-4 pt-7 pb-12 text-white sm:px-6 sm:pt-9 sm:pb-14 lg:px-8">
         <div className="absolute inset-0 opacity-10 bg-[radial-gradient(#ffffff_1px,transparent_1px)] [background-size:16px_16px]" />
         <div className="relative mx-auto max-w-5xl text-center">
-          <div className="inline-flex items-center gap-2 rounded-full bg-white/10 px-4 py-1.5 text-xs font-semibold tracking-wide text-emerald-300 backdrop-blur-xs">
-            <Sparkles className="h-4 w-4" />
-            <span>0% STAYCO BOOKING COMMISSION FOR ALL HOSTS</span>
+          <div className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3.5 py-1 text-xs font-semibold tracking-wide text-emerald-300 backdrop-blur-xs">
+            <Sparkles className="h-3.5 w-3.5" />
+            <span>0% STAYCO BOOKING COMMISSION · 60-DAY FREE TRIAL</span>
           </div>
 
-          <h1 className="mt-6 text-4xl font-extrabold tracking-tight sm:text-5xl lg:text-6xl">
-            Keep 100% of Your Revenue.
-            <br />
-            <span className="text-amber-400">Fixed, Transparent Pricing.</span>
+          <h1 className="mt-2.5 text-2xl font-extrabold tracking-tight sm:text-4xl text-white">
+            Choose Your Hosting Plan
           </h1>
 
-          <p className="mx-auto mt-6 max-w-2xl text-lg text-slate-300 sm:text-xl">
-            Never pay percentage commissions on your bookings again. Choose a predictable monthly or annual plan tailored to your property portfolio.
+          <p className="mx-auto mt-1.5 max-w-xl text-xs sm:text-sm text-slate-300">
+            Keep 100% of your guest booking revenue. No payment needed upfront during your 60-day free trial.
           </p>
 
-          {/* 60-Day Trial Callout */}
-          <div className="mt-8 inline-flex items-center gap-3 rounded-2xl border border-emerald-400/30 bg-emerald-950/40 px-5 py-3 text-sm text-emerald-200 backdrop-blur-xs">
-            <ShieldCheck className="h-5 w-5 text-emerald-400 shrink-0" />
-            <span>
-              All new property registrations include an introductory <strong>60-Day Free Trial</strong> with full feature access. No payment needed upfront.
-            </span>
-          </div>
-
           {/* Billing Cycle Toggle */}
-          <div className="mt-12 flex justify-center">
-            <div className="relative flex rounded-2xl bg-slate-800/80 p-1.5 ring-1 ring-white/10">
+          <div className="mt-5 flex justify-center">
+            <div className="relative flex rounded-2xl bg-slate-800/90 p-1 ring-1 ring-white/10 shadow-sm">
               <button
                 type="button"
                 onClick={() => setBillingCycle("monthly")}
-                className={`relative rounded-xl px-6 py-2.5 text-sm font-semibold transition ${
+                className={`relative rounded-xl px-5 py-2 text-xs font-bold transition cursor-pointer ${
                   billingCycle === "monthly"
                     ? "bg-[#1b2e4b] text-white shadow-md ring-1 ring-white/20"
                     : "text-slate-400 hover:text-white"
@@ -85,14 +81,14 @@ export function PricingPage() {
               <button
                 type="button"
                 onClick={() => setBillingCycle("annual")}
-                className={`relative flex items-center gap-2 rounded-xl px-6 py-2.5 text-sm font-semibold transition ${
+                className={`relative flex items-center gap-1.5 rounded-xl px-5 py-2 text-xs font-bold transition cursor-pointer ${
                   billingCycle === "annual"
                     ? "bg-emerald-600 text-white shadow-md"
                     : "text-slate-400 hover:text-white"
                 }`}
               >
                 <span>Annual Billing</span>
-                <span className="rounded-full bg-amber-400 px-2 py-0.5 text-[10px] font-extrabold text-slate-950 uppercase tracking-wider">
+                <span className="rounded-full bg-amber-400 px-1.5 py-0.5 text-[9px] font-extrabold text-slate-950 uppercase tracking-wider">
                   Save ~16%
                 </span>
               </button>
@@ -101,9 +97,9 @@ export function PricingPage() {
         </div>
       </section>
 
-      {/* Plan Cards Grid */}
-      <section className="relative -mt-10 mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="grid gap-8 lg:grid-cols-3">
+      {/* Plan Cards Grid - Placed right below the compact header */}
+      <section className="relative -mt-6 mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+        <div className="grid gap-6 lg:grid-cols-3">
           {plans.map((plan) => {
             const isPopular = plan.id === "growth";
             const pricing = calculateSubscriptionPricing(plan.id, billingCycle);
@@ -111,14 +107,14 @@ export function PricingPage() {
             return (
               <div
                 key={plan.id}
-                className={`relative flex flex-col justify-between rounded-3xl bg-white p-8 shadow-xl transition-all hover:shadow-2xl ${
+                className={`relative flex flex-col justify-between rounded-3xl bg-white p-6 sm:p-7 shadow-xl transition-all hover:shadow-2xl ${
                   isPopular
-                    ? "ring-2 ring-emerald-500 scale-102 lg:-translate-y-2 z-10"
+                    ? "ring-2 ring-emerald-500 scale-102 lg:-translate-y-1 z-10"
                     : "border border-slate-200"
                 }`}
               >
                 {isPopular && (
-                  <div className="absolute -top-4 left-1/2 -translate-x-1/2 rounded-full bg-emerald-600 px-4 py-1 text-xs font-bold uppercase tracking-wider text-white shadow-md">
+                  <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 rounded-full bg-emerald-600 px-3.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-white shadow-md">
                     Most Popular Choice
                   </div>
                 )}
@@ -126,31 +122,33 @@ export function PricingPage() {
                 <div>
                   <div className="flex items-center justify-between">
                     <div>
-                      <h3 className="text-2xl font-bold text-slate-900">{plan.name}</h3>
-                      <p className="mt-1 text-xs font-medium text-slate-500">{plan.description}</p>
+                      <h3 className="text-xl font-bold text-slate-900">{plan.name}</h3>
+                      <p className="mt-0.5 text-xs font-medium text-slate-500">{plan.description}</p>
                     </div>
-                    <span className="inline-flex items-center rounded-xl bg-slate-100 px-3 py-1 text-xs font-bold text-slate-700">
+                    <span className="inline-flex items-center rounded-xl bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-700">
                       Up to {plan.maximumUnits} {plan.maximumUnits === 1 ? "Unit" : "Units"}
                     </span>
                   </div>
 
-                  {/* Price display */}
+                  {/* Price display with 18% GST added */}
                   <div className="mt-6 border-b border-slate-100 pb-6">
-                    <div className="flex items-baseline gap-1">
+                    <div className="flex items-baseline gap-1.5 flex-wrap">
                       <span className="text-4xl font-extrabold tracking-tight text-slate-900">
-                        ₹{pricing.baseAmount.toLocaleString("en-IN")}
+                        ₹{pricing.totalAmount.toLocaleString("en-IN")}
                       </span>
                       <span className="text-sm font-semibold text-slate-500">
                         /{billingCycle === "annual" ? "year" : "month"}
                       </span>
+                      <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-700 border border-emerald-200">
+                        incl. 18% GST
+                      </span>
                     </div>
-                    <p className="mt-1.5 text-xs text-slate-400">
-                      ₹{pricing.taxAmount.toLocaleString("en-IN")} GST (18%) · Total: ₹
-                      {pricing.totalAmount.toLocaleString("en-IN")} incl. taxes
+                    <p className="mt-2 text-xs text-slate-500">
+                      Base price: ₹{pricing.baseAmount.toLocaleString("en-IN")}
                     </p>
                     {billingCycle === "annual" && (
-                      <p className="mt-2 text-xs font-semibold text-emerald-600">
-                        Effective ₹{pricing.effectiveMonthlyRate.toLocaleString("en-IN")}/month (~16% discount)
+                      <p className="mt-1.5 text-xs font-semibold text-emerald-600">
+                        Effective ₹{Math.round(pricing.totalAmount / 12).toLocaleString("en-IN")}/month (~16% discount)
                       </p>
                     )}
                   </div>
@@ -285,7 +283,7 @@ export function PricingPage() {
                 <td className="py-4 px-6 font-semibold text-slate-900">Bookable Units Included</td>
                 <td className="py-4 px-6 text-center font-bold text-slate-800">1 Unit</td>
                 <td className="py-4 px-6 text-center font-bold text-emerald-800 bg-emerald-50/30">Up to 5 Units</td>
-                <td className="py-4 px-6 text-center font-bold text-slate-800">Up to 15 Units</td>
+                <td className="py-4 px-6 text-center font-bold text-slate-800">Up to 10 Units</td>
               </tr>
               <tr>
                 <td className="py-4 px-6 font-semibold text-slate-900">Unlimited Confirmed Bookings</td>

@@ -124,19 +124,11 @@ export const individualBooking = onCall(
         .parse(request.data);
       if (!request.auth && !["list", "search"].includes(command.action))
         throw new HttpsError("unauthenticated", "Sign in to book a unit.");
-      let actor = request.auth
-        ? { uid: request.auth.uid, role: String(request.auth.token.role ?? "guest") }
+      const tokenClaims = request.auth?.token as Record<string, any> | undefined;
+      const tokenRole = tokenClaims?.role ?? tokenClaims?.customClaims?.role;
+      const actor = request.auth
+        ? { uid: request.auth.uid, role: String(tokenRole ?? "guest") }
         : { uid: "public-availability", role: "guest" };
-      if (request.auth && !["list", "search", "availability"].includes(command.action)) {
-        const user = await getAuth().getUser(request.auth.uid);
-        if (
-          user.disabled ||
-          !request.auth.token.auth_time ||
-          request.auth.token.auth_time * 1000 < Date.parse(user.tokensValidAfterTime ?? "1970-01-01")
-        )
-          throw new HttpsError("permission-denied", "An active session is required.");
-        actor = { uid: user.uid, role: String(user.customClaims?.role ?? "guest") };
-      }
       const service = unitBookingService(actor);
       if (command.action === "search") {
         const input = z

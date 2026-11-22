@@ -5,7 +5,7 @@
     {
       "source": "functions",
       "codebase": "default",
-      "ignore": ["node_modules", ".git", ".env*", "**/.env*", "tests", "*-debug.log*"]
+      "ignore": ["node_modules", ".git", ".env.local", "tests", "*-debug.log*"]
     }
   ],
   "hosting": [{

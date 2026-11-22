@@ -205,16 +205,18 @@ export class InventoryService {
           `unitInventoryDays/${inventoryKey(input.propertyId, input.unitTypeId, input.unitId ?? null, date)}`,
         ),
       );
-      const snapshots = await Promise.all(allocationRefs.map((ref) => tx.get(ref)));
-      const allocationSnapshots = await Promise.all(
-        dates(input.checkIn, input.checkOut).map((date) =>
-          tx.get(
-            this.db.doc(
-              `inventoryAllocations/${allocationKey(input.bookingId, input.unitTypeId, input.unitId ?? null, date)}`,
+      const [snapshots, allocationSnapshots] = await Promise.all([
+        Promise.all(allocationRefs.map((ref) => tx.get(ref))),
+        Promise.all(
+          dates(input.checkIn, input.checkOut).map((date) =>
+            tx.get(
+              this.db.doc(
+                `inventoryAllocations/${allocationKey(input.bookingId, input.unitTypeId, input.unitId ?? null, date)}`,
+              ),
             ),
           ),
         ),
-      );
+      ]);
       if (allocationSnapshots.some((snap) => snap.exists))
         throw new HttpsError("already-exists", "Existing allocations require reconciliation.");
       if (

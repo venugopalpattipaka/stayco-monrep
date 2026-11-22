@@ -53,23 +53,21 @@ export function Header() {
         </NavLink>
 
         <nav aria-label="Primary" className="hidden items-center gap-2 lg:flex">
-          {navItems
-            .filter((item) => item.to !== "/host" || !hasHostWorkspace)
-            .map((item) => (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                className={({ isActive }) =>
-                  `focus-ring rounded-full px-3 py-2 text-sm font-medium transition ${
-                    isActive
-                      ? "bg-[var(--color-navy)] !text-white"
-                      : "text-[var(--color-muted-text)] hover:text-[var(--color-navy)]"
-                  }`
-                }
-              >
-                {item.label}
-              </NavLink>
-            ))}
+          {navItems.map((item) => (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              className={({ isActive }) =>
+                `focus-ring rounded-full px-3 py-2 text-sm font-medium transition ${
+                  isActive
+                    ? "bg-[var(--color-navy)] !text-white"
+                    : "text-[var(--color-muted-text)] hover:text-[var(--color-navy)]"
+                }`
+              }
+            >
+              {item.label}
+            </NavLink>
+          ))}
           {hasAdminAccess ? (
             <NavLink
               to="/admin"
@@ -198,20 +196,18 @@ export function Header() {
       {mobileMenuOpen ? (
         <div id="mobile-menu" className="absolute top-[calc(100%+0.5rem)] right-4 left-auto w-[min(18rem,calc(100vw-2rem))] rounded-2xl border border-[var(--color-border)] bg-white p-3 shadow-xl lg:hidden">
           <nav aria-label="Mobile primary" className="grid gap-1">
-            {navItems
-              .filter((item) => item.to !== "/host" || !hasHostWorkspace)
-              .map((item) => (
-                <NavLink
-                  key={item.to}
-                  to={item.to}
-                  onClick={() => setMobileMenuOpen(false)}
-                  className={({ isActive }) =>
-                    `focus-ring rounded-xl px-4 py-3 text-sm font-semibold ${isActive ? "bg-[var(--color-navy)] !text-white" : "text-[var(--color-navy)] hover:bg-[var(--color-surface)]"}`
-                  }
-                >
-                  {item.label}
-                </NavLink>
-              ))}
+            {navItems.map((item) => (
+              <NavLink
+                key={item.to}
+                to={item.to}
+                onClick={() => setMobileMenuOpen(false)}
+                className={({ isActive }) =>
+                  `focus-ring rounded-xl px-4 py-3 text-sm font-semibold ${isActive ? "bg-[var(--color-navy)] !text-white" : "text-[var(--color-navy)] hover:bg-[var(--color-surface)]"}`
+                }
+              >
+                {item.label}
+              </NavLink>
+            ))}
             {hasAdminAccess ? (
               <NavLink to="/admin" onClick={() => setMobileMenuOpen(false)} className="focus-ring rounded-xl px-4 py-3 text-sm font-semibold text-[var(--color-navy)] hover:bg-[var(--color-surface)]">
                 Admin

@@ -31,10 +31,6 @@ describe("staging secret scopes", () => {
       const notificationSecrets = [
         "AISENSY_API_KEY",
         "BREVO_API_KEY",
-        "MSG91_AUTH_KEY",
-        "TWILIO_ACCOUNT_SID",
-        "TWILIO_AUTH_TOKEN",
-        "TWILIO_FROM_NUMBER",
       ];
       const expectedSecrets: Record<string, string[]> = {
         requestEmailOtp: ["BREVO_API_KEY"],
@@ -51,7 +47,7 @@ describe("staging secret scopes", () => {
               "RAZORPAY_KEY_ID",
               "RAZORPAY_KEY_SECRET",
               ...(name === "razorpayWebhook" || name === "razorpaySubscriptionWebhook" ? ["RAZORPAY_WEBHOOK_SECRET"] : []),
-              ...(name === "individualBooking" ? notificationSecrets : []),
+              ...(name === "individualBooking" || name === "verifyBookingPayment" || name === "razorpayWebhook" ? notificationSecrets : []),
             ].sort()
           : (expectedSecrets[name] ?? []).sort(),
       );

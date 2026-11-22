@@ -622,11 +622,16 @@ export function HostSubscriptionPage() {
                       Up to {plan.maximumUnits} {plan.maximumUnits === 1 ? "unit" : "units"}
                     </span>
                     <div className="mt-3">
-                      <span className="text-lg font-extrabold text-slate-900">
-                        ₹{pricing.baseAmount.toLocaleString("en-IN")}
-                      </span>
-                      <span className="text-[10px] text-slate-400">
-                        /{selectedCycle === "annual" ? "yr" : "mo"}
+                      <div className="flex items-baseline gap-1 flex-wrap">
+                        <span className="text-lg font-extrabold text-slate-900">
+                          ₹{pricing.totalAmount.toLocaleString("en-IN")}
+                        </span>
+                        <span className="text-[10px] text-slate-400">
+                          /{selectedCycle === "annual" ? "yr" : "mo"}
+                        </span>
+                      </div>
+                      <span className="text-[10px] text-emerald-700 font-bold">
+                        incl. 18% GST (Base: ₹{pricing.baseAmount.toLocaleString("en-IN")})
                       </span>
                     </div>
                   </button>

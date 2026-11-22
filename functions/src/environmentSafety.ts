@@ -23,8 +23,8 @@ export function emailDeliveryBlocked(hasApiKey = false) {
   if (
     process.env.ALLOW_LIVE_EMAIL_DELIVERY === "true" ||
     process.env.ALLOW_STAGING_EMAIL === "true" ||
-    (hasApiKey && process.env.EMAIL_DELIVERY_DISABLED !== "true") ||
-    (Boolean(process.env.BREVO_API_KEY) && process.env.EMAIL_DELIVERY_DISABLED !== "true")
+    hasApiKey ||
+    Boolean(process.env.BREVO_API_KEY)
   ) {
     return false;
   }

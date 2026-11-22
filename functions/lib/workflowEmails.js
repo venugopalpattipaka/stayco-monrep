@@ -193,7 +193,7 @@ exports.queueBookingEmails = (0, firestore_2.onDocumentWritten)({ document: "boo
     if ((before?.status !== "confirmed" || before?.paymentStatus !== "paid") &&
         booking.status === "confirmed" &&
         booking.paymentStatus === "paid") {
-        await (0, index_js_1.enqueueBookingNotifications)((0, firestore_1.getFirestore)(), event.params.id, event.id);
+        await (0, index_js_1.enqueueBookingNotifications)((0, firestore_1.getFirestore)(), event.params.id, event.id, true, "booking_confirmed");
     }
     // Multi-channel cancellation notifications: Email & WhatsApp triggered when booking transitions to cancelled
     const isCancelledStatus = ["cancelled", "refund_pending", "cancelled_by_guest", "cancelled_by_owner"].includes(booking.status);
@@ -201,10 +201,20 @@ exports.queueBookingEmails = (0, firestore_2.onDocumentWritten)({ document: "boo
     if (isCancelledStatus && !wasCancelledStatus) {
         await (0, index_js_1.enqueueBookingCancellationNotifications)((0, firestore_1.getFirestore)(), event.params.id, event.id);
     }
+    // Multi-channel pending notifications: intentionally disabled to avoid sending unneeded/confusing pending messages
+    // (Confirmed bookings will still receive confirmation notifications once payment completes)
+    // Multi-channel failed notifications: Email & WhatsApp triggered on payment failure
+    const isFailedStatus = ["payment_failed"].includes(booking.status) || booking.paymentStatus === "failed";
+    const wasFailedStatus = ["payment_failed"].includes(before?.status ?? "") || before?.paymentStatus === "failed";
+    if (isFailedStatus && !wasFailedStatus) {
+        await (0, index_js_1.enqueuePaymentFailedNotifications)((0, firestore_1.getFirestore)(), event.params.id, event.id);
+    }
     if (!(await active(event.time)))
         return;
     await queueAdminAlert("bookings", event.params.id, event.id, before, booking, event.time);
     for (const type of bookingEmailTypes(before?.status, booking.status)) {
+        if (type === "booking_pending" || type === "payment_pending")
+            continue;
         const recipients = type === "booking_request"
             ? [booking.ownerId]
             : type === "booking_confirmed" || type === "booking_cancelled"

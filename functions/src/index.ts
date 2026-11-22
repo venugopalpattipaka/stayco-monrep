@@ -22,7 +22,7 @@ export { ownerUnitBookingControl } from "./unitBookingControl.js";
 import { paymentSecrets, webhookSecrets } from "./paymentSecrets.js";
 import { unitBookingWorker, unitBookingService } from "./individualBookingApi.js";
 import { notify } from "./notifications.js";
-import { enqueueBookingNotifications } from "./notifications/index.js";
+import { enqueueBookingNotifications, allNotificationSecrets } from "./notifications/index.js";
 import { createCheckInCode } from "./checkIn.js";
 export { individualBooking, processIndividualRefunds } from "./individualBookingApi.js";
 export { couponCommand } from "./coupons.js";
@@ -1168,7 +1168,7 @@ async function assertCapturedPayment(bookingId: string, orderId: string, payment
 }
 
 export const verifyBookingPayment = onCall(
-  { region: "asia-south1", secrets: paymentSecrets },
+  { region: "asia-south1", secrets: [...paymentSecrets, ...allNotificationSecrets] },
   async (request) => {
     if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in to continue.");
     const parsed = paymentVerificationSchema.safeParse(request.data);
@@ -1214,7 +1214,7 @@ export const verifyBookingPayment = onCall(
 );
 
 export const razorpayWebhook = onRequest(
-  { region: "asia-south1", secrets: webhookSecrets },
+  { region: "asia-south1", secrets: [...webhookSecrets, ...allNotificationSecrets] },
   async (request, response) => {
     if (
       request.method !== "POST" ||
