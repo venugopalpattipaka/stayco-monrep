@@ -46,10 +46,10 @@ it("merges capacity and pricing, retains mode drafts, and saves totals from indi
   expect(screen.queryByRole("heading", { name: "Capacity" })).toBeNull();
   fireEvent.change(screen.getByLabelText("Unit 1 name *"), { target: { value: "Cottage A" } });
   fireEvent.change(screen.getByLabelText("Bedrooms"), { target: { value: "2" } });
-  fireEvent.change(screen.getByLabelText("Price per night"), { target: { value: "1200" } });
-  fireEvent.click(screen.getByRole("button", { name: "Add unit" }));
+  fireEvent.change(screen.getByLabelText(/Price per night/), { target: { value: "1200" } });
+  fireEvent.click(screen.getByRole("button", { name: /Add unit/ }));
   fireEvent.change(screen.getByLabelText("Unit 2 name *"), { target: { value: "Cottage B" } });
-  fireEvent.change(screen.getAllByLabelText("Price per night")[1], { target: { value: "1500" } });
+  fireEvent.change(screen.getAllByLabelText(/Price per night/)[1], { target: { value: "1500" } });
   expect(screen.getAllByLabelText("Weekend premium")).toHaveLength(1);
   fireEvent.click(screen.getByRole("button", { name: /No, one property booking/ }));
   expect(screen.getByLabelText("Base price per night (INR) *")).toHaveProperty("value", "900");
