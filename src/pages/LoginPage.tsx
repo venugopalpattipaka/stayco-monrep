@@ -86,6 +86,7 @@ export function LoginPage() {
     params.get("redirect"),
     roles.some(isStaffRole),
     roles.includes("owner"),
+    roles.includes("supervisor"),
   );
 
   useEffect(() => {
@@ -145,7 +146,8 @@ export function LoginPage() {
         toast.success("Welcome back! Signed in successfully.");
         const isStaff = roles.some(isStaffRole);
         const isHost = roles.includes("owner");
-        navigate(loginDestination(params.get("redirect"), isStaff, isHost), { replace: true });
+        const isSupervisor = roles.includes("supervisor");
+        navigate(loginDestination(params.get("redirect"), isStaff, isHost, isSupervisor), { replace: true });
       } else {
         const res = await verifyEmailOtp(value, code);
         toast.success("Welcome back! Signed in successfully.");
@@ -154,7 +156,8 @@ export function LoginPage() {
           ? staffRoles.includes(role as never) || isCustomStaffRole(role)
           : roles.some(isStaffRole);
         const isHost = role === "owner" || roles.includes("owner");
-        navigate(loginDestination(params.get("redirect"), isStaff, isHost), { replace: true });
+        const isSupervisor = role === "supervisor" || roles.includes("supervisor");
+        navigate(loginDestination(params.get("redirect"), isStaff, isHost, isSupervisor), { replace: true });
       }
     } catch (reason) {
       const msg = readableAuthError(reason);
@@ -484,9 +487,9 @@ export function LoginPage() {
             </button>
           ) : null}
 
-          {/* Google Sign-in Option */}
+          {/* Google Sign-in Option (Placed cleanly below Continue with Email / Mobile button) */}
           {isConfigured && step === "identifier" && isGoogleAuthEnabled ? (
-            <div className="mt-3.5">
+            <div className="mt-3.5 space-y-3">
               <div className="relative flex items-center justify-center">
                 <div className="absolute inset-0 flex items-center">
                   <div className="w-full border-t border-slate-200" />
@@ -495,18 +498,33 @@ export function LoginPage() {
                   or
                 </div>
               </div>
+
               <button
                 type="button"
-                onClick={() =>
-                  void signInWithGoogle().catch((reason) => setError(readableAuthError(reason)))
-                }
-                className="mt-3 flex w-full items-center justify-center gap-2.5 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 shadow-2xs outline-none transition hover:border-slate-300 hover:bg-slate-50 active:scale-[0.99] focus-visible:ring-2 focus-visible:ring-slate-400 sm:text-sm"
+                disabled={submitting || isLoading}
+                onClick={async () => {
+                  try {
+                    setError("");
+                    setSubmitting(true);
+                    await signInWithGoogle();
+                    toast.success("Welcome back! Signed in with Google.");
+                  } catch (reason) {
+                    const msg = readableAuthError(reason);
+                    setError(msg);
+                    toast.error(msg);
+                  } finally {
+                    setSubmitting(false);
+                  }
+                }}
+                className="flex min-h-[44px] w-full items-center justify-center gap-2.5 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 shadow-2xs outline-none transition duration-150 hover:border-slate-300 hover:bg-slate-50 active:scale-[0.99] focus-visible:ring-2 focus-visible:ring-slate-400 disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm"
               >
                 <GoogleIcon className="h-4 w-4 shrink-0" />
                 <span>Continue with Google</span>
               </button>
             </div>
           ) : null}
+
+
 
           {!isConfigured ? <FirebaseNotice /> : null}
 

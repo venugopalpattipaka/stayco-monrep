@@ -40,6 +40,7 @@ describe("staging secret scopes", () => {
         sendTestWhatsAppNotification: notificationSecrets,
         sendTestEmailNotification: notificationSecrets,
         queueBookingEmails: notificationSecrets,
+        invitePropertyStaff: notificationSecrets,
       };
       expect(keys, name).toEqual(
         payment.has(name)
@@ -68,7 +69,7 @@ describe("staging secret scopes", () => {
     ]) {
       expect(functions).toHaveProperty(name);
     }
-    expect(count).toBe(48);
+    expect(count).toBe(61);
   }, 30000);
 });
 

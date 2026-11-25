@@ -3,7 +3,7 @@ import { useAuth } from "@/features/auth/AuthProvider";
 import { Link } from "react-router-dom";
 import { Modal } from "@/components/Modal";
 import { firestore } from "@/lib/firebase";
-import { doc, updateDoc, serverTimestamp } from "firebase/firestore";
+import { doc, updateDoc, serverTimestamp, collection, getDocs, query, where } from "firebase/firestore";
 import {
   getAvailabilityDays,
   getOwnerCalendarUnits,
@@ -12,6 +12,8 @@ import {
   type OwnerCalendarUnit,
 } from "@/services/calendarService";
 import { listOwnerProperties, saveOwnerPropertyChanges } from "@/services/ownerService";
+import { getSupervisorAssignedProperties, getSupervisorBookings } from "@/services/propertyStaffService";
+import { indiaDateRange } from "@/utils/indiaDate";
 import { useEffect, useState, useMemo } from "react";
 import type { AvailabilityDayDocument, OwnerPropertyDraft } from "@/types/firestore";
 import { toast } from "sonner";
@@ -44,13 +46,17 @@ import { ICalSyncModal } from "@/components/ICalSyncModal";
 const availabilityCache = new Map<string, AvailabilityDayDocument[]>();
 
 export function OwnerCalendarPage() {
-  const { user } = useAuth();
+  const { user, roles } = useAuth();
+  const isHost = roles.includes("owner");
+  const isSupervisor = roles.includes("supervisor") && !isHost;
+
   const [properties, setProperties] = useState<OwnerPropertyDraft[]>([]);
   const [propertyId, setPropertyId] = useState("");
   const [unitId, setUnitId] = useState("");
   const [inventoryUnits, setInventoryUnits] = useState<OwnerCalendarUnit[]>([]);
   const [date, setDate] = useState("");
   const [days, setDays] = useState<AvailabilityDayDocument[]>([]);
+  const [propertyBookings, setPropertyBookings] = useState<any[]>([]);
   const [price, setPrice] = useState("");
   const [minimumStay, setMinimumStay] = useState("");
   const [bookingDetailsName, setBookingDetailsName] = useState("");
@@ -71,14 +77,27 @@ export function OwnerCalendarPage() {
 
   useEffect(() => {
     if (!user) return;
-    void listOwnerProperties(user.uid).then((items) => {
+    void (async () => {
+      let items = await listOwnerProperties(user.uid);
+      if (items.length === 0 || roles.includes("supervisor")) {
+        try {
+          const supRes = await getSupervisorAssignedProperties();
+          if (supRes.properties && supRes.properties.length > 0) {
+            const existingIds = new Set(items.map((i) => i.id));
+            const newProps = (supRes.properties as any[]).filter((p) => !existingIds.has(p.id));
+            items = [...items, ...newProps];
+          }
+        } catch {
+          // ignore
+        }
+      }
       setProperties(items);
       if (items.length > 0) {
-        setPropertyId(items[0].id);
-        setUnitId(items[0]?.units?.length ? `${items[0].id}_unit_1_1` : items[0].id);
+        setPropertyId((prev) => prev || items[0].id);
+        setUnitId((prev) => prev || (items[0]?.units?.length ? `${items[0].id}_unit_1_1` : items[0].id));
       }
-    });
-  }, [user]);
+    })();
+  }, [user, roles]);
 
   useEffect(() => {
     if (!propertyId) return;
@@ -99,6 +118,48 @@ export function OwnerCalendarPage() {
       .catch(() => {
         if (!cached) setDays([]);
       });
+  }, [propertyId]);
+
+  // Load real-time confirmed & active bookings for the property to validate and display booked dates
+  useEffect(() => {
+    if (!propertyId) {
+      setPropertyBookings([]);
+      return;
+    }
+    let active = true;
+
+    const loadBookings = async () => {
+      if (firestore) {
+        try {
+          const q = query(
+            collection(firestore, "bookings"),
+            where("propertyId", "==", propertyId),
+          );
+          const snap = await getDocs(q);
+          if (active) {
+            const bks = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+            setPropertyBookings(bks);
+            return;
+          }
+        } catch {
+          // Fallback for restricted queries
+        }
+      }
+
+      try {
+        const res = await getSupervisorBookings(propertyId);
+        if (active && res.bookings) {
+          setPropertyBookings(res.bookings);
+        }
+      } catch {
+        if (active) setPropertyBookings([]);
+      }
+    };
+
+    void loadBookings();
+    return () => {
+      active = false;
+    };
   }, [propertyId]);
 
   const selectedProperty = properties.find((property) => property.id === propertyId);
@@ -137,7 +198,100 @@ export function OwnerCalendarPage() {
     );
   }, [days, entirePropertySelected, inventoryUnits, activeUnitId, propertyId]);
 
-  const selected = unitDays.find((item) => item.date === date);
+  // Index active bookings across stay dates
+  const bookedDatesMap = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        booking: any;
+        isCheckIn: boolean;
+        isCheckOut: boolean;
+        isStayNight: boolean;
+      }
+    >();
+
+    for (const b of propertyBookings) {
+      if (!["confirmed", "payment_pending", "checked_in"].includes(b.status)) continue;
+      if (!b.checkIn || !b.checkOut) continue;
+
+      // Filter by unit if a specific unit is active
+      if (
+        !entirePropertySelected &&
+        b.unitId &&
+        b.unitId !== activeUnitId &&
+        activeUnitId !== propertyId
+      ) {
+        continue;
+      }
+
+      try {
+        const stayDates = indiaDateRange(b.checkIn, b.checkOut);
+        for (const d of stayDates) {
+          map.set(d, {
+            booking: b,
+            isCheckIn: d === b.checkIn,
+            isCheckOut: false,
+            isStayNight: true,
+          });
+        }
+        if (!map.has(b.checkOut)) {
+          map.set(b.checkOut, {
+            booking: b,
+            isCheckIn: false,
+            isCheckOut: true,
+            isStayNight: false,
+          });
+        }
+      } catch {
+        let cur = new Date(`${b.checkIn}T00:00:00Z`);
+        const end = new Date(`${b.checkOut}T00:00:00Z`);
+        while (cur < end) {
+          const dStr = cur.toISOString().slice(0, 10);
+          map.set(dStr, {
+            booking: b,
+            isCheckIn: dStr === b.checkIn,
+            isCheckOut: false,
+            isStayNight: true,
+          });
+          cur.setUTCDate(cur.getUTCDate() + 1);
+        }
+      }
+    }
+    return map;
+  }, [propertyBookings, entirePropertySelected, activeUnitId, propertyId]);
+
+  // Merge manual availability overrides with confirmed guest reservations
+  const effectiveUnitDays = useMemo(() => {
+    const merged = new Map<string, AvailabilityDayDocument & { booking?: any }>();
+
+    for (const item of unitDays) {
+      merged.set(item.date, { ...item });
+    }
+
+    for (const [dStr, info] of bookedDatesMap.entries()) {
+      if (info.isStayNight) {
+        const existing = merged.get(dStr);
+        merged.set(dStr, {
+          id: existing?.id || `booking_${info.booking.id}_${dStr}`,
+          propertyId,
+          unitId: info.booking.unitId || activeUnitId,
+          date: dStr,
+          status: "booked",
+          price: existing?.price,
+          minimumStay: existing?.minimumStay,
+          bookingDetailsName: info.booking.guestDetails?.fullName || "Confirmed Guest",
+          bookingPurpose: info.booking.bookingReference
+            ? `Booking Ref: ${info.booking.bookingReference}`
+            : "Confirmed StayCo Booking",
+          booking: info.booking,
+        } as any);
+      }
+    }
+
+    return Array.from(merged.values());
+  }, [unitDays, bookedDatesMap, propertyId, activeUnitId]);
+
+  const selected = effectiveUnitDays.find((item) => item.date === date);
 
   const year = calendarMonth.getFullYear();
   const month = calendarMonth.getMonth();
@@ -302,12 +456,13 @@ export function OwnerCalendarPage() {
       return {
         dayNumber,
         dayDate,
-        record: unitDays.find((item) => item.date === dayDate),
+        record: effectiveUnitDays.find((item) => item.date === dayDate),
+        bookingInfo: bookedDatesMap.get(dayDate),
         isToday: dayDate === todayStr,
         isPast: dayDate < todayStr,
       };
     });
-  }, [firstWeekday, monthLength, year, month, unitDays, todayStr]);
+  }, [firstWeekday, monthLength, year, month, effectiveUnitDays, bookedDatesMap, todayStr]);
 
   const statusLabel = (status?: string, blockedByHost?: boolean) => {
     if (status === "booked") return "Booked";
@@ -535,14 +690,14 @@ export function OwnerCalendarPage() {
 
   // List of active future blocked or custom price overrides
   const customOverrides = useMemo(() => {
-    return unitDays
+    return effectiveUnitDays
       .filter(
         (item) =>
           item.date >= todayStr &&
           (item.status === "held" || (item.price && item.price > 0) || item.minimumStay),
       )
       .sort((a, b) => a.date.localeCompare(b.date));
-  }, [unitDays, todayStr]);
+  }, [effectiveUnitDays, todayStr]);
 
   const heldCount = useMemo(
     () => customOverrides.filter((item) => item.status === "held").length,
@@ -819,6 +974,11 @@ export function OwnerCalendarPage() {
                             >
                               {statusLabel(cell.record?.status, cell.record?.blockReason === "owner")}
                             </span>
+                            {cell.record?.status === "booked" && cell.record?.bookingDetailsName && (
+                              <span className="block truncate text-[9px] font-medium text-slate-500">
+                                {cell.record.bookingDetailsName}
+                              </span>
+                            )}
                           </>
                         )}
                       </div>
@@ -1091,6 +1251,78 @@ export function OwnerCalendarPage() {
                     <div className="flex justify-between border-b border-slate-100 py-1.5">
                       <span className="text-slate-500">Status:</span>
                       <span className="font-bold text-rose-700">Confirmed Booking</span>
+                    </div>
+                    {selected.bookingDetailsName && (
+                      <div className="flex justify-between border-b border-slate-100 py-1.5">
+                        <span className="text-slate-500">Guest Name:</span>
+                        <span className="font-semibold text-slate-900">{selected.bookingDetailsName}</span>
+                      </div>
+                    )}
+                    {(selected as any).booking?.bookingReference && (
+                      <div className="flex justify-between border-b border-slate-100 py-1.5">
+                        <span className="text-slate-500">Booking Ref:</span>
+                        <span className="font-mono font-bold text-[#1b2e4b]">{(selected as any).booking.bookingReference}</span>
+                      </div>
+                    )}
+                    {(selected as any).booking?.checkIn && (selected as any).booking?.checkOut && (
+                      <div className="flex justify-between border-b border-slate-100 py-1.5">
+                        <span className="text-slate-500">Stay Duration:</span>
+                        <span className="font-semibold text-slate-800">
+                          {formatDateLabel((selected as any).booking.checkIn)} → {formatDateLabel((selected as any).booking.checkOut)}
+                        </span>
+                      </div>
+                    )}
+                    {(selected as any).booking?.totalAmount && (
+                      <div className="flex justify-between border-b border-slate-100 py-1.5">
+                        <span className="text-slate-500">Booking Value:</span>
+                        <span className="font-bold text-slate-900">₹{Number((selected as any).booking.totalAmount).toLocaleString("en-IN")}</span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="pt-2">
+                    <Link
+                      to="/host/bookings"
+                      className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-[#1b2e4b] py-2.5 text-xs font-semibold text-white shadow-xs transition hover:bg-[#243d64]"
+                    >
+                      <span>View in Bookings Page</span>
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    </Link>
+                  </div>
+                </div>
+              ) : isSupervisor ? (
+                <div className="mt-4 space-y-4">
+                  <div className="rounded-xl border border-blue-200 bg-blue-50/70 p-4 text-xs text-slate-700">
+                    <div className="flex items-start gap-2">
+                      <Info className="h-4 w-4 shrink-0 text-[#1b2e4b] mt-0.5" />
+                      <div>
+                        <p className="font-bold text-slate-900">Supervisor Operations View</p>
+                        <p className="mt-1 leading-relaxed text-slate-600">
+                          You have operational view access to this property's calendar. Custom rate modifications and manual date blocks are reserved for property owners.
+                        </p>
+                        <div className="mt-3">
+                          <Link
+                            to="/host/bookings"
+                            className="inline-flex items-center gap-1 text-xs font-bold text-[#1b2e4b] hover:underline"
+                          >
+                            <span>Go to Bookings to request a reservation</span>
+                            <ExternalLink className="h-3.5 w-3.5" />
+                          </Link>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-2 text-xs">
+                    <div className="flex justify-between border-b border-slate-100 py-1.5">
+                      <span className="text-slate-500">Date:</span>
+                      <span className="font-bold text-slate-900">{formatDateLabel(date)} ({date})</span>
+                    </div>
+                    <div className="flex justify-between border-b border-slate-100 py-1.5">
+                      <span className="text-slate-500">Availability:</span>
+                      <span className={`font-bold ${selected?.status === "held" ? "text-amber-700" : "text-emerald-700"}`}>
+                        {selected?.status === "held" ? "Blocked from Guests" : "Available to Book"}
+                      </span>
                     </div>
                   </div>
                 </div>

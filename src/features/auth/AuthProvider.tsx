@@ -15,7 +15,7 @@ import {
   staffRoles,
   type StaffPermission,
 } from "@/lib/roles";
-import { doc, getDoc } from "firebase/firestore";
+import { collection, doc, getDoc, getDocs, limit, query, where } from "firebase/firestore";
 
 type AuthState = {
   user: User | null;
@@ -104,16 +104,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           (role): role is UserRole =>
             role === "guest" ||
             role === "owner" ||
+            role === "supervisor" ||
             (typeof role === "string" &&
               (staffRoles.includes(role as never) || isCustomStaffRole(role))),
         );
         const staffRole = roles.find(isStaffRole);
 
-        // Fetch user profile and staff role definitions in parallel
-        const [profile, definition] = await Promise.all([
+        // Fetch user profile, staff role definitions, and active property staff assignments in parallel
+        const [profile, definition, staffSnapshot] = await Promise.all([
           firestore ? getDoc(doc(firestore, "users", user.uid)).catch(() => null) : Promise.resolve(null),
           staffRole && firestore
             ? getDoc(doc(firestore, "roleDefinitions", staffRole)).catch(() => null)
+            : Promise.resolve(null),
+          firestore
+            ? getDocs(
+                query(
+                  collection(firestore, "propertyStaff"),
+                  where("userId", "==", user.uid),
+                  where("status", "==", "active"),
+                  limit(1),
+                ),
+              ).catch(() => null)
             : Promise.resolve(null),
         ]);
 
@@ -137,17 +148,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           ? (profileData!.roles as UserRole[])
           : [];
 
-        const allRawRoles = [...roles, profileRole, ...profileRoles].filter(Boolean) as UserRole[];
+        const hasStaffAssignment = Boolean(staffSnapshot && !staffSnapshot.empty);
+        const supervisorRoles: UserRole[] = hasStaffAssignment ? ["supervisor"] : [];
+
+        const allRawRoles = [...roles, profileRole, ...profileRoles, ...supervisorRoles].filter(Boolean) as UserRole[];
         const resolvedRoles = Array.from(new Set(allRawRoles)).filter(
           (r): r is UserRole =>
             r === "guest" ||
             r === "owner" ||
+            r === "supervisor" ||
             (typeof r === "string" && (staffRoles.includes(r as never) || isCustomStaffRole(r))),
         );
         const activeRoles = resolvedRoles.length ? resolvedRoles : (["guest"] as UserRole[]);
         const activeRole =
           activeRoles.find(isStaffRole) ??
           activeRoles.find((r) => r === "owner") ??
+          activeRoles.find((r) => r === "supervisor") ??
           activeRoles[0] ??
           "guest";
 
