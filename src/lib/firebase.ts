@@ -22,10 +22,9 @@ const config = {
 export const isFirebaseConfigured = Boolean(
   config.apiKey && config.authDomain && config.projectId && config.appId,
 );
-// Staging Google Auth is enabled in Firebase; keep the UI resilient to stale env copies.
+// Google Auth is enabled in Firebase; keep the UI resilient to stale env copies.
 export const isGoogleAuthEnabled =
-  import.meta.env.VITE_FIREBASE_GOOGLE_AUTH_ENABLED === "true" ||
-  import.meta.env.VITE_FIREBASE_PROJECT_ID === "stayo-staging";
+  import.meta.env.VITE_FIREBASE_GOOGLE_AUTH_ENABLED !== "false";
 export const isPhoneAuthEnabled = import.meta.env.VITE_FIREBASE_PHONE_AUTH_ENABLED === "true";
 
 const app = isFirebaseConfigured ? (getApps().length ? getApp() : initializeApp(config)) : null;

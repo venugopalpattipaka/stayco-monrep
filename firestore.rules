@@ -26,6 +26,11 @@ service cloud.firestore {
     function canViewAudit() { return canOperate() || isFinanceAdmin(); }
     function isSelf(userId) { return signedIn() && request.auth.uid == userId; }
     function ownsProperty(propertyId) { return isOwner() && get(/databases/$(database)/documents/properties/$(propertyId)).data.ownerId == request.auth.uid; }
+    function isPropertyStaff(propertyId) {
+      return signedIn()
+        && exists(/databases/$(database)/documents/propertyStaff/$(propertyId + '_' + request.auth.uid))
+        && get(/databases/$(database)/documents/propertyStaff/$(propertyId + '_' + request.auth.uid)).data.status == 'active';
+    }
     function ownsAvailabilityUnit(propertyId, unitId) {
       return signedIn()
         && get(/databases/$(database)/documents/propertyUnits/$(unitId)).data.propertyId == propertyId
@@ -70,7 +75,7 @@ service cloud.firestore {
       allow write: if false;
     }
     match /properties/{id} {
-      allow read: if publicProperty() || canReviewProperties() || (isOwner() && resource.data.ownerId == request.auth.uid);
+      allow read: if publicProperty() || canReviewProperties() || (isOwner() && resource.data.ownerId == request.auth.uid) || isPropertyStaff(id);
       allow create: if isOwner() && request.resource.data.ownerId == request.auth.uid && request.resource.data.status == 'draft' && !request.resource.data.keys().hasAny(['individualUnitBookingEnabled', 'inventoryVersion', 'propertyRecordId', 'ownerRecordId']);
       allow update: if signedIn() && resource.data.ownerId == request.auth.uid && request.resource.data.ownerId == request.auth.uid && resource.data.status in ['draft', 'submitted', 'under_review', 'changes_requested'] && request.resource.data.status in ['draft', 'submitted'] && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['individualUnitBookingEnabled', 'inventoryVersion', 'propertyRecordId', 'ownerRecordId', 'serviceFeePercent', 'taxPercent']);
       allow update: if signedIn() && resource.data.ownerId == request.auth.uid && request.resource.data.ownerId == request.auth.uid
@@ -92,13 +97,14 @@ service cloud.firestore {
     }
     // Catalogue writes are server-only: prevent reparenting and bypassing validation/audits.
     match /unitTypes/{id} { allow read: if ownsProperty(resource.data.propertyId) || canReviewProperties(); allow write: if false; }
-    match /propertyUnits/{id} { allow read: if ownsProperty(resource.data.propertyId) || canReviewProperties(); allow write: if false; }
+    match /propertyUnits/{id} { allow read: if ownsProperty(resource.data.propertyId) || canReviewProperties() || isPropertyStaff(resource.data.propertyId); allow write: if false; }
     match /unitInventoryDays/{id} { allow read: if canReviewProperties() || (signedIn() && isPublicProperty(resource.data.propertyId)); allow write: if false; }
     match /inventoryAllocations/{id} { allow read: if canOperate(); allow write: if false; }
     match /availabilityDays/{id} {
       allow read: if isPublicProperty(resource.data.propertyId)
         || ownsProperty(resource.data.propertyId)
-        || canReviewProperties();
+        || canReviewProperties()
+        || isPropertyStaff(resource.data.propertyId);
       allow create: if ownsProperty(request.resource.data.propertyId)
         && request.resource.data.status != 'booked'
         && (legacyInventory(request.resource.data.propertyId)
@@ -126,10 +132,43 @@ service cloud.firestore {
     match /bookingHolds/{id} { allow read: if isSelf(resource.data.guestId) || canOperate(); allow write: if false; }
     // Owner booking queries filter by ownerId. Keep the direct check here so
     // Firestore can prove the query is safe without resolving every property.
-    match /bookings/{id} { allow read: if isSelf(resource.data.guestId) || canOperate() || canSupport() || (isOwner() && resource.data.ownerId == request.auth.uid) || ownsProperty(resource.data.propertyId); allow write: if false; }
+    match /bookings/{id} { allow read: if isSelf(resource.data.guestId) || canOperate() || canSupport() || (isOwner() && resource.data.ownerId == request.auth.uid) || ownsProperty(resource.data.propertyId) || isPropertyStaff(resource.data.propertyId); allow write: if false; }
     match /bookingCheckInCodes/{id} { allow read: if isSelf(resource.data.guestId); allow write: if false; }
     match /bookingEvents/{id} { allow read: if canOperate() || isSelf(resource.data.guestId) || ownsProperty(resource.data.propertyId); allow write: if false; }
     match /payments/{id} { allow read: if isSelf(resource.data.guestId) || canViewFinance(); allow write: if false; }
+
+    // Property Staff & Delegation Management
+    match /propertyStaff/{id} {
+      allow read: if signedIn() && (
+        resource.data.userId == request.auth.uid
+        || ownsProperty(resource.data.propertyId)
+        || canOperate()
+      );
+      allow write: if false;
+    }
+    match /staffInvitations/{id} {
+      allow read: if signedIn() && (
+        ownsProperty(resource.data.propertyId)
+        || canOperate()
+      );
+      allow write: if false;
+    }
+    match /bookingApprovalRequests/{id} {
+      allow read: if signedIn() && (
+        resource.data.ownerId == request.auth.uid
+        || ownsProperty(resource.data.propertyId)
+        || resource.data.requestedBy == request.auth.uid
+        || canOperate()
+      );
+      allow write: if false;
+    }
+    match /staffAuditLogs/{id} {
+      allow read: if signedIn() && (
+        ownsProperty(resource.data.propertyId)
+        || canViewAudit()
+      );
+      allow write: if false;
+    }
     match /reviews/{id} {
         allow read: if true;
         allow create: if signedIn()

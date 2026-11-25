@@ -1,6 +1,6 @@
 import type { Timestamp } from "firebase/firestore";
 
-export type CustomerRole = "guest" | "owner";
+export type CustomerRole = "guest" | "owner" | "supervisor";
 export type StaffRole =
   | "super_admin"
   | "operations_admin"

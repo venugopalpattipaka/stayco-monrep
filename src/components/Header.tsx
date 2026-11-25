@@ -115,6 +115,9 @@ export function Header() {
                         ["Dashboard", "/host/dashboard"],
                         ["My Properties", "/host/properties"],
                         ["Bookings", "/host/bookings"],
+                        ["Staff & Access", "/host/staff"],
+                        ["Staff Approvals", "/host/approvals"],
+                        ["Supervisor Operations", "/host/dashboard"],
                         ["Calendar", "/host/calendar"],
                         ["Earnings", "/host/earnings"],
                         ["Reports", "/host/reports"],
@@ -126,6 +129,7 @@ export function Header() {
                     : hasHostWorkspace
                       ? [
                           ["Home", "/"],
+                          ["Supervisor Operations", "/host/dashboard"],
                           ["My Properties", "/account/properties"],
                           ["Profile", "/account/profile"],
                           ["Wishlist", "/account/wishlist"],
@@ -133,6 +137,7 @@ export function Header() {
                         ]
                       : [
                           ["Home", "/"],
+                          ["Supervisor Operations", "/host/dashboard"],
                           ["Profile", "/account/profile"],
                           ["Wishlist", "/account/wishlist"],
                           ["Bookings", "/account/bookings"],
@@ -221,6 +226,9 @@ export function Header() {
                     ["Dashboard", "/host/dashboard"],
                     ["My Properties", "/host/properties"],
                     ["Bookings", "/host/bookings"],
+                    ["Staff & Access", "/host/staff"],
+                    ["Staff Approvals", "/host/approvals"],
+                    ["Supervisor Operations", "/host/dashboard"],
                     ["Calendar", "/host/calendar"],
                     ["Earnings", "/host/earnings"],
                     ["Reports", "/host/reports"],
@@ -241,9 +249,14 @@ export function Header() {
                     </NavLink>
                   ))
                 ) : (
-                  <NavLink to={isHost ? "/host/dashboard" : "/account/profile"} onClick={() => setMobileMenuOpen(false)} className="focus-ring rounded-xl px-4 py-3 text-sm font-semibold text-[var(--color-navy)] hover:bg-[var(--color-surface)]">
-                    {user.displayName?.trim() || user.email?.split("@")[0] || "Account"}
-                  </NavLink>
+                  <>
+                    <NavLink to={isHost ? "/host/dashboard" : "/account/profile"} onClick={() => setMobileMenuOpen(false)} className="focus-ring rounded-xl px-4 py-3 text-sm font-semibold text-[var(--color-navy)] hover:bg-[var(--color-surface)]">
+                      {user.displayName?.trim() || (typeof window !== "undefined" && sessionStorage.getItem("stayco_staff_name")) || (isHost ? "Host Partner" : "My Account")}
+                    </NavLink>
+                    <NavLink to="/host/dashboard" onClick={() => setMobileMenuOpen(false)} className="focus-ring rounded-xl px-4 py-3 text-sm font-semibold text-emerald-800 hover:bg-emerald-50">
+                      Supervisor Operations
+                    </NavLink>
+                  </>
                 )}
                 <NavLink to="/" onClick={() => setMobileMenuOpen(false)} className="focus-ring rounded-xl px-4 py-3 text-sm font-semibold text-[var(--color-navy)] hover:bg-[var(--color-surface)]">
                   Home

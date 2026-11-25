@@ -11,7 +11,10 @@ const mocks = vi.hoisted(() => {
     isNewUser: false,
     role: "guest",
   });
-  return { sendEmailOtp, verifyEmailOtp };
+  const signInWithGoogle = vi.fn().mockResolvedValue({
+    uid: "google-user-123",
+  });
+  return { sendEmailOtp, verifyEmailOtp, signInWithGoogle };
 });
 
 vi.mock("@/features/auth/AuthProvider", () => ({
@@ -32,6 +35,7 @@ vi.mock("@/lib/firebase", () => ({
 vi.mock("@/services/authService", () => ({
   sendEmailOtp: mocks.sendEmailOtp,
   verifyEmailOtp: mocks.verifyEmailOtp,
+  signInWithGoogle: mocks.signInWithGoogle,
   readableAuthError: (e: any) => (e instanceof Error ? e.message : "Error"),
 }));
 
@@ -127,6 +131,23 @@ describe("LoginPage", () => {
 
     await waitFor(() => {
       expect(mocks.verifyEmailOtp).toHaveBeenCalledWith("owner@stayco.app", "654321");
+    });
+  });
+
+  it("triggers signInWithGoogle when clicking Continue with Google", async () => {
+    render(
+      createElement(
+        MemoryRouter,
+        { initialEntries: ["/login"] },
+        createElement(LoginPage),
+      ),
+    );
+
+    const googleBtn = screen.getByRole("button", { name: /continue with google/i });
+    fireEvent.click(googleBtn);
+
+    await waitFor(() => {
+      expect(mocks.signInWithGoogle).toHaveBeenCalledTimes(1);
     });
   });
 });

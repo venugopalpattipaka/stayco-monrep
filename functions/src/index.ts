@@ -42,6 +42,21 @@ export {
   razorpaySubscriptionWebhook,
   subscriptionTrialRemindersJob,
 } from "./subscriptions/subscriptionApi.js";
+export {
+  invitePropertyStaff,
+  getStaffInvitationDetails,
+  acceptPropertyStaffInvitation,
+  updatePropertyStaffStatus,
+  updatePropertyStaffPermissions,
+  getOwnerStaffMembers,
+  getOwnerApprovalRequests,
+  submitBookingApprovalRequest,
+  reviewBookingApprovalRequest,
+  recordSupervisorCheckIn,
+  recordSupervisorCheckOut,
+  getSupervisorAssignedProperties,
+  getSupervisorBookings,
+} from "./propertyStaffApi.js";
 import { activateTrialOnPropertyApproval } from "./domain/subscriptionEntitlements.js";
 
 initializeApp();

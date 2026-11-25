@@ -69,6 +69,11 @@ const PricingPage = lazyNamed(() => import("@/pages/PricingPage"), "PricingPage"
 const HostSubscriptionPage = lazyNamed(() => import("@/pages/HostSubscriptionPage"), "HostSubscriptionPage");
 const AdminSubscriptionsPage = lazyNamed(() => import("@/pages/AdminSubscriptionsPage"), "AdminSubscriptionsPage");
 const AdminTrialsPage = lazyNamed(() => import("@/pages/AdminTrialsPage"), "AdminTrialsPage");
+const HostStaffManagementPage = lazyNamed(() => import("@/pages/HostStaffManagementPage"), "HostStaffManagementPage");
+const PropertyStaffPage = lazyNamed(() => import("@/pages/PropertyStaffPage"), "PropertyStaffPage");
+const OwnerApprovalCenterPage = lazyNamed(() => import("@/pages/OwnerApprovalCenterPage"), "OwnerApprovalCenterPage");
+const SupervisorOperationsPage = lazyNamed(() => import("@/pages/SupervisorOperationsPage"), "SupervisorOperationsPage");
+const StaffInvitationAcceptPage = lazyNamed(() => import("@/pages/StaffInvitationAcceptPage"), "StaffInvitationAcceptPage");
 
 export const router = createBrowserRouter([
   {
@@ -371,7 +376,7 @@ export const router = createBrowserRouter([
       {
         path: "host/dashboard",
         element: (
-          <OwnerRoute>
+          <OwnerRoute allowSupervisor>
             <OwnerDashboardPage />
           </OwnerRoute>
         ),
@@ -379,7 +384,7 @@ export const router = createBrowserRouter([
       {
         path: "host/properties",
         element: (
-          <OwnerRoute>
+          <OwnerRoute allowSupervisor>
             <OwnerPropertiesPage />
           </OwnerRoute>
         ),
@@ -403,7 +408,7 @@ export const router = createBrowserRouter([
       {
         path: "host/calendar",
         element: (
-          <OwnerRoute>
+          <OwnerRoute allowSupervisor>
             <OwnerCalendarPage />
           </OwnerRoute>
         ),
@@ -411,7 +416,7 @@ export const router = createBrowserRouter([
       {
         path: "host/bookings",
         element: (
-          <OwnerRoute>
+          <OwnerRoute allowSupervisor>
             <OwnerBookingsPage />
           </OwnerRoute>
         ),
@@ -447,6 +452,38 @@ export const router = createBrowserRouter([
             <HostSubscriptionPage />
           </OwnerRoute>
         ),
+      },
+      {
+        path: "host/approvals",
+        element: (
+          <OwnerRoute allowSupervisor>
+            <OwnerApprovalCenterPage />
+          </OwnerRoute>
+        ),
+      },
+      {
+        path: "host/staff",
+        element: (
+          <OwnerRoute>
+            <HostStaffManagementPage />
+          </OwnerRoute>
+        ),
+      },
+      {
+        path: "host/properties/:id/staff",
+        element: (
+          <OwnerRoute>
+            <PropertyStaffPage />
+          </OwnerRoute>
+        ),
+      },
+      {
+        path: "supervisor/operations",
+        element: <Navigate to="/host/dashboard" replace />,
+      },
+      {
+        path: "invitation/accept",
+        element: <StaffInvitationAcceptPage />,
       },
       { path: "booking-invoice", element: <GuestBookingInvoice /> },
       { path: "host-reports", element: <Navigate to="/host/reports" replace /> },

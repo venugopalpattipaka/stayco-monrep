@@ -51,4 +51,11 @@ describe("email login destinations", () => {
     expect(loginDestination("/host/earnings", false, true)).toBe("/host/earnings");
     expect(loginDestination(null, false, true)).toBe("/host/dashboard");
   });
+  it("routes supervisors to host dashboard by default", () => {
+    expect(loginDestination("/", false, false, true)).toBe("/host/dashboard");
+    expect(loginDestination("/search", false, false, true)).toBe("/host/dashboard");
+    expect(loginDestination(null, false, false, true)).toBe("/host/dashboard");
+    expect(loginDestination("/host/calendar", false, false, true)).toBe("/host/calendar");
+    expect(loginDestination("/host/bookings", false, false, true)).toBe("/host/bookings");
+  });
 });

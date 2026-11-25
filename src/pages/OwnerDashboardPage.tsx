@@ -24,21 +24,99 @@ import {
   Percent,
   ChevronRight,
   ListChecks,
+  FileCheck2,
 } from "lucide-react";
 import { getHostSubscription, calculateDaysRemaining } from "@/services/subscriptionService";
 import { SUBSCRIPTION_PLANS } from "@/services/subscriptionPlans";
 import type { HostSubscriptionDocument } from "@/types/subscription";
+import {
+  getSupervisorAssignedProperties,
+  getSupervisorBookings,
+  getOwnerApprovalRequests,
+  recordCheckIn,
+} from "@/services/propertyStaffService";
+import { toast } from "sonner";
 
 export function OwnerDashboardPage() {
-  const { user } = useAuth();
-  const { data: properties = [], isLoading: propertiesLoading } = useOwnerPropertiesQuery(user?.uid);
-  const { data: bookings = [], isLoading: bookingsLoading } = useOwnerBookingsQuery(user?.uid);
+  const { user, roles } = useAuth();
+  const isHost = roles.includes("owner");
+  const isSupervisor = roles.includes("supervisor") && !isHost;
+
+  const { data: ownerProperties = [], isLoading: propertiesLoading } = useOwnerPropertiesQuery(
+    isHost ? user?.uid : undefined,
+  );
+  const { data: ownerBookings = [], isLoading: bookingsLoading } = useOwnerBookingsQuery(
+    isHost ? user?.uid : undefined,
+  );
+
+  const [supervisorProperties, setSupervisorProperties] = useState<any[]>([]);
+  const [supervisorBookings, setSupervisorBookings] = useState<any[]>([]);
+  const [pendingApprovalRequestsCount, setPendingApprovalRequestsCount] = useState(0);
+  const [supervisorStaffName, setSupervisorStaffName] = useState<string>(() => {
+    return (
+      (typeof window !== "undefined" && sessionStorage.getItem("stayco_staff_name")) || ""
+    );
+  });
+  const [supervisorLoading, setSupervisorLoading] = useState(isSupervisor);
+
   const [subscription, setSubscription] = useState<HostSubscriptionDocument | null>(null);
-  const [subLoading, setSubLoading] = useState(true);
-  const loading = propertiesLoading || bookingsLoading;
+  const [subLoading, setSubLoading] = useState(isHost);
 
   useEffect(() => {
-    if (!user) return;
+    if (!isSupervisor) return;
+    let active = true;
+    (async () => {
+      setSupervisorLoading(true);
+      try {
+        const propRes = await getSupervisorAssignedProperties();
+        if (!active) return;
+        setSupervisorProperties(propRes.properties || []);
+        if (propRes.assignments && propRes.assignments.length > 0) {
+          const sName = propRes.assignments.find((a: any) => a.staffName)?.staffName;
+          if (sName) {
+            setSupervisorStaffName(sName);
+            if (typeof window !== "undefined") {
+              sessionStorage.setItem("stayco_staff_name", sName);
+            }
+          }
+        }
+
+        const allBookings: any[] = [];
+        for (const p of propRes.properties || []) {
+          try {
+            const bRes = await getSupervisorBookings(p.id);
+            allBookings.push(...(bRes.bookings || []));
+          } catch {
+            // ignore individual property load error
+          }
+        }
+        if (!active) return;
+        setSupervisorBookings(allBookings);
+
+        try {
+          const reqs = await getOwnerApprovalRequests();
+          if (active) {
+            setPendingApprovalRequestsCount(reqs.filter((r) => r.status === "PENDING").length);
+          }
+        } catch {
+          // ignore
+        }
+      } catch (err) {
+        console.error("Failed to load supervisor dashboard data", err);
+      } finally {
+        if (active) setSupervisorLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [isSupervisor]);
+
+  useEffect(() => {
+    if (!user || isSupervisor) {
+      setSubLoading(false);
+      return;
+    }
     let isMounted = true;
     getHostSubscription(user.uid)
       .then((sub) => {
@@ -51,7 +129,11 @@ export function OwnerDashboardPage() {
     return () => {
       isMounted = false;
     };
-  }, [user]);
+  }, [user, isSupervisor]);
+
+  const properties = isSupervisor ? supervisorProperties : ownerProperties;
+  const bookings = isSupervisor ? supervisorBookings : ownerBookings;
+  const loading = isSupervisor ? supervisorLoading : (propertiesLoading || bookingsLoading);
 
   const today = new Intl.DateTimeFormat("en-CA", {
     timeZone: "Asia/Kolkata",
@@ -70,7 +152,11 @@ export function OwnerDashboardPage() {
   const commission = 0;
   const estimatedPayout = gross;
 
-  const hostName = user?.displayName || user?.email?.split("@")[0] || "Host";
+  const hostName =
+    (isSupervisor && supervisorStaffName) ||
+    user?.displayName?.trim() ||
+    supervisorStaffName ||
+    (isSupervisor ? "Supervisor" : "Host Partner");
 
   // Trial calculations
   const isTrial = !subscription || subscription.status === "trialing";
@@ -85,7 +171,11 @@ export function OwnerDashboardPage() {
   const hasPhotos = properties.some((p) => p.images && p.images.length >= 3);
   const hasUnits = properties.some((p) => p.units && p.units.length > 0);
   const isPublished = properties.some((p) => p.status === "published");
-  const totalCompletedChecklist = (properties.length > 0 ? 1 : 0) + (hasPhotos ? 1 : 0) + (hasUnits ? 1 : 0) + (isPublished ? 1 : 0) + 1; // 1 for account & trial setup
+  const totalCompletedChecklist = (properties.length > 0 ? 1 : 0) + (hasPhotos ? 1 : 0) + (hasUnits ? 1 : 0) + (isPublished ? 1 : 0) + 1;
+
+  const totalPendingActionCount = isSupervisor
+    ? (requested.length + pendingApprovalRequestsCount)
+    : requested.length;
 
   return (
     <OwnerShell title="Dashboard">
@@ -95,7 +185,7 @@ export function OwnerDashboardPage() {
           <div>
             <div className="flex items-center gap-2">
               <span className="rounded-md bg-amber-400/20 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-300 border border-amber-400/30">
-                Partner Overview
+                {isSupervisor ? "Supervisor Operations" : "Partner Overview"}
               </span>
               <span className="text-xs text-white/50">·</span>
               <span className="text-xs text-white/70">India Standard Time</span>
@@ -104,18 +194,22 @@ export function OwnerDashboardPage() {
               Welcome back, {hostName}
             </h2>
             <p className="mt-1 text-xs text-slate-300 max-w-xl">
-              Here is what is happening across your listings, guest arrivals, and earnings today.
+              {isSupervisor
+                ? "Here is what is happening across your assigned properties and guest arrivals today."
+                : "Here is what is happening across your listings, guest arrivals, and earnings today."}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
-            <Link
-              to="/host/properties/new"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-amber-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>Add property</span>
-            </Link>
+            {!isSupervisor && (
+              <Link
+                to="/host/properties/new"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-amber-600 focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Add property</span>
+              </Link>
+            )}
             <Link
               to="/host/calendar"
               className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-white/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
@@ -127,7 +221,7 @@ export function OwnerDashboardPage() {
         </div>
 
         {/* Action Needed: Pending Requests Alert */}
-        {requested.length > 0 && (
+        {totalPendingActionCount > 0 && (
           <div className="flex flex-col justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50/80 p-4 sm:flex-row sm:items-center">
             <div className="flex items-center gap-3">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-200 text-amber-800">
@@ -135,25 +229,27 @@ export function OwnerDashboardPage() {
               </div>
               <div>
                 <p className="text-xs font-bold text-amber-950">
-                  {requested.length} pending booking {requested.length === 1 ? "request" : "requests"} awaiting your decision
+                  {totalPendingActionCount} pending {totalPendingActionCount === 1 ? "action / request" : "actions / requests"}
                 </p>
                 <p className="text-[11px] text-amber-800">
-                  Respond promptly to maintain high acceptance ratings on the StayCo platform.
+                  {isSupervisor
+                    ? "Pending approval requests submitted to property host."
+                    : "Respond promptly to maintain high acceptance ratings on the StayCo platform."}
                 </p>
               </div>
             </div>
             <Link
-              to="/host/bookings"
+              to={isSupervisor ? "/host/approvals" : "/host/bookings"}
               className="inline-flex items-center gap-1.5 self-start sm:self-center rounded-xl bg-amber-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-amber-700 shadow-xs"
             >
-              <span>Review requests</span>
+              <span>{isSupervisor ? "View approvals" : "Review requests"}</span>
               <ArrowRight className="h-3 w-3" />
             </Link>
           </div>
         )}
 
-        {/* Free Trial Status Card */}
-        {isTrial && (
+        {/* Free Trial Status Card (Host/Owner Only) */}
+        {!isSupervisor && isTrial && (
           <div className="overflow-hidden rounded-3xl border border-blue-200 bg-gradient-to-br from-blue-50/70 via-indigo-50/40 to-white p-5 shadow-xs sm:p-6">
             <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
               {/* Left Column: Trial Countdown & Plan Info */}
@@ -232,95 +328,98 @@ export function OwnerDashboardPage() {
           </div>
         )}
 
-        {/* Onboarding Completion Checklist */}
-        <div className="rounded-3xl border border-slate-200/90 bg-white p-5 shadow-xs sm:p-6">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-amber-50 text-amber-700">
-                <ListChecks className="h-5 w-5" />
+        {/* Onboarding Completion Checklist (Host/Owner Only) */}
+        {!isSupervisor && (
+          <div className="rounded-3xl border border-slate-200/90 bg-white p-5 shadow-xs sm:p-6">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-amber-50 text-amber-700">
+                  <ListChecks className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 sm:text-base">
+                    Host Launch Checklist
+                  </h3>
+                  <p className="text-xs text-slate-500">
+                    {totalCompletedChecklist} of 5 milestones ready · Complete all steps to maximize guest bookings
+                  </p>
+                </div>
               </div>
-              <div>
-                <h3 className="text-sm font-bold text-slate-900 sm:text-base">
-                  Host Launch Checklist
-                </h3>
-                <p className="text-xs text-slate-500">
-                  {totalCompletedChecklist} of 5 milestones ready · Complete all steps to maximize guest bookings
-                </p>
+
+              <Link
+                to="/host/properties"
+                className="inline-flex items-center gap-1 text-xs font-bold text-[#1b2e4b] hover:underline"
+              >
+                <span>View Listings</span>
+                <ChevronRight className="h-3 w-3" />
+              </Link>
+            </div>
+
+            <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="flex items-start gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50/60 p-3.5">
+                <CheckCircle2 className="h-4 w-4 text-emerald-600 mt-0.5 shrink-0" />
+                <div>
+                  <p className="text-xs font-bold text-emerald-950">1. Account & Trial</p>
+                  <p className="text-[11px] text-emerald-800">60-day trial activated</p>
+                </div>
+              </div>
+
+              <div className={`flex items-start gap-2.5 rounded-2xl border p-3.5 ${
+                properties.length > 0 ? "border-emerald-200 bg-emerald-50/60" : "border-slate-200 bg-slate-50"
+              }`}>
+                {properties.length > 0 ? (
+                  <CheckCircle2 className="h-4 w-4 text-emerald-600 mt-0.5 shrink-0" />
+                ) : (
+                  <div className="h-4 w-4 rounded-full border-2 border-slate-400 mt-0.5 shrink-0" />
+                )}
+                <div>
+                  <p className={`text-xs font-bold ${properties.length > 0 ? "text-emerald-950" : "text-slate-800"}`}>
+                    2. Property Listing
+                  </p>
+                  <p className={`text-[11px] ${properties.length > 0 ? "text-emerald-800" : "text-slate-500"}`}>
+                    {properties.length > 0 ? `${properties.length} property added` : "Add initial property"}
+                  </p>
+                </div>
+              </div>
+
+              <div className={`flex items-start gap-2.5 rounded-2xl border p-3.5 ${
+                hasPhotos ? "border-emerald-200 bg-emerald-50/60" : "border-slate-200 bg-slate-50"
+              }`}>
+                {hasPhotos ? (
+                  <CheckCircle2 className="h-4 w-4 text-emerald-600 mt-0.5 shrink-0" />
+                ) : (
+                  <div className="h-4 w-4 rounded-full border-2 border-slate-400 mt-0.5 shrink-0" />
+                )}
+                <div>
+                  <p className={`text-xs font-bold ${hasPhotos ? "text-emerald-950" : "text-slate-800"}`}>
+                    3. Photos & Details
+                  </p>
+                  <p className={`text-[11px] ${hasPhotos ? "text-emerald-800" : "text-slate-500"}`}>
+                    {hasPhotos ? "High-res photos added" : "Upload 3+ photos"}
+                  </p>
+                </div>
+              </div>
+
+              <div className={`flex items-start gap-2.5 rounded-2xl border p-3.5 ${
+                isPublished ? "border-emerald-200 bg-emerald-50/60" : "border-slate-200 bg-slate-50"
+              }`}>
+                {isPublished ? (
+                  <CheckCircle2 className="h-4 w-4 text-emerald-600 mt-0.5 shrink-0" />
+                ) : (
+                  <div className="h-4 w-4 rounded-full border-2 border-slate-400 mt-0.5 shrink-0" />
+                )}
+                <div>
+                  <p className={`text-xs font-bold ${isPublished ? "text-emerald-950" : "text-slate-800"}`}>
+                    4. Admin Approval
+                  </p>
+                  <p className={`text-[11px] ${isPublished ? "text-emerald-800" : "text-slate-500"}`}>
+                    {isPublished ? "Published & bookable" : "Review in progress"}
+                  </p>
+                </div>
               </div>
             </div>
-            <Link
-              to="/host/properties"
-              className="inline-flex items-center gap-1 text-xs font-bold text-[#1b2e4b] hover:underline"
-            >
-              <span>View Listings</span>
-              <ChevronRight className="h-3 w-3" />
-            </Link>
           </div>
-
-          <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="flex items-start gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50/60 p-3.5">
-              <CheckCircle2 className="h-4 w-4 text-emerald-600 mt-0.5 shrink-0" />
-              <div>
-                <p className="text-xs font-bold text-emerald-950">1. Account & Trial</p>
-                <p className="text-[11px] text-emerald-800">60-day trial activated</p>
-              </div>
-            </div>
-
-            <div className={`flex items-start gap-2.5 rounded-2xl border p-3.5 ${
-              properties.length > 0 ? "border-emerald-200 bg-emerald-50/60" : "border-slate-200 bg-slate-50"
-            }`}>
-              {properties.length > 0 ? (
-                <CheckCircle2 className="h-4 w-4 text-emerald-600 mt-0.5 shrink-0" />
-              ) : (
-                <div className="h-4 w-4 rounded-full border-2 border-slate-400 mt-0.5 shrink-0" />
-              )}
-              <div>
-                <p className={`text-xs font-bold ${properties.length > 0 ? "text-emerald-950" : "text-slate-800"}`}>
-                  2. Property Listing
-                </p>
-                <p className={`text-[11px] ${properties.length > 0 ? "text-emerald-800" : "text-slate-500"}`}>
-                  {properties.length > 0 ? `${properties.length} property added` : "Add initial property"}
-                </p>
-              </div>
-            </div>
-
-            <div className={`flex items-start gap-2.5 rounded-2xl border p-3.5 ${
-              hasPhotos ? "border-emerald-200 bg-emerald-50/60" : "border-slate-200 bg-slate-50"
-            }`}>
-              {hasPhotos ? (
-                <CheckCircle2 className="h-4 w-4 text-emerald-600 mt-0.5 shrink-0" />
-              ) : (
-                <div className="h-4 w-4 rounded-full border-2 border-slate-400 mt-0.5 shrink-0" />
-              )}
-              <div>
-                <p className={`text-xs font-bold ${hasPhotos ? "text-emerald-950" : "text-slate-800"}`}>
-                  3. Photos & Details
-                </p>
-                <p className={`text-[11px] ${hasPhotos ? "text-emerald-800" : "text-slate-500"}`}>
-                  {hasPhotos ? "High-res photos added" : "Upload 3+ photos"}
-                </p>
-              </div>
-            </div>
-
-            <div className={`flex items-start gap-2.5 rounded-2xl border p-3.5 ${
-              isPublished ? "border-emerald-200 bg-emerald-50/60" : "border-slate-200 bg-slate-50"
-            }`}>
-              {isPublished ? (
-                <CheckCircle2 className="h-4 w-4 text-emerald-600 mt-0.5 shrink-0" />
-              ) : (
-                <div className="h-4 w-4 rounded-full border-2 border-slate-400 mt-0.5 shrink-0" />
-              )}
-              <div>
-                <p className={`text-xs font-bold ${isPublished ? "text-emerald-950" : "text-slate-800"}`}>
-                  4. Admin Approval
-                </p>
-                <p className={`text-[11px] ${isPublished ? "text-emerald-800" : "text-slate-500"}`}>
-                  {isPublished ? "Published & bookable" : "Review in progress"}
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
+        )}
 
         {/* Operational Metrics Grid */}
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -337,16 +436,20 @@ export function OwnerDashboardPage() {
               >
                 <div>
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-semibold text-slate-500">My Properties</span>
+                    <span className="text-xs font-semibold text-slate-500">
+                      {isSupervisor ? "Assigned Properties" : "My Properties"}
+                    </span>
                     <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-50 text-blue-700">
                       <Building2 className="h-4 w-4" />
                     </div>
                   </div>
                   <p className="mt-3 text-3xl font-extrabold text-slate-900">{properties.length}</p>
-                  <p className="mt-1 text-[11px] text-slate-500">Active and draft listings</p>
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    {isSupervisor ? "Properties under supervision" : "Active and draft listings"}
+                  </p>
                 </div>
                 <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-2 text-[11px] font-semibold text-[#1b2e4b]">
-                  <span>Manage listings</span>
+                  <span>{isSupervisor ? "View properties" : "Manage listings"}</span>
                   <ArrowRight className="h-3 w-3 transition-transform group-hover:translate-x-1" />
                 </div>
               </Link>
@@ -395,25 +498,27 @@ export function OwnerDashboardPage() {
 
               {/* Pending Requests */}
               <Link
-                to="/host/bookings"
+                to={isSupervisor ? "/host/approvals" : "/host/bookings"}
                 className="group flex flex-col justify-between rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs transition hover:-translate-y-0.5 hover:shadow-md"
               >
                 <div>
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-semibold text-slate-500">Pending Requests</span>
                     <div className={`flex h-8 w-8 items-center justify-center rounded-xl ${
-                      requested.length ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-slate-600"
+                      totalPendingActionCount ? "bg-amber-100 text-amber-800" : "bg-slate-100 text-slate-600"
                     }`}>
                       <Clock className="h-4 w-4" />
                     </div>
                   </div>
-                  <p className={`mt-3 text-3xl font-extrabold ${requested.length ? "text-amber-700" : "text-slate-900"}`}>
-                    {requested.length}
+                  <p className={`mt-3 text-3xl font-extrabold ${totalPendingActionCount ? "text-amber-700" : "text-slate-900"}`}>
+                    {totalPendingActionCount}
                   </p>
-                  <p className="mt-1 text-[11px] text-slate-500">Awaiting your approval</p>
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    {isSupervisor ? "Awaiting host approval" : "Awaiting your approval"}
+                  </p>
                 </div>
                 <div className="mt-3 flex items-center justify-between border-t border-slate-100 pt-2 text-[11px] font-semibold text-amber-800">
-                  <span>Review requests</span>
+                  <span>{isSupervisor ? "View approval status" : "Review requests"}</span>
                   <ArrowRight className="h-3 w-3 transition-transform group-hover:translate-x-1" />
                 </div>
               </Link>
@@ -421,52 +526,127 @@ export function OwnerDashboardPage() {
           )}
         </div>
 
-        {/* Financial Overview Cards */}
-        <div className="grid gap-4 sm:grid-cols-2">
-          {/* Gross Bookings */}
+        {/* Supervisor Quick Arrivals Section */}
+        {isSupervisor && (
           <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs">
-            <div className="flex items-center justify-between">
-              <div>
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                  Total Confirmed Value
-                </span>
-                <p className="mt-1 text-2xl font-bold text-slate-900">
-                  ₹{gross.toLocaleString("en-IN")}
-                </p>
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-50 text-blue-700">
+                  <UserCheck className="h-4 w-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">Today&apos;s Guest Arrivals</h3>
+                  <p className="text-[11px] text-slate-500">Record check-ins for arriving guests</p>
+                </div>
               </div>
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-[#1b2e4b]">
-                <TrendingUp className="h-5 w-5" />
-              </div>
+              <Link
+                to="/host/bookings"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-[#1b2e4b] hover:underline"
+              >
+                <span>View all bookings</span>
+                <ChevronRight className="h-3 w-3" />
+              </Link>
             </div>
-            <p className="mt-2 text-xs text-slate-500">
-              Across {confirmed.length} confirmed {confirmed.length === 1 ? "booking" : "bookings"}
-            </p>
-          </div>
 
-          {/* Estimated Payout */}
-          <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs">
-            <div className="flex items-center justify-between">
-              <div>
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                  Estimated Net Payout
-                </span>
-                <p className="mt-1 text-2xl font-bold text-emerald-700">
-                  ₹{estimatedPayout.toLocaleString("en-IN")}
-                </p>
+            {upcomingArrivals.filter((b) => b.checkIn === today).length === 0 ? (
+              <div className="py-6 text-center text-xs text-slate-500">
+                No guest arrivals scheduled for today ({today}).
               </div>
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
-                <Coins className="h-5 w-5" />
+            ) : (
+              <div className="mt-2 divide-y divide-slate-100">
+                {upcomingArrivals.filter((b) => b.checkIn === today).map((b) => (
+                  <div key={b.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-3">
+                    <div>
+                      <p className="text-xs font-bold text-slate-900">
+                        {b.guestDetails?.fullName || "Guest"} ({b.bookingReference || b.id.slice(0, 8)})
+                      </p>
+                      <p className="text-[11px] text-slate-500">
+                        {b.guestDetails?.phone || "No phone"} · {b.checkIn} to {b.checkOut}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {b.checkedIn ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700">
+                          <CheckCircle2 className="h-3.5 w-3.5" />
+                          Checked In
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              await recordCheckIn({ bookingId: b.id });
+                              toast.success("Guest checked in successfully!");
+                              setSupervisorBookings((prev) =>
+                                prev.map((item) => item.id === b.id ? { ...item, checkedIn: true } : item)
+                              );
+                            } catch (err: any) {
+                              toast.error(err.message || "Failed to check in guest.");
+                            }
+                          }}
+                          className="rounded-xl bg-emerald-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 shadow-xs transition cursor-pointer"
+                        >
+                          Check In
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                ))}
               </div>
-            </div>
-            <p className="mt-2 text-xs font-semibold text-emerald-700">
-              StayCo booking commission: 0% (₹0) · You keep 100% of room revenue
-            </p>
+            )}
           </div>
-        </div>
+        )}
+
+        {/* Financial Overview Cards (Host/Owner Only - Strictly Hidden for Supervisors) */}
+        {!isSupervisor && (
+          <div className="grid gap-4 sm:grid-cols-2">
+            {/* Gross Bookings */}
+            <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs">
+              <div className="flex items-center justify-between">
+                <div>
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    Total Confirmed Value
+                  </span>
+                  <p className="mt-1 text-2xl font-bold text-slate-900">
+                    ₹{gross.toLocaleString("en-IN")}
+                  </p>
+                </div>
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-[#1b2e4b]">
+                  <TrendingUp className="h-5 w-5" />
+                </div>
+              </div>
+              <p className="mt-2 text-xs text-slate-500">
+                Across {confirmed.length} confirmed {confirmed.length === 1 ? "booking" : "bookings"}
+              </p>
+            </div>
+
+            {/* Estimated Payout */}
+            <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs">
+              <div className="flex items-center justify-between">
+                <div>
+                  <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                    Estimated Net Payout
+                  </span>
+                  <p className="mt-1 text-2xl font-bold text-emerald-700">
+                    ₹{estimatedPayout.toLocaleString("en-IN")}
+                  </p>
+                </div>
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
+                  <Coins className="h-5 w-5" />
+                </div>
+              </div>
+              <p className="mt-2 text-xs font-semibold text-emerald-700">
+                StayCo booking commission: 0% (₹0) · You keep 100% of room revenue
+              </p>
+            </div>
+          </div>
+        )}
 
         {/* Quick Links & Shortcuts */}
         <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs">
-          <h3 className="text-sm font-bold text-slate-900 mb-3">Host Navigation Shortcuts</h3>
+          <h3 className="text-sm font-bold text-slate-900 mb-3">
+            {isSupervisor ? "Supervisor Shortcuts" : "Host Navigation Shortcuts"}
+          </h3>
           <div className="grid gap-2.5 sm:grid-cols-3">
             <Link
               to="/host/properties"
@@ -474,8 +654,12 @@ export function OwnerDashboardPage() {
             >
               <Building2 className="h-4 w-4 text-[#1b2e4b]" />
               <div>
-                <p className="text-xs font-bold text-slate-900">Manage Properties</p>
-                <p className="text-[10px] text-slate-500">Update rates, photos & rules</p>
+                <p className="text-xs font-bold text-slate-900">
+                  {isSupervisor ? "Assigned Properties" : "Manage Properties"}
+                </p>
+                <p className="text-[10px] text-slate-500">
+                  {isSupervisor ? "View assigned property details" : "Update rates, photos & rules"}
+                </p>
               </div>
             </Link>
 
@@ -486,20 +670,35 @@ export function OwnerDashboardPage() {
               <Calendar className="h-4 w-4 text-[#1b2e4b]" />
               <div>
                 <p className="text-xs font-bold text-slate-900">Availability Calendar</p>
-                <p className="text-[10px] text-slate-500">Block dates & set pricing</p>
+                <p className="text-[10px] text-slate-500">
+                  {isSupervisor ? "View property room availability" : "Block dates & set pricing"}
+                </p>
               </div>
             </Link>
 
-            <Link
-              to="/host/earnings"
-              className="flex items-center gap-3 rounded-xl border border-slate-100 bg-slate-50/70 p-3 transition hover:bg-slate-100 hover:border-slate-200"
-            >
-              <Coins className="h-4 w-4 text-[#1b2e4b]" />
-              <div>
-                <p className="text-xs font-bold text-slate-900">Payout Statements</p>
-                <p className="text-[10px] text-slate-500">Download CSV payout records</p>
-              </div>
-            </Link>
+            {isSupervisor ? (
+              <Link
+                to="/host/approvals"
+                className="flex items-center gap-3 rounded-xl border border-slate-100 bg-slate-50/70 p-3 transition hover:bg-slate-100 hover:border-slate-200"
+              >
+                <FileCheck2 className="h-4 w-4 text-[#1b2e4b]" />
+                <div>
+                  <p className="text-xs font-bold text-slate-900">Approval Requests</p>
+                  <p className="text-[10px] text-slate-500">Track booking approvals & status</p>
+                </div>
+              </Link>
+            ) : (
+              <Link
+                to="/host/earnings"
+                className="flex items-center gap-3 rounded-xl border border-slate-100 bg-slate-50/70 p-3 transition hover:bg-slate-100 hover:border-slate-200"
+              >
+                <Coins className="h-4 w-4 text-[#1b2e4b]" />
+                <div>
+                  <p className="text-xs font-bold text-slate-900">Payout Statements</p>
+                  <p className="text-[10px] text-slate-500">Download CSV payout records</p>
+                </div>
+              </Link>
+            )}
           </div>
         </div>
       </div>

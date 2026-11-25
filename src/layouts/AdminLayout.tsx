@@ -122,11 +122,13 @@ export function AdminLayout({ children }: { children: ReactNode }) {
             to="/admin"
             className="flex items-center gap-2.5 transition hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded-lg p-1"
           >
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#1b2e4b] font-display text-lg font-bold text-white shadow-sm shadow-[#1b2e4b]/20">
-              S
-            </span>
-            <div className="hidden sm:block">
-              <span className="block text-sm font-bold tracking-tight text-[#1b2e4b]">
+            <img
+              src="/brand/StayCo-transparent.png"
+              alt="StayCo"
+              className="block h-9 w-auto max-w-[130px] shrink-0 object-contain"
+            />
+            <div className="hidden sm:block border-l border-slate-200 pl-2.5">
+              <span className="block text-xs font-bold tracking-tight text-[#1b2e4b]">
                 StayCo Control
               </span>
               <span className="block -mt-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
@@ -232,7 +234,7 @@ export function AdminLayout({ children }: { children: ReactNode }) {
               </div>
               <div className="hidden text-left sm:block">
                 <p className="max-w-[120px] truncate text-xs font-semibold text-slate-900">
-                  {user?.displayName || user?.email?.split("@")[0] || "Staff"}
+                  {user?.displayName || "Staff Member"}
                 </p>
                 <p className="text-[10px] font-medium capitalize text-slate-500">
                   {role ? roleLabel(role) : "Staff"}

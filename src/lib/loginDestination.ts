@@ -1,4 +1,9 @@
-export function loginDestination(requested: string | null, staff: boolean, host: boolean) {
+export function loginDestination(
+  requested: string | null,
+  staff: boolean,
+  host: boolean,
+  supervisor: boolean = false,
+) {
   let safe = "";
   if (
     requested?.startsWith("/") &&
@@ -14,8 +19,11 @@ export function loginDestination(requested: string | null, staff: boolean, host:
     return safe === "/admin" || safe.startsWith("/admin/") || safe.startsWith("/admin?")
       ? safe
       : "/admin";
-  if (host)
-    return safe.startsWith("/host/") || safe.startsWith("/host?") || safe.startsWith("/account/")
+  if (host || supervisor)
+    return safe.startsWith("/host/") ||
+      safe.startsWith("/host?") ||
+      safe.startsWith("/account/") ||
+      safe.startsWith("/supervisor/")
       ? safe
       : "/host/dashboard";
   return safe || "/search";

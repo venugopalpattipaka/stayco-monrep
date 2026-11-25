@@ -40,11 +40,15 @@ import {
   Zap,
 } from "lucide-react";
 import { toast } from "sonner";
+import { getSupervisorAssignedProperties } from "@/services/propertyStaffService";
 
 let cachedOwnerProperties: OwnerPropertyDraft[] = [];
 
 export function OwnerPropertiesPage() {
-  const { user } = useAuth();
+  const { user, roles } = useAuth();
+  const isHost = roles.includes("owner");
+  const isSupervisor = roles.includes("supervisor") && !isHost;
+
   const navigate = useNavigate();
   const [properties, setProperties] = useState<OwnerPropertyDraft[]>(() => cachedOwnerProperties);
   const [error, setError] = useState("");
@@ -83,6 +87,38 @@ export function OwnerPropertiesPage() {
       setIsLoading(false);
       return;
     }
+
+    if (isSupervisor) {
+      setIsLoading(true);
+      getSupervisorAssignedProperties()
+        .then((res) => {
+          const mapped = (res.properties || []).map((p) => ({
+            id: p.id,
+            name: p.title,
+            title: p.title,
+            city: p.location,
+            state: "",
+            status: "published",
+            images: p.images || [],
+            units: p.units || [],
+            pricing: { basePrice: 0 },
+            category: "Assigned Property",
+            ownerId: "",
+            createdAt: "",
+            updatedAt: "",
+          })) as unknown as OwnerPropertyDraft[];
+          setProperties(mapped);
+          setError("");
+        })
+        .catch((err: any) => {
+          setError(err?.message || "Failed to load assigned properties.");
+        })
+        .finally(() => {
+          setIsLoading(false);
+        });
+      return;
+    }
+
     if (cachedOwnerProperties.length === 0) {
       setIsLoading(true);
     }
@@ -104,7 +140,7 @@ export function OwnerPropertiesPage() {
       setError(reason instanceof Error ? reason.message : "Could not load properties.");
       setIsLoading(false);
     }
-  }, [user?.uid]);
+  }, [user?.uid, isSupervisor]);
 
   // Performance / Portfolio Metrics Summary
   const metrics = useMemo(() => {
@@ -214,12 +250,21 @@ export function OwnerPropertiesPage() {
                 )}
               </div>
               <div className="min-w-0">
-                <Link
-                  to={`/host/properties/${row.id}/edit`}
-                  className="font-bold text-slate-900 hover:text-[#1b2e4b] truncate block"
-                >
-                  {row.name || "Untitled property"}
-                </Link>
+                {isSupervisor ? (
+                  <Link
+                    to={`/host/calendar?propertyId=${row.id}`}
+                    className="font-bold text-slate-900 hover:text-[#1b2e4b] truncate block"
+                  >
+                    {row.name || "Untitled property"}
+                  </Link>
+                ) : (
+                  <Link
+                    to={`/host/properties/${row.id}/edit`}
+                    className="font-bold text-slate-900 hover:text-[#1b2e4b] truncate block"
+                  >
+                    {row.name || "Untitled property"}
+                  </Link>
+                )}
                 <div className="flex items-center gap-1.5 text-[11px] text-slate-400 mt-0.5">
                   <MapPin className="h-3 w-3 shrink-0 text-amber-600" />
                   <span>
@@ -322,12 +367,14 @@ export function OwnerPropertiesPage() {
         align: "right",
         cell: ({ row }) => (
           <div className="flex items-center justify-end gap-1.5">
-            <Link
-              to={`/host/properties/${row.id}/edit`}
-              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:text-slate-900"
-            >
-              {row.status === "draft" ? "Continue" : "Edit"}
-            </Link>
+            {!isSupervisor && (
+              <Link
+                to={`/host/properties/${row.id}/edit`}
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 hover:text-slate-900"
+              >
+                {row.status === "draft" ? "Continue" : "Edit"}
+              </Link>
+            )}
 
             <Link
               to={`/host/calendar?propertyId=${row.id}`}
@@ -395,16 +442,22 @@ export function OwnerPropertiesPage() {
 
   return (
     <OwnerShell
-      title="My Properties"
-      subtitle="Manage your property listings, room inventory, review status, and direct booking controls."
+      title={isSupervisor ? "Assigned Properties" : "My Properties"}
+      subtitle={
+        isSupervisor
+          ? "View your assigned property listings, room availability, and operational details."
+          : "Manage your property listings, room inventory, review status, and direct booking controls."
+      }
       action={
-        <Link
-          to="/host/properties/new"
-          className="inline-flex items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-4 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-[#243d64] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
-        >
-          <Plus className="h-4 w-4" />
-          <span>Add property</span>
-        </Link>
+        !isSupervisor ? (
+          <Link
+            to="/host/properties/new"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-4 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-[#243d64] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
+          >
+            <Plus className="h-4 w-4" />
+            <span>Add property</span>
+          </Link>
+        ) : undefined
       }
     >
       <div className="space-y-6">
@@ -824,17 +877,27 @@ export function OwnerPropertiesPage() {
 
                       {/* Card Action Footer */}
                       <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50/50 p-3">
-                        <Link
-                          to={`/host/properties/${property.id}/edit`}
-                          className="inline-flex items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-3.5 py-1.5 text-xs font-bold text-white shadow-2xs transition hover:bg-[#243d64] outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                          <span>
-                            {property.status === "draft"
-                              ? `Continue (Step ${Math.min((property.currentStep || 0) + 1, 8)}/8)`
-                              : "Edit property"}
-                          </span>
-                        </Link>
+                        {isSupervisor ? (
+                          <Link
+                            to={`/host/bookings?propertyId=${property.id}`}
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-3.5 py-1.5 text-xs font-bold text-white shadow-2xs transition hover:bg-[#243d64] outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
+                          >
+                            <CalendarCheck2 className="h-3.5 w-3.5" />
+                            <span>View Bookings</span>
+                          </Link>
+                        ) : (
+                          <Link
+                            to={`/host/properties/${property.id}/edit`}
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-3.5 py-1.5 text-xs font-bold text-white shadow-2xs transition hover:bg-[#243d64] outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                            <span>
+                              {property.status === "draft"
+                                ? `Continue (Step ${Math.min((property.currentStep || 0) + 1, 8)}/8)`
+                                : "Edit property"}
+                            </span>
+                          </Link>
+                        )}
 
                         <div className="flex items-center gap-1.5">
                           <Link
@@ -851,6 +914,14 @@ export function OwnerPropertiesPage() {
                             title="View bookings for this property"
                           >
                             <CalendarCheck2 className="h-3.5 w-3.5" />
+                          </Link>
+
+                          <Link
+                            to={`/host/properties/${property.id}/staff`}
+                            className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+                            title="Manage property staff & supervisors"
+                          >
+                            <Users className="h-3.5 w-3.5" />
                           </Link>
 
                           {property.status === "published" && (
@@ -935,7 +1006,7 @@ export function OwnerPropertiesPage() {
                   >
                     <span>Clear all filters</span>
                   </button>
-                ) : (
+                ) : !isSupervisor ? (
                   <Link
                     to="/host/properties/new"
                     className="inline-flex items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-4 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-[#243d64]"
@@ -943,7 +1014,7 @@ export function OwnerPropertiesPage() {
                     <Plus className="h-4 w-4" />
                     <span>Add your first property</span>
                   </Link>
-                )}
+                ) : null}
               </div>
             </div>
           )}

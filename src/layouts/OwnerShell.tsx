@@ -2,6 +2,7 @@ import { useAuth } from "@/features/auth/AuthProvider";
 import { isStaffRole } from "@/lib/roles";
 import { signOutUser } from "@/services/authService";
 import { NotificationCenter } from "@/components/NotificationCenter";
+import { getSupervisorAssignedProperties } from "@/services/propertyStaffService";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, useNavigate, useLocation } from "react-router-dom";
 import {
@@ -14,6 +15,7 @@ import {
   Coins,
   CreditCard,
   ExternalLink,
+  FileCheck2,
   Heart,
   LayoutDashboard,
   LogOut,
@@ -23,6 +25,7 @@ import {
   ShieldCheck,
   Ticket,
   User,
+  Users,
   X,
   Sparkles,
 } from "lucide-react";
@@ -44,6 +47,19 @@ export const hostNavigation: OwnerNavItem[] = [
   { label: "Reports", to: "/host/reports", icon: BarChart3, section: "Host Management" },
   { label: "Coupons", to: "/host/coupons", icon: Ticket, section: "Host Management" },
   { label: "Subscription", to: "/host/subscription", icon: CreditCard, section: "Host Management", badge: "0% Comm" },
+  { label: "Staff & Access", to: "/host/staff", icon: Users, section: "Host Management" },
+  { label: "Approval Requests", to: "/host/approvals", icon: FileCheck2, section: "Host Management" },
+  { label: "My Profile", to: "/account/profile", icon: User, section: "Account & Guest" },
+  { label: "Wishlist", to: "/account/wishlist", icon: Heart, section: "Account & Guest" },
+  { label: "Personal Bookings", to: "/account/bookings", icon: BookmarkCheck, section: "Account & Guest" },
+];
+
+export const supervisorNavigation: OwnerNavItem[] = [
+  { label: "Dashboard", to: "/host/dashboard", icon: LayoutDashboard, section: "Supervisor Operations" },
+  { label: "My Properties", to: "/host/properties", icon: Building2, section: "Supervisor Operations" },
+  { label: "Bookings", to: "/host/bookings", icon: CalendarCheck2, section: "Supervisor Operations" },
+  { label: "Calendar", to: "/host/calendar", icon: Calendar, section: "Supervisor Operations" },
+  { label: "Approval Requests", to: "/host/approvals", icon: FileCheck2, section: "Supervisor Operations" },
   { label: "My Profile", to: "/account/profile", icon: User, section: "Account & Guest" },
   { label: "Wishlist", to: "/account/wishlist", icon: Heart, section: "Account & Guest" },
   { label: "Personal Bookings", to: "/account/bookings", icon: BookmarkCheck, section: "Account & Guest" },
@@ -83,24 +99,70 @@ export function OwnerShell({
   const searchContainerRef = useRef<HTMLDivElement>(null);
 
   const isStaff = roles.some(isStaffRole);
+  const isSupervisorWorkspace = location.pathname.startsWith("/supervisor");
+  const [hasSupervisorAssignment, setHasSupervisorAssignment] = useState(() => {
+    return typeof window !== "undefined" && sessionStorage.getItem("stayco_has_supervisor") === "true";
+  });
+  const [supervisorName, setSupervisorName] = useState(() => {
+    return (typeof window !== "undefined" && sessionStorage.getItem("stayco_staff_name")) || "";
+  });
+
+  useEffect(() => {
+    if (!user || roles.includes("owner")) return;
+    let active = true;
+    getSupervisorAssignedProperties()
+      .then((res) => {
+        if (!active) return;
+        if (res.properties && res.properties.length > 0) {
+          setHasSupervisorAssignment(true);
+          sessionStorage.setItem("stayco_has_supervisor", "true");
+        }
+        if (res.assignments && res.assignments.length > 0) {
+          const found = res.assignments.find((a: any) => a.staffName)?.staffName;
+          if (found) {
+            setSupervisorName(found);
+            sessionStorage.setItem("stayco_staff_name", found);
+          }
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [user, roles]);
+
+  const isSupervisor = roles.includes("supervisor") || hasSupervisorAssignment || isSupervisorWorkspace;
   const isHost = roles.includes("owner");
 
   const currentSections = useMemo(() => {
-    return isHost ? ["Host Management", "Account & Guest"] : ["My Account", "Host on StayCo"];
-  }, [isHost]);
+    if (isHost) {
+      return ["Host Management", "Account & Guest"];
+    }
+    if (isSupervisor) {
+      return ["Supervisor Operations", "Account & Guest"];
+    }
+    return ["My Account", "Host on StayCo"];
+  }, [isHost, isSupervisor]);
 
   const allNavigation = useMemo(() => {
-    const list = isHost ? [...hostNavigation] : [...guestNavigation];
+    let list: OwnerNavItem[];
+    if (isHost) {
+      list = [...hostNavigation];
+    } else if (isSupervisor) {
+      list = [...supervisorNavigation];
+    } else {
+      list = [...guestNavigation];
+    }
     if (isStaff) {
       list.push({
         label: "Staff Admin Console",
         to: "/admin",
         icon: ShieldCheck,
-        section: isHost ? "Account & Guest" : "Host on StayCo",
+        section: isHost || isSupervisor ? "Account & Guest" : "Host on StayCo",
       });
     }
     return list;
-  }, [isHost, isStaff]);
+  }, [isHost, isSupervisor, isStaff]);
 
   const groupedNavigation = useMemo(() => {
     const map = new Map<string, OwnerNavItem[]>();
@@ -138,7 +200,12 @@ export function OwnerShell({
     return () => document.removeEventListener("mousedown", handleOutsideClick);
   }, []);
 
-  const userInitial = (user?.displayName || user?.email || "H").charAt(0).toUpperCase();
+  const userDisplayName =
+    (isSupervisor && supervisorName) ||
+    user?.displayName?.trim() ||
+    supervisorName ||
+    (isHost ? "Host Partner" : isSupervisor ? "Property Supervisor" : "Guest Profile");
+  const userInitial = userDisplayName.charAt(0).toUpperCase();
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-slate-50 text-slate-900 antialiased">
@@ -157,18 +224,20 @@ export function OwnerShell({
 
           {/* Logo */}
           <Link
-            to={isHost ? "/host/dashboard" : "/account/profile"}
+            to={isHost || isSupervisor ? "/host/dashboard" : "/account/profile"}
             className="flex items-center gap-2.5 transition hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded-lg p-1"
           >
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#1b2e4b] font-display text-lg font-bold text-white shadow-sm shadow-[#1b2e4b]/20">
-              S
-            </span>
-            <div className="hidden sm:block">
-              <span className="block text-sm font-bold tracking-tight text-[#1b2e4b]">
-                {isHost ? "StayCo Host" : "StayCo Account"}
+            <img
+              src="/brand/StayCo-transparent.png"
+              alt="StayCo"
+              className="block h-9 w-auto max-w-[130px] shrink-0 object-contain"
+            />
+            <div className="hidden sm:block border-l border-slate-200 pl-2.5">
+              <span className="block text-xs font-bold tracking-tight text-[#1b2e4b]">
+                {isHost ? "StayCo Host" : isSupervisor ? "StayCo Operations" : "StayCo Account"}
               </span>
               <span className="block -mt-0.5 text-[10px] font-semibold uppercase tracking-wider text-amber-700">
-                {isHost ? "Partner Portal" : "Guest Portal"}
+                {isHost ? "Partner Portal" : isSupervisor ? "Operations Portal" : "Guest Portal"}
               </span>
             </div>
           </Link>
@@ -179,14 +248,20 @@ export function OwnerShell({
           <div className="relative">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
-              aria-label="Search partner portal"
+              aria-label="Search portal sections"
               value={searchQuery}
               onChange={(e) => {
                 setSearchQuery(e.target.value);
                 setSearchOpen(true);
               }}
               onFocus={() => setSearchOpen(true)}
-              placeholder={isHost ? "Search host portal sections..." : "Search account sections..."}
+              placeholder={
+                isHost
+                  ? "Search host portal sections..."
+                  : isSupervisor
+                  ? "Search supervisor operations..."
+                  : "Search account sections..."
+              }
               className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2 pl-10 pr-4 text-xs font-medium text-slate-800 placeholder:text-slate-400 transition hover:bg-slate-100/70 focus:border-[#1b2e4b] focus:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]/20"
             />
             {searchQuery && (
@@ -245,7 +320,7 @@ export function OwnerShell({
               <span className="hidden sm:inline">Add property</span>
               <span className="sm:hidden">Add</span>
             </Link>
-          ) : (
+          ) : !isSupervisor ? (
             <Link
               to="/host/onboarding"
               className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-bold text-slate-950 shadow-xs transition hover:bg-amber-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
@@ -254,7 +329,7 @@ export function OwnerShell({
               <span className="hidden sm:inline">Become a Host</span>
               <span className="sm:hidden">Host</span>
             </Link>
-          )}
+          ) : null}
 
           {/* Storefront Link */}
           <Link
@@ -266,19 +341,23 @@ export function OwnerShell({
             <ExternalLink className="h-3.5 w-3.5 text-slate-400" />
           </Link>
 
-          {/* Environment / Verified Host Badge */}
+          {/* Environment / Verified Host / Supervisor Badge */}
           <div className={`hidden items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold md:flex ${
-            isHost ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-blue-200 bg-blue-50 text-blue-700"
+            isHost
+              ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+              : isSupervisor
+              ? "border-blue-200 bg-blue-50 text-blue-700"
+              : "border-slate-200 bg-slate-50 text-slate-700"
           }`}>
             <span className="relative flex h-2 w-2">
               <span className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-75 ${
-                isHost ? "bg-emerald-400" : "bg-blue-400"
+                isHost ? "bg-emerald-400" : isSupervisor ? "bg-blue-400" : "bg-slate-400"
               }`}></span>
               <span className={`relative inline-flex h-2 w-2 rounded-full ${
-                isHost ? "bg-emerald-500" : "bg-blue-500"
+                isHost ? "bg-emerald-500" : isSupervisor ? "bg-blue-500" : "bg-slate-500"
               }`}></span>
             </span>
-            <span>{isHost ? "Verified Host" : "Guest Account"}</span>
+            <span>{isHost ? "Verified Host" : isSupervisor ? "Property Supervisor" : "Guest Account"}</span>
           </div>
 
           {/* Notification Center */}
@@ -298,10 +377,12 @@ export function OwnerShell({
               </div>
               <div className="hidden text-left sm:block">
                 <p className="max-w-[120px] truncate text-xs font-semibold text-slate-900">
-                  {user?.displayName || user?.email?.split("@")[0] || (isHost ? "Host" : "Guest")}
+                  {userDisplayName}
                 </p>
-                <p className={`text-[10px] font-medium ${isHost ? "text-amber-700" : "text-blue-700"}`}>
-                  {isHost ? "Verified Host" : "Guest Profile"}
+                <p className={`text-[10px] font-medium ${
+                  isHost ? "text-amber-700" : isSupervisor ? "text-blue-700" : "text-slate-500"
+                }`}>
+                  {isHost ? "Verified Host" : isSupervisor ? "Property Supervisor" : "Guest Profile"}
                 </p>
               </div>
             </button>
@@ -314,7 +395,7 @@ export function OwnerShell({
               >
                 <div className="border-b border-slate-100 px-3 py-2 sm:hidden">
                   <p className="truncate text-xs font-semibold text-slate-900">
-                    {user?.displayName || user?.email}
+                    {userDisplayName}
                   </p>
                   <p className="text-[10px] font-semibold text-amber-700 uppercase tracking-wider">
                     Verified Host
@@ -357,6 +438,17 @@ export function OwnerShell({
                     <BookmarkCheck className="h-4 w-4 text-slate-400" />
                     <span>Personal Bookings</span>
                   </Link>
+                  {isSupervisor && (
+                    <Link
+                      to="/host/dashboard"
+                      role="menuitem"
+                      onClick={() => setAccountMenuOpen(false)}
+                      className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-blue-700 transition hover:bg-blue-50"
+                    >
+                      <LayoutDashboard className="h-4 w-4 text-blue-600" />
+                      <span>Supervisor Dashboard</span>
+                    </Link>
+                  )}
                   {isStaff && (
                     <Link
                       to="/admin"
@@ -412,7 +504,7 @@ export function OwnerShell({
           {/* Mobile drawer header */}
           <div className="sticky top-0 z-10 flex h-16 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-4 lg:hidden">
             <div className="flex items-center gap-2 font-display text-base font-bold text-[#1b2e4b]">
-              <span>{isHost ? "Host Navigation" : "Account Navigation"}</span>
+              <span>{isHost ? "Host Navigation" : isSupervisor ? "Supervisor Operations" : "Account Navigation"}</span>
             </div>
             <button
               type="button"
@@ -426,7 +518,7 @@ export function OwnerShell({
 
           {/* Navigation Items List */}
           <div className="flex-1 px-3 py-4">
-            <nav aria-label={isHost ? "Host navigation" : "Account navigation"} className="space-y-6">
+            <nav aria-label={isHost ? "Host navigation" : isSupervisor ? "Supervisor operations" : "Account navigation"} className="space-y-6">
               {currentSections.map((section) => {
                 const items = groupedNavigation.get(section);
                 if (!items || items.length === 0) return null;
@@ -437,40 +529,38 @@ export function OwnerShell({
                     </p>
                     {items.map((item) => {
                       const Icon = item.icon;
+                      const currentFull = `${location.pathname}${location.search}`;
+                      const isActive = item.to.includes("?")
+                        ? currentFull === item.to
+                        : location.pathname === item.to;
+
                       return (
                         <NavLink
                           key={item.to}
                           to={item.to}
                           onClick={() => setMobileMenuOpen(false)}
-                          end={item.to === "/host/dashboard" || item.to === "/account/profile"}
-                          className={({ isActive }) =>
-                            `group flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium transition ${
-                              isActive
-                                ? "bg-[#1b2e4b] font-semibold text-white shadow-xs"
-                                : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-                            }`
-                          }
+                          className={`group flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium transition ${
+                            isActive
+                              ? "bg-[#1b2e4b] font-semibold text-white shadow-xs"
+                              : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                          }`}
                         >
-                          {({ isActive }) => (
-                            <>
-                              <Icon
-                                className={`h-4 w-4 shrink-0 transition ${
-                                  isActive
-                                    ? "text-white"
-                                    : "text-slate-400 group-hover:text-slate-600"
-                                }`}
-                              />
-                              <span className="truncate">{item.label}</span>
-                              {item.badge && (
-                                <span className={`ml-auto rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                                  isActive
-                                    ? "bg-white/20 text-white"
-                                    : "bg-slate-100 text-slate-600"
-                                }`}>
-                                  {item.badge}
-                                </span>
-                              )}
-                            </>
+                          <Icon
+                            className={`h-4 w-4 shrink-0 transition ${
+                              isActive
+                                ? "text-white"
+                                : "text-slate-400 group-hover:text-slate-600"
+                            }`}
+                          />
+                          <span className="truncate">{item.label}</span>
+                          {item.badge && (
+                            <span className={`ml-auto rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                              isActive
+                                ? "bg-white/20 text-white"
+                                : "bg-slate-100 text-slate-600"
+                            }`}>
+                              {item.badge}
+                            </span>
                           )}
                         </NavLink>
                       );
@@ -492,6 +582,16 @@ export function OwnerShell({
                 <p className="mt-1 text-[11px] leading-relaxed text-amber-800">
                   Need help? Reach our team directly at{" "}
                   <span className="font-semibold text-amber-950">support@staycationinfra.com</span>
+                </p>
+              </div>
+            ) : isSupervisor ? (
+              <div className="rounded-xl border border-blue-200/80 bg-blue-50/60 p-3">
+                <div className="flex items-center gap-2 text-xs font-semibold text-blue-900">
+                  <Building2 className="h-4 w-4 text-[#1b2e4b]" />
+                  <span>Supervisor Operations</span>
+                </div>
+                <p className="mt-1 text-[11px] leading-relaxed text-blue-800">
+                  Manage on-ground check-ins &amp; submit booking requests for host approval.
                 </p>
               </div>
             ) : (
@@ -533,10 +633,10 @@ export function OwnerShell({
           <div className="sticky top-0 z-20 border-b border-slate-200/80 bg-white/95 px-4 py-2.5 backdrop-blur-md lg:px-8">
             <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs text-slate-500">
               <Link
-                to={isHost ? "/host/dashboard" : "/account/profile"}
+                to={isHost ? "/host/dashboard" : isSupervisor ? "/supervisor/operations" : "/account/profile"}
                 className="font-medium hover:text-[#1b2e4b] transition focus:outline-none focus-visible:ring-1 focus-visible:ring-[#1b2e4b] rounded"
               >
-                {isHost ? "Host Portal" : "Account Portal"}
+                {isHost ? "Host Portal" : isSupervisor ? "Operations Portal" : "Account Portal"}
               </Link>
               <ChevronRight className="h-3 w-3 text-slate-300" />
               <span className="capitalize text-slate-800 font-semibold">{title}</span>
