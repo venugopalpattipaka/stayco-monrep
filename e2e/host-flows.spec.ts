@@ -16,9 +16,9 @@ test.describe("Host Operations & Extranet Workflow Suite", () => {
 
     // Verify 0% booking commission guarantee
     await expect(page.getByText("0% STAYCO BOOKING COMMISSION FOR ALL HOSTS")).toBeVisible();
-    await expect(page.getByText("Starter")).toBeVisible();
-    await expect(page.getByText("Growth")).toBeVisible();
-    await expect(page.getByText("Premium")).toBeVisible();
+    await expect(page.getByText("Starter").first()).toBeVisible();
+    await expect(page.getByText("Growth").first()).toBeVisible();
+    await expect(page.getByText("Premium").first()).toBeVisible();
   });
 
   test("host landing page provides clear value propositions and CTA to join", async ({ page }) => {

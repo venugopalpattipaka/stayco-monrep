@@ -228,6 +228,7 @@ export function SearchBar({
                 }}
                 onChange={(event) => setDestination(event.target.value)}
                 placeholder="Where would you like to go?"
+                role="combobox"
                 aria-autocomplete="list"
                 aria-controls="stay-destination-suggestions"
                 aria-expanded={destinationFocused && destinationSuggestions.length > 0}

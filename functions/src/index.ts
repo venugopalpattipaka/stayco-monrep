@@ -767,7 +767,7 @@ async function startPayment(bookingId: string) {
 
 /** Creates either a request or an atomic payment hold. Client values are always revalidated. */
 export const createBooking = onCall(
-  { region: "asia-south1", secrets: paymentSecrets },
+  { region: "asia-south1", minInstances: 1, secrets: paymentSecrets },
   async (request) => {
     if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in to continue.");
     const parsed = bookingSchema.safeParse(request.data);
@@ -1183,7 +1183,7 @@ async function assertCapturedPayment(bookingId: string, orderId: string, payment
 }
 
 export const verifyBookingPayment = onCall(
-  { region: "asia-south1", secrets: [...paymentSecrets, ...allNotificationSecrets] },
+  { region: "asia-south1", minInstances: 1, secrets: [...paymentSecrets, ...allNotificationSecrets] },
   async (request) => {
     if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in to continue.");
     const parsed = paymentVerificationSchema.safeParse(request.data);
@@ -1229,7 +1229,7 @@ export const verifyBookingPayment = onCall(
 );
 
 export const razorpayWebhook = onRequest(
-  { region: "asia-south1", secrets: [...webhookSecrets, ...allNotificationSecrets] },
+  { region: "asia-south1", minInstances: 1, secrets: [...webhookSecrets, ...allNotificationSecrets] },
   async (request, response) => {
     if (
       request.method !== "POST" ||

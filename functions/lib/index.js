@@ -663,7 +663,7 @@ async function startPayment(bookingId) {
     };
 }
 /** Creates either a request or an atomic payment hold. Client values are always revalidated. */
-exports.createBooking = (0, https_1.onCall)({ region: "asia-south1", secrets: paymentSecrets_js_1.paymentSecrets }, async (request) => {
+exports.createBooking = (0, https_1.onCall)({ region: "asia-south1", minInstances: 1, secrets: paymentSecrets_js_1.paymentSecrets }, async (request) => {
     if (!request.auth)
         throw new https_1.HttpsError("unauthenticated", "Please sign in to continue.");
     const parsed = bookingSchema.safeParse(request.data);
@@ -947,7 +947,7 @@ async function assertCapturedPayment(bookingId, orderId, paymentId) {
         payment.status !== "captured")
         throw new https_1.HttpsError("failed-precondition", "Payment is not captured for this booking.");
 }
-exports.verifyBookingPayment = (0, https_1.onCall)({ region: "asia-south1", secrets: [...paymentSecrets_js_1.paymentSecrets, ...index_js_1.allNotificationSecrets] }, async (request) => {
+exports.verifyBookingPayment = (0, https_1.onCall)({ region: "asia-south1", minInstances: 1, secrets: [...paymentSecrets_js_1.paymentSecrets, ...index_js_1.allNotificationSecrets] }, async (request) => {
     if (!request.auth)
         throw new https_1.HttpsError("unauthenticated", "Please sign in to continue.");
     const parsed = paymentVerificationSchema.safeParse(request.data);
@@ -973,7 +973,7 @@ exports.verifyBookingPayment = (0, https_1.onCall)({ region: "asia-south1", secr
     const outcome = await confirmPayment(parsed.data.bookingId, parsed.data.razorpayOrderId, parsed.data.razorpayPaymentId, "checkout_callback");
     return { bookingId: parsed.data.bookingId, status: outcome.status };
 });
-exports.razorpayWebhook = (0, https_1.onRequest)({ region: "asia-south1", secrets: [...paymentSecrets_js_1.webhookSecrets, ...index_js_1.allNotificationSecrets] }, async (request, response) => {
+exports.razorpayWebhook = (0, https_1.onRequest)({ region: "asia-south1", minInstances: 1, secrets: [...paymentSecrets_js_1.webhookSecrets, ...index_js_1.allNotificationSecrets] }, async (request, response) => {
     if (request.method !== "POST" ||
         !webhookSignatureIsValid(request.rawBody, request.header("x-razorpay-signature"))) {
         response.status(400).send("Invalid webhook signature.");

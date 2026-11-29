@@ -290,6 +290,7 @@ export function SearchPage() {
                 <div className="flex items-center rounded-xl border border-slate-200 bg-slate-100 p-0.5">
                   <button
                     type="button"
+                    aria-label="View map"
                     onClick={() => setMapOpen(true)}
                     className="flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-700 outline-none transition hover:text-slate-900 focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
                   >

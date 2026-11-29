@@ -41,7 +41,7 @@ export function PricingPage() {
       }
     } else {
       const redirect = encodeURIComponent(onboardingUrl);
-      navigate(`/signup?redirect=${redirect}&role=owner&plan=${planId}&cycle=${billingCycle}`);
+      navigate(`/signup?role=owner&plan=${planId}&cycle=${billingCycle}&redirect=${redirect}`);
     }
   };
 
@@ -53,15 +53,15 @@ export function PricingPage() {
         <div className="relative mx-auto max-w-5xl text-center">
           <div className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3.5 py-1 text-xs font-semibold tracking-wide text-emerald-300 backdrop-blur-xs">
             <Sparkles className="h-3.5 w-3.5" />
-            <span>0% STAYCO BOOKING COMMISSION · 60-DAY FREE TRIAL</span>
+            <span>0% STAYCO BOOKING COMMISSION FOR ALL HOSTS</span>
           </div>
 
           <h1 className="mt-2.5 text-2xl font-extrabold tracking-tight sm:text-4xl text-white">
-            Choose Your Hosting Plan
+            Keep 100% of Your Revenue
           </h1>
 
           <p className="mx-auto mt-1.5 max-w-xl text-xs sm:text-sm text-slate-300">
-            Keep 100% of your guest booking revenue. No payment needed upfront during your 60-day free trial.
+            Keep 100% of your guest booking revenue. No payment needed upfront during your 60-Day Free Trial.
           </p>
 
           {/* Billing Cycle Toggle */}
@@ -114,7 +114,7 @@ export function PricingPage() {
                 }`}
               >
                 {isPopular && (
-                  <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 rounded-full bg-emerald-600 px-3.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-white shadow-md">
+                  <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 rounded-full bg-emerald-700 px-3.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-white shadow-md">
                     Most Popular Choice
                   </div>
                 )}
@@ -139,8 +139,8 @@ export function PricingPage() {
                       <span className="text-sm font-semibold text-slate-500">
                         /{billingCycle === "annual" ? "year" : "month"}
                       </span>
-                      <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-700 border border-emerald-200">
-                        incl. 18% GST
+                      <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-800 border border-emerald-200">
+                        incl. GST (18%)
                       </span>
                     </div>
                     <p className="mt-2 text-xs text-slate-500">
@@ -234,14 +234,14 @@ export function PricingPage() {
                     onClick={() => handleSelectPlan(plan.id)}
                     className={`flex w-full items-center justify-center gap-2 rounded-2xl py-3.5 text-sm font-bold transition shadow-sm cursor-pointer active:scale-98 ${
                       isPopular
-                        ? "bg-emerald-600 text-white hover:bg-emerald-700"
+                        ? "bg-emerald-700 text-white hover:bg-emerald-800"
                         : "bg-[#1b2e4b] text-white hover:bg-slate-800"
                     }`}
                   >
                     <span>Start 60-Day Free Trial</span>
                     <ArrowRight className="h-4 w-4" />
                   </button>
-                  <p className="mt-2 text-center text-[11px] text-slate-400">
+                  <p className="mt-2 text-center text-[11px] text-slate-600">
                     No credit card charged today. Switch or cancel anytime.
                   </p>
                 </div>
@@ -262,7 +262,12 @@ export function PricingPage() {
           </p>
         </div>
 
-        <div className="mt-12 overflow-x-auto rounded-3xl border border-slate-200 bg-white shadow-xs">
+        <div
+          tabIndex={0}
+          role="region"
+          aria-label="Compare plan capabilities matrix"
+          className="mt-12 overflow-x-auto rounded-3xl border border-slate-200 bg-white shadow-xs focus:outline-none focus:ring-2 focus:ring-[#1b2e4b]"
+        >
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/75 text-xs font-bold text-slate-700 uppercase tracking-wider">
@@ -275,9 +280,9 @@ export function PricingPage() {
             <tbody className="divide-y divide-slate-100 text-sm">
               <tr>
                 <td className="py-4 px-6 font-semibold text-slate-900">StayCo Booking Commission</td>
-                <td className="py-4 px-6 text-center font-bold text-emerald-600">0%</td>
-                <td className="py-4 px-6 text-center font-bold text-emerald-600 bg-emerald-50/30">0%</td>
-                <td className="py-4 px-6 text-center font-bold text-emerald-600">0%</td>
+                <td className="py-4 px-6 text-center font-bold text-emerald-800">0%</td>
+                <td className="py-4 px-6 text-center font-bold text-emerald-800 bg-emerald-50/30">0%</td>
+                <td className="py-4 px-6 text-center font-bold text-emerald-800">0%</td>
               </tr>
               <tr>
                 <td className="py-4 px-6 font-semibold text-slate-900">Bookable Units Included</td>
@@ -311,7 +316,7 @@ export function PricingPage() {
               </tr>
               <tr>
                 <td className="py-4 px-6 font-semibold text-slate-900">WhatsApp Automation</td>
-                <td className="py-4 px-6 text-center text-slate-400">Add-on</td>
+                <td className="py-4 px-6 text-center text-slate-600">Add-on</td>
                 <td className="py-4 px-6 text-center font-semibold text-emerald-800 bg-emerald-50/30">Limited</td>
                 <td className="py-4 px-6 text-center font-semibold text-slate-800">Extended</td>
               </tr>
@@ -337,7 +342,7 @@ export function PricingPage() {
                 <td className="py-4 px-6 font-semibold text-slate-900">Promotional Placement</td>
                 <td className="py-4 px-6 text-center text-slate-600">Standard</td>
                 <td className="py-4 px-6 text-center font-semibold text-emerald-800 bg-emerald-50/30">Eligible</td>
-                <td className="py-4 px-6 text-center font-semibold text-amber-600">Priority Eligible</td>
+                <td className="py-4 px-6 text-center font-semibold text-amber-800">Priority Eligible</td>
               </tr>
               <tr>
                 <td className="py-4 px-6 font-semibold text-slate-900">Multi-Property Management</td>
