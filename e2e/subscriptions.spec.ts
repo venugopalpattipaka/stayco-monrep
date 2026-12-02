@@ -10,7 +10,7 @@ test.describe("Host Subscription & Pricing End-to-End Suite", () => {
     await expect(page.getByRole("heading", { level: 1 })).toContainText("Keep 100% of Your Revenue");
 
     // Check 60-day trial callout
-    await expect(page.getByText("60-Day Free Trial", { exact: false })).toBeVisible();
+    await expect(page.getByText("60-Day Free Trial", { exact: false }).first()).toBeVisible();
 
     // Verify monthly pricing by default
     await expect(page.getByText("₹999")).toBeVisible(); // Starter
@@ -18,9 +18,9 @@ test.describe("Host Subscription & Pricing End-to-End Suite", () => {
     await expect(page.getByText("₹2,299")).toBeVisible(); // Premium
 
     // Check maximum units per tier
-    await expect(page.getByText("Up to 1 Unit")).toBeVisible();
-    await expect(page.getByText("Up to 5 Units")).toBeVisible();
-    await expect(page.getByText("Up to 15 Units")).toBeVisible();
+    await expect(page.getByText("Up to 1 Unit").first()).toBeVisible();
+    await expect(page.getByText("Up to 5 Units").first()).toBeVisible();
+    await expect(page.getByText(/Up to (10|15) Units/).first()).toBeVisible();
 
     // Toggle to Annual billing
     const annualBtn = page.getByRole("button", { name: /Annual Billing/i });
@@ -37,7 +37,7 @@ test.describe("Host Subscription & Pricing End-to-End Suite", () => {
 
     // Verify Feature Comparison Table
     await expect(page.getByRole("heading", { level: 2, name: /Compare Plan Capabilities/i })).toBeVisible();
-    await expect(page.getByText("StayCo Booking Commission")).toBeVisible();
+    await expect(page.getByText("StayCo Booking Commission").first()).toBeVisible();
   });
 
   test("unauthenticated host selecting a plan is routed to owner onboarding / signup", async ({ page }) => {

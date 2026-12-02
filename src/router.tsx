@@ -461,6 +461,7 @@ export const router = createBrowserRouter([
           </OwnerRoute>
         ),
       },
+      { path: "host/approval-center", element: <Navigate to="/host/approvals" replace /> },
       {
         path: "host/staff",
         element: (
@@ -485,6 +486,7 @@ export const router = createBrowserRouter([
         path: "invitation/accept",
         element: <StaffInvitationAcceptPage />,
       },
+      { path: "staff/invite", element: <Navigate to="/invitation/accept" replace /> },
       { path: "booking-invoice", element: <GuestBookingInvoice /> },
       { path: "host-reports", element: <Navigate to="/host/reports" replace /> },
       { path: "host-account/reports", element: <Navigate to="/host/reports" replace /> },

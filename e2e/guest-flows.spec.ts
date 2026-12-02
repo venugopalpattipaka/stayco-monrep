@@ -34,7 +34,7 @@ test.describe("Guest Discovery & Booking Experience Suite", () => {
 
     // Check invoice title and StayCo header branding
     await expect(page.getByText("StayCo", { exact: false }).first()).toBeVisible();
-    await expect(page.getByText("Tax Invoice", { exact: false })).toBeVisible();
+    await expect(page.getByText("Tax Invoice", { exact: false }).first()).toBeVisible();
 
     // Check GST breakdown
     await expect(page.getByText("GST", { exact: false }).first()).toBeVisible();

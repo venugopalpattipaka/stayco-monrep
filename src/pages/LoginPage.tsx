@@ -21,7 +21,7 @@ import {
   Phone,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { SUBSCRIPTION_PLANS } from "@/services/subscriptionPlans";
 
@@ -71,6 +71,8 @@ function GoogleIcon({ className = "h-4 w-4" }: { className?: string }) {
 export function LoginPage() {
   const { isConfigured, isLoading, roles, user } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
+  const isSignup = location.pathname.includes("/signup");
   const [params] = useSearchParams();
   const [identifier, setIdentifier] = useState("");
   const [code, setCode] = useState("");
@@ -250,16 +252,20 @@ export function LoginPage() {
           <div className="mb-4">
             <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
               {selectedPlanConfig
-                ? "Start your 60-day free trial"
+                ? "Sign up & start your 60-day free trial"
                 : step === "identifier"
-                  ? "Sign in or register"
+                  ? isSignup
+                    ? "Create your account"
+                    : "Sign in or register"
                   : "Verification code"}
             </h1>
             <p className="mt-1 text-xs leading-relaxed text-slate-500 sm:text-sm">
               {step === "identifier"
                 ? selectedPlanConfig
                   ? "Sign up or sign in to activate your free trial with zero upfront charge."
-                  : "Enter your email or phone to receive an instant code."
+                  : isSignup
+                    ? "Sign up with your email or phone to get started."
+                    : "Enter your email or phone to receive an instant code."
                 : `Enter the 6-digit code sent to ${identifier.trim()}.`}
             </p>
           </div>
@@ -494,7 +500,7 @@ export function LoginPage() {
                 <div className="absolute inset-0 flex items-center">
                   <div className="w-full border-t border-slate-200" />
                 </div>
-                <div className="relative bg-white px-2.5 text-[11px] font-medium uppercase tracking-wider text-slate-400">
+                <div className="relative bg-white px-2.5 text-[11px] font-medium uppercase tracking-wider text-slate-600">
                   or
                 </div>
               </div>

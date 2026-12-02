@@ -12,7 +12,7 @@ export function ForgotPasswordPage() {
   const [error, setError] = useState("");
   return (
     <AuthShell
-      title="Reset your password"
+      title="Reset Password"
       intro="We will send a reset link to the email associated with your StayCo account."
     >
       <form

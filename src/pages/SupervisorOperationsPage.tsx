@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { OwnerShell } from "@/layouts/OwnerShell";
@@ -53,6 +53,7 @@ export function SupervisorOperationsPage() {
   const [bookingsLoading, setBookingsLoading] = useState(false);
   const [approvalRequests, setApprovalRequests] = useState<BookingApprovalRequestDocument[]>([]);
   const [requestsLoading, setRequestsLoading] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
 
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = searchParams.get("tab");
@@ -64,6 +65,18 @@ export function SupervisorOperationsPage() {
   const setActiveTab = (tab: "home" | "bookings" | "checkin" | "requests") => {
     setSearchParams(tab === "home" ? {} : { tab });
   };
+
+  const filteredBookings = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return bookings;
+    return bookings.filter(
+      (b) =>
+        (b.bookingReference?.toLowerCase() || "").includes(q) ||
+        (b.guestDetails?.fullName?.toLowerCase() || "").includes(q) ||
+        (b.guestDetails?.phone?.toLowerCase() || "").includes(q) ||
+        (b.guestDetails?.email?.toLowerCase() || "").includes(q),
+    );
+  }, [bookings, searchQuery]);
 
   // Booking action request modal
   const [actionModalOpen, setActionModalOpen] = useState(false);
@@ -496,27 +509,48 @@ export function SupervisorOperationsPage() {
           <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h3 className="font-display text-lg font-bold text-slate-900">
-                Property Bookings ({bookings.length})
+                Property Bookings ({filteredBookings.length})
               </h3>
-              <button
-                type="button"
-                onClick={() => openActionRequest("CREATE_BOOKING")}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#203759] transition cursor-pointer"
-              >
-                <Plus className="size-4" />
-                <span>Request New Booking</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative">
+                  <Search className="absolute left-3 top-2.5 size-3.5 text-slate-400" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search ref, guest, phone..."
+                    className="w-48 sm:w-60 rounded-xl border border-slate-200 bg-white py-1.5 pl-8 pr-3 text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:border-[#1b2e4b] focus:outline-none focus:ring-1 focus:ring-[#1b2e4b]"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery("")}
+                      className="absolute right-2.5 top-1.5 text-xs text-slate-400 hover:text-slate-600 cursor-pointer"
+                    >
+                      ×
+                    </button>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => openActionRequest("CREATE_BOOKING")}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-[#203759] transition cursor-pointer"
+                >
+                  <Plus className="size-4" />
+                  <span>Request New Booking</span>
+                </button>
+              </div>
             </div>
 
             {bookingsLoading ? (
               <div className="py-12 text-center text-xs text-slate-400">Loading bookings...</div>
-            ) : bookings.length === 0 ? (
+            ) : filteredBookings.length === 0 ? (
               <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center text-xs text-slate-500">
-                No bookings found for this property.
+                {searchQuery ? "No bookings match your search query." : "No bookings found for this property."}
               </div>
             ) : (
               <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white shadow-xs overflow-hidden">
-                {bookings.map((b) => (
+                {filteredBookings.map((b) => (
                   <div key={b.id} className="p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
                     <div className="space-y-1">
                       <div className="flex items-center gap-2">
@@ -572,50 +606,79 @@ export function SupervisorOperationsPage() {
 
         {activeTab === "checkin" && (
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
-            <h3 className="font-display text-base font-bold text-slate-900">
-              Guest Check-In / Check-Out Management
-            </h3>
-            <p className="text-xs text-slate-500">
-              Only confirmed bookings can be checked in or out. Check-in becomes available on the reservation arrival date.
-            </p>
-
-            <div className="divide-y divide-slate-100">
-              {bookings.map((b) => (
-                <div key={b.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-3.5">
-                  <div>
-                    <p className="font-bold text-sm text-slate-900">{b.guestDetails?.fullName}</p>
-                    <p className="text-xs text-slate-500">
-                      Dates: {b.checkIn} to {b.checkOut} • Ref: {b.bookingReference}
-                    </p>
-                    <p className="text-[11px] text-slate-400">
-                      Status: {b.checkedIn ? (b.checkedOut ? "Checked out" : "Checked in") : "Awaiting check-in"}
-                    </p>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    {!b.checkedIn ? (
-                      <button
-                        type="button"
-                        onClick={() => handleCheckIn(b.id)}
-                        className="rounded-xl bg-emerald-700 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-emerald-800 transition cursor-pointer"
-                      >
-                        Record Check-In
-                      </button>
-                    ) : !b.checkedOut ? (
-                      <button
-                        type="button"
-                        onClick={() => handleCheckOut(b.id)}
-                        className="rounded-xl bg-slate-800 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-black transition cursor-pointer"
-                      >
-                        Record Check-Out
-                      </button>
-                    ) : (
-                      <span className="text-xs font-semibold text-slate-400">Completed</span>
-                    )}
-                  </div>
-                </div>
-              ))}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="font-display text-base font-bold text-slate-900">
+                  Guest Check-In / Check-Out Management
+                </h3>
+                <p className="text-xs text-slate-500">
+                  Verify guest arrival, check booking reference or phone, and record check-in / check-out.
+                </p>
+              </div>
+              <div className="relative">
+                <Search className="absolute left-3 top-2.5 size-3.5 text-slate-400" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Quick search ref / phone..."
+                  className="w-48 sm:w-60 rounded-xl border border-slate-200 bg-white py-1.5 pl-8 pr-3 text-xs font-medium text-slate-900 placeholder:text-slate-400 focus:border-[#1b2e4b] focus:outline-none focus:ring-1 focus:ring-[#1b2e4b]"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery("")}
+                    className="absolute right-2.5 top-1.5 text-xs text-slate-400 hover:text-slate-600 cursor-pointer"
+                  >
+                    ×
+                  </button>
+                )}
+              </div>
             </div>
+
+            {filteredBookings.length === 0 ? (
+              <div className="py-8 text-center text-xs text-slate-400">
+                {searchQuery ? "No bookings match your search query." : "No bookings found for this property."}
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {filteredBookings.map((b) => (
+                  <div key={b.id} className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 py-3.5">
+                    <div>
+                      <p className="font-bold text-sm text-slate-900">{b.guestDetails?.fullName}</p>
+                      <p className="text-xs text-slate-500">
+                        Dates: {b.checkIn} to {b.checkOut} • Ref: <strong>{b.bookingReference}</strong>
+                      </p>
+                      <p className="text-[11px] text-slate-400">
+                        Status: {b.checkedIn ? (b.checkedOut ? "Checked out" : "Checked in") : "Awaiting check-in"}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      {!b.checkedIn ? (
+                        <button
+                          type="button"
+                          onClick={() => handleCheckIn(b.id)}
+                          className="rounded-xl bg-emerald-700 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-emerald-800 transition cursor-pointer"
+                        >
+                          Record Check-In
+                        </button>
+                      ) : !b.checkedOut ? (
+                        <button
+                          type="button"
+                          onClick={() => handleCheckOut(b.id)}
+                          className="rounded-xl bg-slate-800 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-black transition cursor-pointer"
+                        >
+                          Record Check-Out
+                        </button>
+                      ) : (
+                        <span className="text-xs font-semibold text-slate-400">Completed</span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
