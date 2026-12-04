@@ -12,6 +12,7 @@ import {
   type PropertyStaffDocument,
 } from "@/types/propertyStaff";
 import { toast } from "sonner";
+import { getPublicSiteOrigin } from "@/platform";
 import {
   ShieldCheck,
   UserPlus,
@@ -118,7 +119,7 @@ export function HostStaffManagementPage() {
 
       const inviteUrl =
         res.inviteUrl ||
-        `${window.location.origin}/invitation/accept?id=${res.invitationId}&token=${res.rawToken}`;
+        `${getPublicSiteOrigin()}/invitation/accept?id=${res.invitationId}&token=${res.rawToken}`;
 
       setLastInviteResult({
         inviteUrl,

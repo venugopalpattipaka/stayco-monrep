@@ -3,6 +3,13 @@ dist/
 build/
 .cache/
 .env*
+!.env.production.example
+!functions/.env.*.example
+google-services.json
+GoogleService-Info.plist
+keystore.properties
+*.jks
+*.keystore
 .vite/
 .vite-e2e/
 vite.config.*.timestamp-*

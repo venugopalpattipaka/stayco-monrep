@@ -18,8 +18,48 @@ import { recoverSubmittedUnits } from "@/services/submittedUnits";
 import { submittedUnitsSchema } from "../../../functions/src/domain/submittedUnits";
 import HostLocationPicker from "@/components/HostLocationPicker";
 import type { OwnerPropertyDraft } from "@/types/firestore";
+import { isNativePlatform, pickNativePhotos } from "@/platform";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { toast } from "sonner";
+
+function NativePhotoButtons({
+  onFiles,
+}: {
+  onFiles: (files: FileList | File[] | null) => Promise<void>;
+}) {
+  if (!isNativePlatform()) return null;
+  return (
+    <div className="mt-3 flex flex-wrap gap-2">
+      <button
+        type="button"
+        onClick={() =>
+          void pickNativePhotos("camera", 1)
+            .then((files) => {
+              if (files.length) void onFiles(files);
+            })
+            .catch((err) => toast.error(err instanceof Error ? err.message : "Camera unavailable."))
+        }
+        className="rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800"
+      >
+        Take Photo
+      </button>
+      <button
+        type="button"
+        onClick={() =>
+          void pickNativePhotos("gallery", 10)
+            .then((files) => {
+              if (files.length) void onFiles(files);
+            })
+            .catch((err) => toast.error(err instanceof Error ? err.message : "Gallery unavailable."))
+        }
+        className="rounded-xl bg-[#1b2e4b] px-3.5 py-2 text-xs font-semibold text-white"
+      >
+        Choose from Gallery
+      </button>
+    </div>
+  );
+}
 
 const steps = [
   "Name and description",
@@ -254,7 +294,7 @@ export function OwnerPropertyForm({
       setSaving(false);
     }
   };
-  const uploadFiles = async (files: FileList | null) => {
+  const uploadFiles = async (files: FileList | File[] | null) => {
     if (!files || !user) return;
     const draftId = id || (await createOwnerDraft(user.uid));
     if (!id) setId(draftId);
@@ -724,7 +764,7 @@ function toTwelveHour(value: string): [string, string, "AM" | "PM"] {
 function renderCompactImages(
   draft: DraftFields,
   update: <Key extends keyof DraftFields>(key: Key, value: DraftFields[Key]) => void,
-  uploadFiles: (files: FileList | null) => Promise<void>,
+  uploadFiles: (files: FileList | File[] | null) => Promise<void>,
   removeImage: (imageId: string) => Promise<void>,
 ) {
   return (
@@ -789,7 +829,7 @@ function renderCompactStep(
   step: number,
   draft: DraftFields,
   update: <Key extends keyof DraftFields>(key: Key, value: DraftFields[Key]) => void,
-  uploadFiles: (files: FileList | null) => Promise<void>,
+  uploadFiles: (files: FileList | File[] | null) => Promise<void>,
   removeImage: (imageId: string) => Promise<void>,
   customAmenity: string,
   setCustomAmenity: (value: string) => void,
@@ -1184,6 +1224,7 @@ function renderCompactStep(
           />
           Choose images (max 10 MB each)
         </label>
+        <NativePhotoButtons onFiles={uploadFiles} />
         <div className="mt-4 grid gap-3 sm:grid-cols-3">
           {draft.images.map((image) => (
             <article
@@ -1315,6 +1356,7 @@ function renderCompactStep(
           />
           Choose images (max 10 MB each)
         </label>
+        <NativePhotoButtons onFiles={uploadFiles} />
         <div className="mt-4 grid gap-3 sm:grid-cols-3">
           {draft.images.map((image) => (
             <article
@@ -1395,7 +1437,7 @@ function renderStep(
   step: number,
   draft: DraftFields,
   update: <Key extends keyof DraftFields>(key: Key, value: DraftFields[Key]) => void,
-  uploadFiles: (files: FileList | null) => Promise<void>,
+  uploadFiles: (files: FileList | File[] | null) => Promise<void>,
   removeImage: (imageId: string) => Promise<void>,
 ) {
   const updateField = (key: keyof DraftFields, value: unknown) => {

@@ -15,6 +15,9 @@ const defaultOrigins = [
   "https://www.stayco.app",
   "http://localhost:5173",
   "http://localhost:8443",
+  "https://localhost",
+  "http://localhost",
+  "capacitor://localhost",
 ];
 
 function allowedOrigins() {

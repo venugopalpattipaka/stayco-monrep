@@ -3,13 +3,47 @@ import { Header } from "@/components/Header";
 import { WishlistIntentHandler } from "@/features/wishlist/WishlistIntentHandler";
 import { Seo } from "@/components/Seo";
 import { useAuth } from "@/features/auth/AuthProvider";
+import { firestore } from "@/lib/firebase";
 import { isStaffRole } from "@/lib/roles";
-import { useLayoutEffect } from "react";
-import { Navigate, Outlet, useLocation } from "react-router-dom";
+import { initMobileLifecycle, registerNativePushNotifications } from "@/platform";
+import { useEffect, useLayoutEffect, useRef } from "react";
+import { Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
+import { toast } from "sonner";
 
 export function AppLayout() {
   const location = useLocation();
+  const navigate = useNavigate();
   const { user, isLoading, profileComplete, roles } = useAuth();
+  const pathnameRef = useRef(location.pathname);
+  pathnameRef.current = location.pathname;
+  const networkInitializedRef = useRef(false);
+
+  useEffect(() => {
+    return initMobileLifecycle({
+      navigate: (to) => {
+        if (typeof to === "number") navigate(to);
+        else navigate(to);
+      },
+      canGoBack: () => pathnameRef.current !== "/" && window.history.length > 1,
+      onNetworkChange: (connected) => {
+        if (!networkInitializedRef.current) {
+          networkInitializedRef.current = true;
+          if (!connected) toast.warning("You appear to be offline.");
+          return;
+        }
+        if (!connected) {
+          toast.warning("Connection lost. Some actions require internet.");
+        } else {
+          toast.success("Back online.");
+        }
+      },
+    });
+  }, [navigate]);
+
+  useEffect(() => {
+    if (!user?.uid) return;
+    void registerNativePushNotifications(user.uid, firestore, (path) => navigate(path));
+  }, [user?.uid, navigate]);
   const isAdminWorkspace = location.pathname.startsWith("/admin");
   const isHostWorkspace =
     location.pathname.startsWith("/host/") &&
@@ -36,7 +70,7 @@ export function AppLayout() {
   // Header or Footer, preventing duplicated navigation bars.
   if (isDedicatedWorkspace) {
     return (
-      <div data-app-shell="true" className="h-screen overflow-hidden bg-slate-50 text-[var(--color-charcoal)]">
+      <div data-app-shell="true" className="h-app-shell overflow-hidden bg-slate-50 text-[var(--color-charcoal)]">
         <Seo />
         <Outlet />
       </div>

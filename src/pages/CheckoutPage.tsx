@@ -23,6 +23,7 @@ import type { Property } from "@/types/property";
 import { formatINR } from "@/utils/format";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
+import { getSessionMirror, removeSessionMirror, setSessionMirror } from "@/platform";
 import {
   AlertCircle,
   ArrowLeft,
@@ -190,7 +191,7 @@ export function CheckoutPage({
   const [requestKey, setRequestKey] = useState(() => {
     const key = `stayco-unit-checkout:${propertyId}:${params.toString()}`;
     try {
-      const existing = sessionStorage.getItem(key);
+      const existing = getSessionMirror(key);
       if (existing) {
         if (existing.startsWith("{")) {
           const parsed = JSON.parse(existing);
@@ -204,7 +205,7 @@ export function CheckoutPage({
     }
     const created = crypto.randomUUID();
     try {
-      sessionStorage.setItem(key, JSON.stringify({ key: created, createdAt: Date.now() }));
+      setSessionMirror(key, JSON.stringify({ key: created, createdAt: Date.now() }));
     } catch {
       // ignore
     }
@@ -215,7 +216,7 @@ export function CheckoutPage({
     const key = `stayco-unit-checkout:${propertyId}:${params.toString()}`;
     const fresh = crypto.randomUUID();
     try {
-      sessionStorage.setItem(key, JSON.stringify({ key: fresh, createdAt: Date.now() }));
+      setSessionMirror(key, JSON.stringify({ key: fresh, createdAt: Date.now() }));
     } catch {
       // ignore
     }
@@ -705,22 +706,14 @@ export function CheckoutPage({
           // Immediately on payment success in Razorpay:
           // Ensure modal is closed, session is cleared, and navigate directly to confirmation!
           setRulesOpen(false);
-          try {
-            sessionStorage.removeItem(`stayco-unit-checkout:${propertyId}:${params.toString()}`);
-          } catch {
-            // ignore
-          }
+          removeSessionMirror(`stayco-unit-checkout:${propertyId}:${params.toString()}`);
           navigate(bookingTargetUrl, {
             replace: true,
             state: { paymentStatus: "payment_processing" },
           });
         },
       );
-      try {
-        sessionStorage.removeItem(`stayco-unit-checkout:${propertyId}:${params.toString()}`);
-      } catch {
-        // ignore
-      }
+      removeSessionMirror(`stayco-unit-checkout:${propertyId}:${params.toString()}`);
       // Payment flow completed. Navigate to the booking view.
       navigate(bookingTargetUrl, {
         replace: true,

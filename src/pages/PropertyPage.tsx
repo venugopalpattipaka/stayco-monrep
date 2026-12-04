@@ -47,6 +47,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
+import { getPublicSiteOrigin, shareLinkOrCopy } from "@/platform";
 
 export function PropertyPage() {
   const { slug = "" } = useParams();
@@ -851,20 +852,16 @@ export function PropertyPage() {
               type="button"
               aria-label="Share property"
               onClick={async () => {
-                const url = `${window.location.origin}/properties/${encodeURIComponent(property.slug)}`;
+                const url = `${getPublicSiteOrigin()}/properties/${encodeURIComponent(property.slug)}`;
                 try {
-                  if (navigator.share) {
-                    await navigator.share({ title: property.title, url });
-                  } else {
-                    await navigator.clipboard.writeText(url);
+                  const outcome = await shareLinkOrCopy({ title: property.title, url });
+                  if (outcome === "copied") {
                     setShareMessage("Link copied to clipboard!");
                     toast.success("Property link copied to clipboard!");
                     setTimeout(() => setShareMessage(""), 3000);
                   }
-                } catch (error) {
-                  if (!(error instanceof Error && error.name === "AbortError")) {
-                    setShareMessage("Could not share. Please copy URL.");
-                  }
+                } catch {
+                  setShareMessage("Could not share. Please copy URL.");
                 }
               }}
               className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs outline-none transition hover:border-slate-300 hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
@@ -1688,7 +1685,7 @@ export function PropertyPage() {
 
       {/* Mobile Sticky Booking Action Bar (When not unit-based) */}
       {!hasUnits && (
-        <div className="fixed bottom-0 left-0 right-0 z-40 flex items-center justify-between border-t border-slate-200 bg-white/95 px-4 py-3 shadow-lg backdrop-blur-md sm:hidden">
+        <div className="fixed bottom-0 left-0 right-0 z-40 flex items-center justify-between border-t border-slate-200 bg-white/95 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] shadow-lg backdrop-blur-md sm:hidden">
           <div>
             <p className="text-base font-bold text-slate-900">
               {formatINR(withCommission(property.pricePerNight, property.serviceFeePercent))}

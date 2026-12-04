@@ -29,6 +29,7 @@ import {
   ChevronUp,
 } from "lucide-react";
 import { toast } from "sonner";
+import { isNativePlatform, pickNativePhotos } from "@/platform";
 
 const HostLocationPicker = lazy(() => import("@/components/HostLocationPicker"));
 
@@ -350,7 +351,7 @@ export function OwnerOnboardingPage() {
     setCustomAmenity("");
   };
 
-  const uploadPhotos = async (files: FileList | null) => {
+  const uploadPhotos = async (files: FileList | File[] | null) => {
     if (!files || !user || isUploading) return;
     const selected = Array.from(files).slice(0, Math.max(0, 4 - property.images.length));
     if (!selected.length) {
@@ -1324,6 +1325,39 @@ export function OwnerOnboardingPage() {
                 event.currentTarget.value = "";
               }}
             />
+
+            {isNativePlatform() && property.images.length < 4 && (
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={isUploading}
+                  onClick={() =>
+                    void pickNativePhotos("camera", 1)
+                      .then((files) => {
+                        if (files.length) void uploadPhotos(files);
+                      })
+                      .catch((err) => toast.error(err instanceof Error ? err.message : "Camera unavailable."))
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 shadow-2xs"
+                >
+                  <span>Take Photo</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isUploading}
+                  onClick={() =>
+                    void pickNativePhotos("gallery", Math.max(1, 4 - property.images.length))
+                      .then((files) => {
+                        if (files.length) void uploadPhotos(files);
+                      })
+                      .catch((err) => toast.error(err instanceof Error ? err.message : "Gallery unavailable."))
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-3 py-2 text-xs font-semibold text-white shadow-2xs"
+                >
+                  <span>Choose from Gallery</span>
+                </button>
+              </div>
+            )}
             
             <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
               {Array.from({ length: 4 }, (_, index) => {

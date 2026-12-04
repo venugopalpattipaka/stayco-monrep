@@ -39,12 +39,7 @@ import {
   Lock,
 } from "lucide-react";
 import { toast } from "sonner";
-
-declare global {
-  interface Window {
-    Razorpay?: any;
-  }
-}
+import { launchRazorpayCheckout, preloadRazorpaySdk } from "@/platform";
 
 export function HostSubscriptionPage() {
   const { user } = useAuth();
@@ -67,14 +62,9 @@ export function HostSubscriptionPage() {
   const [showCancelModal, setShowCancelModal] = useState(false);
   const [isCanceling, setIsCanceling] = useState(false);
 
-  // Load Razorpay checkout script if needed
+  // Preload Razorpay web SDK on browsers (no-op on native mobile)
   useEffect(() => {
-    if (!window.Razorpay) {
-      const script = document.createElement("script");
-      script.src = "https://checkout.razorpay.com/v1/checkout.js";
-      script.async = true;
-      document.body.appendChild(script);
-    }
+    void preloadRazorpaySdk().catch(() => undefined);
   }, []);
 
   // Fetch host subscription, properties & billing history
@@ -153,19 +143,13 @@ export function HostSubscriptionPage() {
         selectedCycle
       );
 
-      if (!window.Razorpay) {
-        toast.error("Razorpay SDK could not be loaded. Please check your internet connection.");
-        setIsProcessingCheckout(false);
-        return;
-      }
-
-      const options = {
+      const response = await launchRazorpayCheckout({
         key: orderData.keyId,
         amount: orderData.amount,
         currency: orderData.currency,
         name: "StayCo Subscriptions",
         description: `${SUBSCRIPTION_PLANS[selectedPlanId].name} Plan (${selectedCycle})`,
-        order_id: orderData.orderId,
+        orderId: orderData.orderId,
         prefill: {
           name: user.displayName || "Property Host",
           email: user.email || "",
@@ -173,41 +157,31 @@ export function HostSubscriptionPage() {
         theme: {
           color: "#059669",
         },
-        handler: async (response: any) => {
-          try {
-            toast.loading("Verifying payment...", { id: "verify-sub" });
-            const verifyResult = await verifySubscriptionPayment(
-              orderData.paymentId,
-              response.razorpay_order_id,
-              response.razorpay_payment_id,
-              response.razorpay_signature
-            );
+      });
 
-            if (verifyResult.success) {
-              toast.success("Subscription activated successfully!", { id: "verify-sub" });
-              setShowCheckoutModal(false);
-              void loadHostData();
-            } else {
-              toast.error(verifyResult.message || "Payment verification failed.", {
-                id: "verify-sub",
-              });
-            }
-          } catch (vErr: any) {
-            toast.error(vErr.message || "Verification failed.", { id: "verify-sub" });
-          }
-        },
-        modal: {
-          ondismiss: () => {
-            setIsProcessingCheckout(false);
-          },
-        },
-      };
+      toast.loading("Verifying payment...", { id: "verify-sub" });
+      const verifyResult = await verifySubscriptionPayment(
+        orderData.paymentId,
+        response.razorpay_order_id,
+        response.razorpay_payment_id,
+        response.razorpay_signature,
+      );
 
-      const rzp = new window.Razorpay(options);
-      rzp.open();
+      if (verifyResult.success) {
+        toast.success("Subscription activated successfully!", { id: "verify-sub" });
+        setShowCheckoutModal(false);
+        void loadHostData();
+      } else {
+        toast.error(verifyResult.message || "Payment verification failed.", {
+          id: "verify-sub",
+        });
+      }
     } catch (err: any) {
-      console.error("Checkout order creation error", err);
-      toast.error(err.message || "Could not initialize checkout order.");
+      const msg = err?.message || "Could not complete checkout.";
+      if (!msg.toLowerCase().includes("cancelled")) {
+        console.error("Subscription checkout error", err);
+        toast.error(msg, { id: "verify-sub" });
+      }
     } finally {
       setIsProcessingCheckout(false);
     }

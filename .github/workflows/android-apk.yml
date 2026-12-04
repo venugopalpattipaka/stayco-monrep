@@ -1,0 +1,128 @@
+name: Android Mobile Build (APK / AAB)
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Target StayCo environment"
+        required: true
+        default: "staging"
+        type: choice
+        options:
+          - staging
+          - production
+      build_type:
+        description: "Artifact type to produce"
+        required: true
+        default: "debug_apk"
+        type: choice
+        options:
+          - debug_apk
+          - release_aab
+
+permissions:
+  contents: read
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.3
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+
+      - name: Setup Java 21 (Capacitor 8 requirement)
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "21"
+
+      - name: Setup Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Write environment variables from GitHub Secrets (if configured)
+        env:
+          TARGET_ENV: ${{ inputs.environment }}
+          STAGING_ENV_FILE: ${{ secrets.STAGING_ENV_FILE }}
+          PRODUCTION_ENV_FILE: ${{ secrets.PRODUCTION_ENV_FILE }}
+        run: |
+          if [ "$TARGET_ENV" = "production" ] && [ -n "$PRODUCTION_ENV_FILE" ]; then
+            printf '%s\n' "$PRODUCTION_ENV_FILE" > .env.production
+          elif [ "$TARGET_ENV" = "staging" ] && [ -n "$STAGING_ENV_FILE" ]; then
+            printf '%s\n' "$STAGING_ENV_FILE" > .env.staging
+          else
+            echo "::warning::No ENV_FILE secret set for $TARGET_ENV; add STAGING_ENV_FILE or PRODUCTION_ENV_FILE in GitHub repository secrets so Firebase config is bundled."
+          fi
+
+      - name: Decode Firebase google-services.json & release keystore (if configured)
+        env:
+          TARGET_ENV: ${{ inputs.environment }}
+          STAGING_GS: ${{ secrets.STAGING_GOOGLE_SERVICES_JSON_B64 }}
+          PRODUCTION_GS: ${{ secrets.PRODUCTION_GOOGLE_SERVICES_JSON_B64 }}
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KEYSTORE_PROPS: ${{ secrets.ANDROID_KEYSTORE_PROPERTIES }}
+        run: |
+          if [ "$TARGET_ENV" = "staging" ] && [ -n "$STAGING_GS" ]; then
+            mkdir -p android/app/src/staging
+            echo "$STAGING_GS" | base64 --decode > android/app/src/staging/google-services.json
+          fi
+          if [ "$TARGET_ENV" = "production" ] && [ -n "$PRODUCTION_GS" ]; then
+            mkdir -p android/app/src/production
+            echo "$PRODUCTION_GS" | base64 --decode > android/app/src/production/google-services.json
+          fi
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PROPS" ]; then
+            echo "$KEYSTORE_B64" | base64 --decode > android/stayco-release-upload.jks
+            printf '%s\n' "$KEYSTORE_PROPS" > android/keystore.properties
+          fi
+
+      - name: Build web bundle and sync Capacitor Android
+        env:
+          TARGET_ENV: ${{ inputs.environment }}
+          STRICT_PROD_KEYS: ${{ inputs.environment == 'production' && inputs.build_type == 'release_aab' && 'true' || 'false' }}
+        run: |
+          if [ "$TARGET_ENV" = "production" ]; then
+            pnpm build:production
+          else
+            pnpm build:staging
+          fi
+          pnpm exec cap sync android
+
+      - name: Build Android APK / AAB with Gradle
+        env:
+          TARGET_ENV: ${{ inputs.environment }}
+          BUILD_TYPE: ${{ inputs.build_type }}
+        run: |
+          cd android
+          chmod +x gradlew
+          if [ "$TARGET_ENV" = "production" ] && [ "$BUILD_TYPE" = "release_aab" ]; then
+            ./gradlew bundleProductionRelease
+          elif [ "$TARGET_ENV" = "production" ]; then
+            ./gradlew assembleProductionDebug
+          else
+            ./gradlew assembleStagingDebug
+          fi
+
+      - name: Upload Android build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: stayco-android-${{ inputs.environment }}-${{ inputs.build_type }}
+          path: |
+            android/app/build/outputs/apk/**/*.apk
+            android/app/build/outputs/bundle/**/*.aab
+          if-no-files-found: error
+          retention-days: 14

@@ -208,9 +208,9 @@ export function OwnerShell({
   const userInitial = userDisplayName.charAt(0).toUpperCase();
 
   return (
-    <div className="flex h-screen flex-col overflow-hidden bg-slate-50 text-slate-900 antialiased">
+    <div className="h-app-shell flex flex-col overflow-hidden bg-slate-50 text-slate-900 antialiased">
       {/* Top Navigation Bar */}
-      <header className="h-16 shrink-0 z-40 flex w-full items-center justify-between border-b border-slate-200 bg-white/95 px-4 backdrop-blur-md lg:px-6">
+      <header className="safe-area-top min-h-16 shrink-0 z-40 flex w-full items-center justify-between border-b border-slate-200 bg-white/95 px-4 backdrop-blur-md lg:px-6">
         <div className="flex items-center gap-3">
           {/* Mobile menu trigger */}
           <button

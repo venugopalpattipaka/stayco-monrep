@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import { getCurrentCoordinates, isNativePlatform } from "@/platform";
 
 type Coordinates = { latitude: number | null; longitude: number | null };
 export function validCoordinates(latitude: unknown, longitude: unknown): boolean {
@@ -100,33 +101,31 @@ export default function HostLocationPicker({
   }, [latitude, longitude]);
 
   const locate = () => {
-    if (!navigator.geolocation) {
+    if (!isNativePlatform() && !navigator.geolocation) {
       setError("Location is unavailable. Place the pin manually or enter coordinates.");
       return;
     }
     const request = ++locationRequest.current;
     setLocating(true);
     setError("");
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
+    void getCurrentCoordinates({ enableHighAccuracy: true, timeout: 15000, maximumAge: 0 })
+      .then((coords) => {
         if (request !== locationRequest.current) return;
         setLocating(false);
-        if (validCoordinates(position.coords.latitude, position.coords.longitude)) {
+        if (validCoordinates(coords.latitude, coords.longitude)) {
           change.current({
-            latitude: position.coords.latitude,
-            longitude: position.coords.longitude,
+            latitude: coords.latitude,
+            longitude: coords.longitude,
           });
         }
-      },
-      () => {
+      })
+      .catch(() => {
         if (request !== locationRequest.current) return;
         setLocating(false);
         setError(
           "Could not access your location. Allow location access or place the pin manually.",
         );
-      },
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 },
-    );
+      });
   };
 
   return (

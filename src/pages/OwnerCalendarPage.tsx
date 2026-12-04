@@ -894,7 +894,7 @@ export function OwnerCalendarPage() {
               </div>
 
               {/* Weekday Headers */}
-              <div className="mt-4 grid grid-cols-7 gap-1 text-center text-xs font-bold uppercase tracking-wider text-slate-400 sm:gap-2">
+              <div className="mt-4 grid grid-cols-7 gap-1 text-center text-[10px] sm:text-xs font-bold uppercase tracking-wider text-slate-400 sm:gap-2">
                 {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => (
                   <span key={day} className="py-1">
                     {day}
@@ -903,7 +903,7 @@ export function OwnerCalendarPage() {
               </div>
 
               {/* Calendar Grid Cells */}
-              <div className="mt-2 grid grid-cols-7 gap-1.5 sm:gap-2">
+              <div className="mt-2 grid grid-cols-7 gap-1 sm:gap-2">
                 {calendarCells.map((cell, index) =>
                   cell ? (
                     <button
@@ -915,7 +915,7 @@ export function OwnerCalendarPage() {
                         if (cell.isPast) return;
                         selectDate(cell.dayDate, cell.record);
                       }}
-                      className={`group relative flex min-h-[68px] flex-col justify-between rounded-xl border p-2 text-left transition sm:min-h-[82px] ${
+                      className={`group relative flex min-h-[58px] flex-col justify-between rounded-xl border p-1 text-left transition sm:min-h-[82px] sm:p-2 ${
                         cell.isPast
                           ? "border-slate-100 bg-slate-100/50 opacity-40 cursor-not-allowed select-none"
                           : date === cell.dayDate

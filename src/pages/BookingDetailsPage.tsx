@@ -14,6 +14,7 @@ import { BookingCancellationModal } from "@/components/BookingCancellationModal"
 import { BookingChatDrawer } from "@/components/BookingChatDrawer";
 import { checkBookingHasReview } from "@/services/reviewService";
 import { publicPropertyRepository } from "@/services/propertyService";
+import { getPublicSiteOrigin, isNativePlatform, printOrShareSummary } from "@/platform";
 import { toast } from "sonner";
 
 type BookingQuote = {
@@ -265,12 +266,18 @@ export function BookingDetailsPage() {
   const unitAmenities = property?.amenities ?? [];
 
   function handlePrint() {
-    window.print();
+    void printOrShareSummary({
+      title: `StayCo Booking - ${booking?.bookingReference || booking?.id || ""}`,
+      text: `${propertyName} (${booking?.checkIn} to ${booking?.checkOut}) · Total ${formatINR(booking?.totalAmount ?? 0)}`,
+      url: `${getPublicSiteOrigin()}/booking/${booking?.id ?? ""}`,
+    }).catch(() => toast.error("Could not print or share booking summary."));
   }
 
   function handleDownload() {
-    toast.info("In the print dialog, select 'Save as PDF' to download your confirmation document.");
-    window.print();
+    if (!isNativePlatform()) {
+      toast.info("In the print dialog, select 'Save as PDF' to download your confirmation document.");
+    }
+    handlePrint();
   }
 
   return (

@@ -3,6 +3,8 @@ import { Link, useSearchParams } from "react-router-dom";
 import { firestore } from "@/lib/firebase";
 import { doc, getDoc } from "firebase/firestore";
 import { useAuth } from "@/features/auth/AuthProvider";
+import { getPublicSiteOrigin, printOrShareSummary } from "@/platform";
+import { toast } from "sonner";
 import {
   ArrowLeft,
   CheckCircle2,
@@ -363,7 +365,13 @@ export default function GuestBookingInvoice() {
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() => window.print()}
+              onClick={() =>
+                void printOrShareSummary({
+                  title: `StayCo Tax Invoice - ${invoiceNumber}`,
+                  text: `Tax Invoice ${invoiceNumber} for ${propertyName} · Total ${money(totalAmount)}`,
+                  url: `${getPublicSiteOrigin()}/booking-invoice${bookingId ? `?bookingId=${bookingId}` : ""}`,
+                }).catch(() => toast.error("Could not print or share invoice."))
+              }
               className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50 active:scale-95 cursor-pointer"
             >
               <Printer className="h-4 w-4 text-slate-500" />
@@ -371,7 +379,13 @@ export default function GuestBookingInvoice() {
             </button>
             <button
               type="button"
-              onClick={() => window.print()}
+              onClick={() =>
+                void printOrShareSummary({
+                  title: `StayCo Tax Invoice - ${invoiceNumber}`,
+                  text: `Tax Invoice ${invoiceNumber} for ${propertyName} · Total ${money(totalAmount)}`,
+                  url: `${getPublicSiteOrigin()}/booking-invoice${bookingId ? `?bookingId=${bookingId}` : ""}`,
+                }).catch(() => toast.error("Could not export or share invoice."))
+              }
               className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 rounded-xl bg-[#1b2e4b] px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-[#243d64] active:scale-95 cursor-pointer"
             >
               <Download className="h-4 w-4" />

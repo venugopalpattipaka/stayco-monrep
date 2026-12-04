@@ -18,7 +18,7 @@ corepack pnpm run typecheck
 corepack pnpm test
 corepack pnpm --filter stayco-functions build
 npm run build:staging
-npx firebase deploy --project staging --only hosting,functions,firestore:rules,storage
+npx firebase deploy --project staging --only hosting:staging,functions,firestore:rules,storage
 ```
 
 Verify anonymously and as each role:
@@ -34,7 +34,7 @@ Verify anonymously and as each role:
 
 ```powershell
 npm run build:production
-npx firebase deploy --project production --only hosting,functions,firestore:rules,storage
+npx firebase deploy --project production --only hosting:production,functions,firestore:rules,storage
 ```
 
 Deploy production only after staging verification is recorded. Run the existing-image migration from the admin dashboard after confirming the R2 report completes successfully. Do not delete Firebase originals until the report shows verified R2 objects and zero migration errors.

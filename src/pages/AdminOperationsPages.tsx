@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type ReactNode, type FormEvent } from "re
 import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
 import { callAdminWorkspace } from "@/services/operationsService";
 import { ColumnDef, ReusableTable } from "@/components/common/table";
+import { exportTextFile, getPublicSiteOrigin, printOrShareSummary } from "@/platform";
 import {
   AlertCircle,
   ArrowLeft,
@@ -333,7 +334,13 @@ export function AdminBookingsPage() {
           </label>
           <button
             type="button"
-            onClick={() => window.print()}
+            onClick={() =>
+              void printOrShareSummary({
+                title: "StayCo Admin Bookings",
+                text: `Bookings report (${rows.length} entries)`,
+                url: `${getPublicSiteOrigin()}/admin/bookings`,
+              })
+            }
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-xs hover:bg-slate-50"
           >
             <Printer className="h-3.5 w-3.5 text-slate-400" />
@@ -1164,7 +1171,13 @@ function FinanceTable({
           </button>
           <button
             type="button"
-            onClick={() => window.print()}
+            onClick={() =>
+              void printOrShareSummary({
+                title: `StayCo Admin ${refund ? "Refunds" : "Payments"}`,
+                text: `${refund ? "Refunds" : "Payments"} report (${rows.length} entries)`,
+                url: `${getPublicSiteOrigin()}/admin/${refund ? "refunds" : "payments"}`,
+              })
+            }
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-xs hover:bg-slate-50"
           >
             <Printer className="h-3.5 w-3.5 text-slate-400" />
@@ -1355,12 +1368,12 @@ export function AdminPayoutsPage() {
     const csv = [fields, ...values]
       .map((line) => line.map((value) => `"${String(value ?? "").replace(/"/g, '""')}"`).join(","))
       .join("\r\n");
-    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `stayco-payout-report-${new Date().toISOString().slice(0, 10)}.csv`;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    void exportTextFile({
+      fileName: `stayco-payout-report-${new Date().toISOString().slice(0, 10)}.csv`,
+      content: csv,
+      mimeType: "text/csv;charset=utf-8",
+      title: "StayCo Payout Report CSV",
+    });
   }
 
   return (
@@ -1865,12 +1878,12 @@ export function AdminReportsPage() {
           .join(","),
       )
       .join("\r\n");
-    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `stayco-${data.period}-report.csv`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    void exportTextFile({
+      fileName: `stayco-${data.period}-report.csv`,
+      content: csv,
+      mimeType: "text/csv;charset=utf-8",
+      title: `StayCo ${data.period} Report CSV`,
+    });
   }
 
   return (

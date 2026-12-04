@@ -24,6 +24,14 @@ import {
   firebaseFunctions,
 } from "@/lib/firebase";
 import { httpsCallable } from "firebase/functions";
+import {
+  confirmPhoneOtpNative,
+  isNativePlatform,
+  sendPhoneOtpNative,
+  signInWithGoogleNative,
+  signOutNative,
+  unregisterNativePushNotifications,
+} from "@/platform";
 
 export type AuthMethod = "email" | "google" | "phone";
 export type ProfileDetails = {
@@ -162,7 +170,9 @@ export async function verifyEmailOtp(email: string, code: string) {
 export async function signInWithGoogle() {
   required();
   if (!isGoogleAuthEnabled) throw new Error("Google sign-in is not enabled for this environment.");
-  const user = (await signInWithPopup(firebaseAuth!, new GoogleAuthProvider())).user;
+  const user = isNativePlatform()
+    ? await signInWithGoogleNative(firebaseAuth!)
+    : (await signInWithPopup(firebaseAuth!, new GoogleAuthProvider())).user;
   await createUserDocument(user);
   return user;
 }
@@ -170,6 +180,10 @@ export async function sendPhoneSignUpCode(phoneNumber: string, containerId: stri
   required();
   if (!isPhoneAuthEnabled)
     throw new Error("Mobile sign-up is not configured for this environment.");
+  if (isNativePlatform()) {
+    await sendPhoneOtpNative(phoneNumber);
+    return;
+  }
   phoneVerifier?.clear();
   phoneVerifier = new RecaptchaVerifier(firebaseAuth!, containerId, { size: "invisible" });
   try {
@@ -190,6 +204,12 @@ export async function sendPhoneSignUpCode(phoneNumber: string, containerId: stri
   }
 }
 export async function confirmPhoneSignUp(code: string, displayName?: string) {
+  if (isNativePlatform()) {
+    required();
+    const user = await confirmPhoneOtpNative(firebaseAuth!, code);
+    await createUserDocument(user, displayName);
+    return user;
+  }
   if (!phoneConfirmation) throw new Error("Request a new verification code before continuing.");
   const credential = await phoneConfirmation.confirm(code);
   await createUserDocument(credential.user, displayName);
@@ -209,6 +229,8 @@ export async function sendVerification() {
 }
 export async function signOutUser() {
   required();
+  await unregisterNativePushNotifications();
+  await signOutNative();
   await signOut(firebaseAuth!);
 }
 export async function getProfileDetails(): Promise<

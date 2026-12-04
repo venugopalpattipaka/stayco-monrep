@@ -31,6 +31,7 @@ export { requestEmailOtp, verifyEmailOtp } from "./authOtp.js";
 export { hostPayouts } from "./payouts.js";
 export {
   deliverNotificationOutboxJob,
+  sendMobilePushOnNotificationCreate,
   sendTestWhatsAppNotification,
   sendTestEmailNotification,
 } from "./notifications/index.js";

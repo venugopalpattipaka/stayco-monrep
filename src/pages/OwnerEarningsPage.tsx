@@ -3,6 +3,8 @@ import { OwnerShell } from "@/layouts/OwnerShell";
 import { getHostPayoutStatement, type HostPayoutStatement } from "@/services/payoutService";
 import { useEffect, useMemo, useState } from "react";
 import { ColumnDef, ReusableTable } from "@/components/common/table";
+import { exportTextFile, getPublicSiteOrigin, printOrShareSummary } from "@/platform";
+import { toast } from "sonner";
 import {
   AlertCircle,
   Building,
@@ -147,12 +149,12 @@ export function OwnerEarningsPage() {
         row.map((value) => `"${String(value ?? "").replace(/"/g, '""')}"`).join(","),
       )
       .join("\r\n");
-    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `StayCo-Payout-${statement.receiptNumber}.csv`;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    void exportTextFile({
+      fileName: `StayCo-Payout-${statement.receiptNumber}.csv`,
+      content: csv,
+      mimeType: "text/csv;charset=utf-8",
+      title: `StayCo Payout Statement ${statement.receiptNumber}`,
+    }).catch(() => toast.error("Could not export payout statement."));
   }
 
   return (
@@ -293,7 +295,13 @@ export function OwnerEarningsPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => window.print()}
+                  onClick={() =>
+                    void printOrShareSummary({
+                      title: `StayCo Payout Statement - ${statement.receiptNumber}`,
+                      text: `Payout statement ${statement.receiptNumber} · Net payout ${money(Number(statement.totals.net))}`,
+                      url: `${getPublicSiteOrigin()}/host/earnings`,
+                    }).catch(() => toast.error("Could not print or share statement."))
+                  }
                   className="inline-flex min-h-[40px] w-full sm:w-auto justify-center items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 shadow-xs transition hover:bg-slate-50 active:scale-98"
                 >
                   <Printer className="h-3.5 w-3.5" />

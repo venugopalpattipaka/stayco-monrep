@@ -3,6 +3,7 @@ import { Modal } from "@/components/Modal";
 import { toast } from "sonner";
 import { Copy, Check, ShieldCheck, UserCheck, AlertCircle } from "lucide-react";
 import { inviteStaff } from "@/services/propertyStaffService";
+import { getPublicSiteOrigin, shareLinkOrCopy } from "@/platform";
 import {
   DEFAULT_SUPERVISOR_PERMISSIONS,
   type PropertyPermission,
@@ -115,7 +116,7 @@ export function AddStaffModal({
         permissions: selectedPermissions,
       });
 
-      const inviteUrl = `${window.location.origin}/invitation/accept?id=${res.invitationId}&token=${res.rawToken}`;
+      const inviteUrl = `${getPublicSiteOrigin()}/invitation/accept?id=${res.invitationId}&token=${res.rawToken}`;
       setCreatedInvite({
         invitationId: res.invitationId,
         rawToken: res.rawToken,
@@ -133,10 +134,19 @@ export function AddStaffModal({
 
   const copyInviteLink = () => {
     if (!createdInvite) return;
-    navigator.clipboard.writeText(createdInvite.inviteUrl);
-    setCopied(true);
-    toast.success("Invitation link copied to clipboard!");
-    setTimeout(() => setCopied(false), 3000);
+    void shareLinkOrCopy({
+      title: `StayCo Supervisor Invitation - ${propertyName}`,
+      text: `Accept your StayCo supervisor invitation for ${propertyName}`,
+      url: createdInvite.inviteUrl,
+    })
+      .then((outcome) => {
+        if (outcome === "copied") {
+          setCopied(true);
+          toast.success("Invitation link copied to clipboard!");
+          setTimeout(() => setCopied(false), 3000);
+        }
+      })
+      .catch(() => toast.error("Could not share invitation link."));
   };
 
   return (

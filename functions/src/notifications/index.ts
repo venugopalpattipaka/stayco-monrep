@@ -1,8 +1,11 @@
 import { onSchedule } from "firebase-functions/scheduler";
+import { onDocumentCreated } from "firebase-functions/firestore";
 import { onCall, HttpsError } from "firebase-functions/https";
 import { getFirestore } from "firebase-admin/firestore";
+import { warn } from "firebase-functions/logger";
 import { allNotificationSecrets } from "./secrets.js";
 import { deliverAllPendingNotifications } from "./notificationService.js";
+import { dispatchMobilePushForNotification } from "./pushProvider.js";
 import { sendBookingWhatsApp } from "./whatsappProvider.js";
 import { sendBookingEmail } from "./emailProvider.js";
 import type { BookingNotificationContext, NotificationRecipient } from "./types.js";
@@ -15,7 +18,32 @@ export * from "./templates.js";
 export * from "./emailProvider.js";
 export * from "./whatsappProvider.js";
 export * from "./smsProvider.js";
+export * from "./pushProvider.js";
 export * from "./notificationService.js";
+
+/** Dispatches FCM/APNs push notifications whenever an in-app notification document is created */
+export const sendMobilePushOnNotificationCreate = onDocumentCreated(
+  {
+    document: "notifications/{notificationId}",
+    region,
+  },
+  async (event) => {
+    const snapshot = event.data;
+    if (!snapshot) return;
+    try {
+      await dispatchMobilePushForNotification(
+        getFirestore(),
+        snapshot.id,
+        snapshot.data() as Record<string, unknown>,
+      );
+    } catch (error) {
+      warn("Unhandled mobile push trigger error", {
+        notificationId: snapshot.id,
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  },
+);
 
 /** Scheduled worker to process pending notification outbox items and retries */
 export const deliverNotificationOutboxJob = onSchedule(
