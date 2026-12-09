@@ -7,7 +7,9 @@ import {
 } from "@/services/operationsService";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { AdminManualCreateModal } from "@/components/AdminManualCreateModal";
+import { AdminPropertyEditModal } from "@/components/AdminPropertyEditModal";
 import { AdminStaffCreateModal } from "@/components/AdminStaffCreateModal";
+import { toast } from "sonner";
 import AdminEmailTest from "@/components/AdminEmailTest";
 import { Modal } from "@/components/Modal";
 import { isStaffRole, roleLabel } from "@/lib/roles";
@@ -25,6 +27,8 @@ import {
   Edit3,
   ExternalLink,
   Filter,
+  Globe,
+  PauseCircle,
   Plus,
   RefreshCw,
   Search,
@@ -114,6 +118,7 @@ export function AdminPage({
   const [busy, setBusy] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [modalMode, setModalMode] = useState<"property" | "owner" | "staff" | null>(null);
+  const [editingProperty, setEditingProperty] = useState<RecordRow | null>(null);
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
   const [actionNote, setActionNote] = useState("");
   const [approvers, setApprovers] = useState<Record<string, string>>({});
@@ -419,14 +424,14 @@ export function AdminPage({
               }
               className="inline-flex items-center gap-1.5 text-[#1b2e4b] hover:underline"
             >
-              <span className="font-semibold">
+              <span className="font-semibold line-clamp-1">
                 {String(
                   collectionName === "ownerApplications"
                     ? (submittedProperty(row.data).name ?? "Property application")
                     : (row.data.name ?? row.data.title ?? row.id),
                 )}
               </span>
-              <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+              <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
             </Link>
           ) : (
             <span className="font-semibold text-slate-900">
@@ -443,14 +448,14 @@ export function AdminPage({
           const hasPendingChanges =
             collectionName === "properties" && row.data.pendingChangeStatus === "submitted";
           return (
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <StatusBadge
                 status={String(
                   row.data.status ?? row.data.paymentStatus ?? row.data.role ?? "-",
                 )}
               />
               {hasPendingChanges && (
-                <span className="inline-flex items-center gap-1 rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-900">
+                <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-900">
                   Changes pending
                 </span>
               )}
@@ -486,7 +491,7 @@ export function AdminPage({
         id: "approvedBy",
         header: "Approved by",
         cell: ({ row }) => (
-          <span className="inline-flex items-center gap-1 rounded-md bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-600 border border-slate-200">
+          <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-md border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-medium text-slate-600">
             {String(
               approvers[row.id] ??
                 row.data.approvedByName ??
@@ -501,9 +506,7 @@ export function AdminPage({
       id: "controls",
       header: "Controls",
       cell: ({ row }) =>
-        renderControls(collectionName, row, busy, requestAction, (p) =>
-          navigate(`/admin/properties/${p.id}/edit`),
-        ),
+        renderControls(collectionName, row, busy, requestAction, (p) => setEditingProperty(p)),
     });
 
     return cols;
@@ -722,6 +725,25 @@ export function AdminPage({
       </div>
 
       {/* Modals */}
+      {editingProperty && (
+        <AdminPropertyEditModal
+          property={editingProperty}
+          onClose={() => setEditingProperty(null)}
+          onSaved={(updatedFields) => {
+            if (updatedFields) {
+              setRecords((current) =>
+                current.map((item) =>
+                  item.id === editingProperty.id
+                    ? { ...item, data: { ...item.data, ...updatedFields } }
+                    : item,
+                ),
+              );
+            }
+            toast.success("Property updated!");
+          }}
+        />
+      )}
+
       {modalMode &&
         (modalMode === "staff" ? (
           <AdminStaffCreateModal
@@ -817,6 +839,41 @@ function tableLabels(collectionName: string, directory?: UserDirectory) {
   return ["Record", "Status", "Details", "Controls"];
 }
 
+function ActionIconButton({
+  tooltip,
+  disabled,
+  onClick,
+  className,
+  children,
+}: {
+  tooltip: string;
+  disabled?: boolean;
+  onClick: () => void;
+  className: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="group/tip relative inline-flex">
+      <button
+        type="button"
+        disabled={disabled}
+        title={tooltip}
+        aria-label={tooltip}
+        onClick={onClick}
+        className={`grid h-8 w-8 place-items-center rounded-lg border transition outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] disabled:cursor-not-allowed disabled:opacity-50 ${className}`}
+      >
+        {children}
+      </button>
+      <span
+        role="tooltip"
+        className="pointer-events-none invisible absolute bottom-[calc(100%+6px)] right-0 z-30 whitespace-nowrap rounded-md bg-slate-900 px-2 py-1 text-[10px] font-semibold text-white opacity-0 shadow-md transition-opacity duration-150 group-hover/tip:visible group-hover/tip:opacity-100 group-focus-within/tip:visible group-focus-within/tip:opacity-100"
+      >
+        {tooltip}
+      </span>
+    </div>
+  );
+}
+
 function renderControls(
   collectionName: string,
   record: RecordRow,
@@ -832,6 +889,7 @@ function renderControls(
   const disabled = busy === record.id;
   if (collectionName === "properties") {
     const propertyStatus = String(record.data.status ?? "");
+    const isVerified = record.data.verificationStatus === "verified";
     const reviewTarget =
       propertyStatus === "draft"
         ? "under_review"
@@ -842,80 +900,93 @@ function renderControls(
       propertyStatus === "draft"
         ? "Send to review"
         : reviewTarget === "rejected"
-          ? "Reject"
-          : "Approve";
+          ? "Reject property"
+          : "Approve property";
     const publicationTarget = propertyStatus === "published" ? "suspended" : "published";
-    const publicationLabel = publicationTarget === "suspended" ? "Suspend" : "Publish";
+    const publicationLabel =
+      publicationTarget === "suspended" ? "Suspend property" : "Publish property";
 
     return (
-      <div className="flex flex-wrap items-center gap-1.5">
-        <button
-          type="button"
+      <div className="flex flex-nowrap items-center gap-1.5">
+        <ActionIconButton
+          tooltip={isVerified ? "Verified — click to unverify" : "Mark as verified"}
           disabled={disabled}
           onClick={() =>
             requestAction(
               record.id,
               "property_verify",
-              record.data.verificationStatus === "verified" ? "unverified" : "verified",
+              isVerified ? "unverified" : "verified",
             )
           }
-          className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 transition hover:bg-emerald-100 disabled:opacity-50"
+          className={
+            isVerified
+              ? "border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+              : "border-slate-200 bg-white text-slate-500 hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700"
+          }
         >
-          <ShieldCheck className="h-3 w-3" />
-          <span>{record.data.verificationStatus === "verified" ? "Unverify" : "Mark verified"}</span>
-        </button>
+          <ShieldCheck className="h-4 w-4" />
+        </ActionIconButton>
 
         {propertyStatus !== "published" && (
-          <button
-            type="button"
+          <ActionIconButton
+            tooltip={reviewLabel}
             disabled={disabled}
             onClick={() =>
               requestAction(record.id, "property_status", reviewTarget, reviewTarget === "rejected")
             }
-            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition disabled:opacity-50 ${
+            className={
               reviewTarget === "rejected"
                 ? "border-rose-200 bg-rose-50 text-rose-700 hover:bg-rose-100"
-                : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
-            }`}
+                : "border-slate-200 bg-white text-slate-600 hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700"
+            }
           >
-            <span>{reviewLabel}</span>
-          </button>
+            {reviewTarget === "rejected" ? (
+              <XCircle className="h-4 w-4" />
+            ) : reviewTarget === "under_review" ? (
+              <Clock className="h-4 w-4" />
+            ) : (
+              <CheckCircle2 className="h-4 w-4" />
+            )}
+          </ActionIconButton>
         )}
 
         {record.data.pendingChangeStatus === "submitted" && (
-          <button
-            type="button"
+          <ActionIconButton
+            tooltip="Approve pending host changes"
             disabled={disabled}
             onClick={() => requestAction(record.id, "property_update", "approve_changes")}
-            className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-500 px-2.5 py-1 text-[11px] font-bold text-white transition hover:bg-amber-600 disabled:opacity-50"
+            className="border-amber-400 bg-amber-500 text-white hover:bg-amber-600"
           >
-            <span>Approve changes</span>
-          </button>
+            <CheckCircle2 className="h-4 w-4" />
+          </ActionIconButton>
         )}
 
-        <button
-          type="button"
+        <ActionIconButton
+          tooltip="Edit property"
           disabled={disabled}
           onClick={() => onEdit(record)}
-          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
+          className="border-slate-200 bg-white text-slate-600 hover:border-[#1b2e4b] hover:bg-slate-50 hover:text-[#1b2e4b]"
         >
-          <Edit3 className="h-3 w-3 text-slate-400" />
-          <span>Edit</span>
-        </button>
+          <Edit3 className="h-4 w-4" />
+        </ActionIconButton>
 
         {["approved", "published", "suspended"].includes(propertyStatus) && (
-          <button
-            type="button"
+          <ActionIconButton
+            tooltip={publicationLabel}
             disabled={disabled}
             onClick={() => requestAction(record.id, "property_status", publicationTarget)}
-            className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition disabled:opacity-50 ${
+            className={
               publicationTarget === "suspended"
-                ? "border-rose-200 bg-white text-rose-700 hover:bg-rose-50"
-                : "border-blue-200 bg-white text-blue-700 hover:bg-blue-50"
-            }`}
+                ? "border-rose-200 bg-white text-rose-600 hover:bg-rose-50"
+                : "border-blue-200 bg-white text-blue-600 hover:bg-blue-50"
+            }
           >
-            <span>{publicationLabel}</span>
-          </button>
+            {publicationTarget === "suspended" ? (
+              <PauseCircle className="h-4 w-4" />
+            ) : (
+              <Globe className="h-4 w-4" />
+            )}
+          </ActionIconButton>
         )}
       </div>
     );

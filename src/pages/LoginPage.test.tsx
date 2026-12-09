@@ -6,6 +6,7 @@ import { MemoryRouter } from "react-router-dom";
 
 const mocks = vi.hoisted(() => {
   const sendEmailOtp = vi.fn().mockResolvedValue(undefined);
+  const sendPhoneSignUpCode = vi.fn().mockResolvedValue("code_sent");
   const verifyEmailOtp = vi.fn().mockResolvedValue({
     user: { uid: "user-123" },
     isNewUser: false,
@@ -14,7 +15,7 @@ const mocks = vi.hoisted(() => {
   const signInWithGoogle = vi.fn().mockResolvedValue({
     uid: "google-user-123",
   });
-  return { sendEmailOtp, verifyEmailOtp, signInWithGoogle };
+  return { sendEmailOtp, sendPhoneSignUpCode, verifyEmailOtp, signInWithGoogle };
 });
 
 vi.mock("@/features/auth/AuthProvider", () => ({
@@ -29,11 +30,12 @@ vi.mock("@/features/auth/AuthProvider", () => ({
 
 vi.mock("@/lib/firebase", () => ({
   isGoogleAuthEnabled: true,
-  isPhoneAuthEnabled: false,
+  isPhoneAuthEnabled: true,
 }));
 
 vi.mock("@/services/authService", () => ({
   sendEmailOtp: mocks.sendEmailOtp,
+  sendPhoneSignUpCode: mocks.sendPhoneSignUpCode,
   verifyEmailOtp: mocks.verifyEmailOtp,
   signInWithGoogle: mocks.signInWithGoogle,
   readableAuthError: (e: any) => (e instanceof Error ? e.message : "Error"),
@@ -149,5 +151,50 @@ describe("LoginPage", () => {
     await waitFor(() => {
       expect(mocks.signInWithGoogle).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it("clears identifier input when switching between Mobile and Email tabs", () => {
+    render(
+      createElement(
+        MemoryRouter,
+        { initialEntries: ["/login"] },
+        createElement(LoginPage),
+      ),
+    );
+
+    const mobileTab = screen.getByRole("button", { name: /^mobile$/i });
+    fireEvent.click(mobileTab);
+
+    const phoneInput = screen.getByPlaceholderText(/98765 43210/i) as HTMLInputElement;
+    fireEvent.change(phoneInput, { target: { value: "9876543210" } });
+    expect(phoneInput.value).toBe("9876543210");
+
+    const emailTab = screen.getByRole("button", { name: /^email$/i });
+    fireEvent.click(emailTab);
+
+    const emailInput = screen.getByPlaceholderText(/name@example.com/i) as HTMLInputElement;
+    expect(emailInput.value).toBe("");
+  });
+
+  it("normalizes Indian phone numbers to E.164 when sending phone OTP", async () => {
+    render(
+      createElement(
+        MemoryRouter,
+        { initialEntries: ["/login"] },
+        createElement(LoginPage),
+      ),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /^mobile$/i }));
+    const phoneInput = screen.getByPlaceholderText(/98765 43210/i);
+    fireEvent.change(phoneInput, { target: { value: "09876543210" } });
+
+    fireEvent.click(screen.getByRole("button", { name: /continue with mobile/i }));
+
+    await waitFor(() => {
+      expect(mocks.sendPhoneSignUpCode).toHaveBeenCalledWith("+919876543210", "phone-recaptcha");
+    });
+
+    expect(await screen.findByText(/enter the 6-digit code/i)).toBeDefined();
   });
 });

@@ -2,6 +2,8 @@ import { EmptyState } from "@/components/EmptyState";
 import { ErrorState } from "@/components/ErrorState";
 import { PropertyCard } from "@/components/PropertyCard";
 import { PropertyCardSkeleton } from "@/components/ui/PropertyCardSkeleton";
+import { MobilePropertyCard } from "@/mobile/MobilePropertyCard";
+import { isNativePlatform } from "@/platform";
 import type { Property, ViewMode } from "@/types/property";
 import { Calendar } from "lucide-react";
 
@@ -111,6 +113,16 @@ export function PropertyGrid({
       />
     );
   }
+  if (isNativePlatform()) {
+    return (
+      <div className="grid gap-4">
+        {properties.map((property) => (
+          <MobilePropertyCard key={property.id} property={property} search={propertySearch} />
+        ))}
+      </div>
+    );
+  }
+
   return (
     <div className={view === "list" ? "grid gap-6" : "grid gap-6 md:grid-cols-2 xl:grid-cols-3"}>
       {properties.map((property) => (

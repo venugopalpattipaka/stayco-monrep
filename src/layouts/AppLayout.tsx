@@ -5,7 +5,8 @@ import { Seo } from "@/components/Seo";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { firestore } from "@/lib/firebase";
 import { isStaffRole } from "@/lib/roles";
-import { initMobileLifecycle, registerNativePushNotifications } from "@/platform";
+import { initMobileLifecycle, isNativePlatform, registerNativePushNotifications } from "@/platform";
+import { MobileAppShell } from "@/mobile/MobileAppShell";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
@@ -16,7 +17,7 @@ export function AppLayout() {
   const { user, isLoading, profileComplete, roles } = useAuth();
   const pathnameRef = useRef(location.pathname);
   pathnameRef.current = location.pathname;
-  const networkInitializedRef = useRef(false);
+  const lastConnectedRef = useRef<boolean | null>(null);
 
   useEffect(() => {
     return initMobileLifecycle({
@@ -26,15 +27,23 @@ export function AppLayout() {
       },
       canGoBack: () => pathnameRef.current !== "/" && window.history.length > 1,
       onNetworkChange: (connected) => {
-        if (!networkInitializedRef.current) {
-          networkInitializedRef.current = true;
-          if (!connected) toast.warning("You appear to be offline.");
+        if (lastConnectedRef.current === null) {
+          lastConnectedRef.current = connected;
+          if (!connected) {
+            toast.warning("You appear to be offline.", { id: "network-status" });
+          }
           return;
         }
+        if (connected === lastConnectedRef.current) {
+          return;
+        }
+        lastConnectedRef.current = connected;
         if (!connected) {
-          toast.warning("Connection lost. Some actions require internet.");
+          toast.warning("Connection lost. Some actions require internet.", {
+            id: "network-status",
+          });
         } else {
-          toast.success("Back online.");
+          toast.success("Back online.", { id: "network-status" });
         }
       },
     });
@@ -62,18 +71,47 @@ export function AppLayout() {
   const returnTo = `${location.pathname}${location.search}${location.hash}`;
 
   useLayoutEffect(() => {
-    window.scrollTo(0, 0);
-  }, [location.pathname]);
+    window.scrollTo({ top: 0, left: 0, behavior: "instant" as ScrollBehavior });
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+  }, [location.pathname, location.search]);
 
   // Dedicated workspaces (Admin & Host Partner Portal) provide their own self-contained
   // top navigation, sidebar, and breadcrumbs. They must not inherit the public site's
   // Header or Footer, preventing duplicated navigation bars.
   if (isDedicatedWorkspace) {
+    const mobileAccountPage = isNativePlatform() && isAccountWorkspace;
     return (
-      <div data-app-shell="true" className="h-app-shell overflow-hidden bg-slate-50 text-[var(--color-charcoal)]">
+      <div
+        data-app-shell={mobileAccountPage ? undefined : "true"}
+        className={
+          mobileAccountPage
+            ? "min-h-[100dvh] bg-[var(--color-page)] text-[var(--color-charcoal)]"
+            : "h-app-shell overflow-hidden bg-slate-50 text-[var(--color-charcoal)]"
+        }
+      >
         <Seo />
         <Outlet />
       </div>
+    );
+  }
+
+  if (isNativePlatform()) {
+    return (
+      <>
+        <Seo />
+        <WishlistIntentHandler />
+        <MobileAppShell>
+          {needsProfileCompletion ? (
+            <Navigate
+              to={`/account/profile?onboarding=1&redirect=${encodeURIComponent(returnTo)}`}
+              replace
+            />
+          ) : (
+            <Outlet />
+          )}
+        </MobileAppShell>
+      </>
     );
   }
 

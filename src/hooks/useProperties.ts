@@ -1,4 +1,4 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { publicPropertyRepository } from "@/services/propertyService";
 import { queryKeys } from "@/services/api/query-keys";
 import type { Property } from "@/types/property";
@@ -16,13 +16,27 @@ export function useFeaturedProperties(count = 4) {
 
 /**
  * React Query hook for fetching a single property by its slug.
+ * Hydrates immediately from cached featured listings when available so transitions are instant.
  */
 export function usePropertyDetail(slug: string) {
+  const queryClient = useQueryClient();
+
   return useQuery({
     queryKey: queryKeys.properties.detail(slug),
     queryFn: async () => {
       if (!slug) return null;
       return publicPropertyRepository.getBySlug(slug);
+    },
+    placeholderData: () => {
+      if (!slug) return undefined;
+      const featuredEntries = queryClient.getQueriesData<Property[]>({
+        queryKey: ["properties", "featured"],
+      });
+      for (const [, list] of featuredEntries) {
+        const hit = list?.find((item) => item.slug === slug || item.id === slug);
+        if (hit) return hit;
+      }
+      return undefined;
     },
     enabled: Boolean(slug),
     staleTime: 5 * 60 * 1000,

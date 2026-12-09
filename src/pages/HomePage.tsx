@@ -1,6 +1,8 @@
 import { SearchBar } from "@/components/SearchBar";
 import { FeaturedProperties } from "@/features/home/components/FeaturedProperties";
 import { useFeaturedProperties } from "@/hooks/useProperties";
+import { MobileHomePage } from "@/mobile/MobileHomePage";
+import { isNativePlatform } from "@/platform";
 import { useStayTypes } from "@/services/stayTypes";
 import { defaultSearchFilters, filtersToSearchParams } from "@/utils/searchParams";
 import { useEffect, useState } from "react";
@@ -42,6 +44,13 @@ const faqs = [
   ],
 ];
 export function HomePage() {
+  if (isNativePlatform()) {
+    return <MobileHomePage />;
+  }
+  return <WebHomePage />;
+}
+
+function WebHomePage() {
   const navigate = useNavigate();
   const { data: featuredData, isLoading: featuredLoading } = useFeaturedProperties(4);
   const featured = featuredData ?? [];

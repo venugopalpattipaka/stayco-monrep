@@ -54,6 +54,7 @@ type OwnerBooking = {
   };
   specialRequests?: string;
   estimatedArrivalTime?: string;
+  selectedAddOns?: Array<{ id?: string; title: string; quantity: number; amount: number }>;
   checkedIn?: boolean;
 };
 
@@ -617,15 +618,28 @@ export function OwnerBookingsPage() {
                       </div>
                     </div>
 
-                    {(booking.specialRequests || booking.estimatedArrivalTime) && (
-                      <div className="mt-3.5 rounded-xl bg-amber-50/70 border border-amber-200/80 p-3 text-xs text-slate-800">
+                    {(booking.specialRequests || booking.estimatedArrivalTime || (booking.selectedAddOns && booking.selectedAddOns.length > 0)) && (
+                      <div className="mt-3.5 rounded-xl bg-amber-50/70 border border-amber-200/80 p-3 text-xs text-slate-800 space-y-1.5">
+                        {booking.selectedAddOns && booking.selectedAddOns.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-bold text-amber-900">Booked Add-ons:</span>
+                            {booking.selectedAddOns.map((addon, idx) => (
+                              <span
+                                key={`${addon.title}-${idx}`}
+                                className="inline-flex items-center rounded-md bg-white px-2 py-0.5 text-[11px] font-semibold text-[#1b2e4b] border border-amber-200"
+                              >
+                                {addon.title}{addon.quantity > 1 ? ` × ${addon.quantity}` : ""} (₹{Number(addon.amount || 0).toLocaleString("en-IN")})
+                              </span>
+                            ))}
+                          </div>
+                        )}
                         {booking.estimatedArrivalTime && (
                           <p className="font-semibold text-amber-900">
                             Estimated Arrival: <span className="font-bold text-slate-900">{booking.estimatedArrivalTime}</span>
                           </p>
                         )}
                         {booking.specialRequests && (
-                          <p className="mt-1 text-slate-700">
+                          <p className="text-slate-700">
                             <span className="font-bold text-amber-900">Special Request: </span>
                             <span className="italic">&ldquo;{booking.specialRequests}&rdquo;</span>
                           </p>

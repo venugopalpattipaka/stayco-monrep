@@ -1,4 +1,5 @@
 import type { Property } from "@/types/property";
+import { ADDON_TEMPLATES } from "../../functions/src/domain/addOns";
 
 const image = (id: string) => `https://images.unsplash.com/${id}?auto=format&fit=crop&w=1400&q=85`;
 
@@ -29,6 +30,7 @@ export const properties: Property[] = [
       "A calm base just beyond Udaipur's busier lanes. Gather around the courtyard in the evening, cook at an easy pace, and use the home as a comfortable starting point for nearby lake walks.",
     highlights: ["Private pool", "Courtyard dining", "Good for family groups"],
     amenities: ["Wi-Fi", "Air conditioning", "Kitchen", "Parking", "Pool"],
+    addOns: [ADDON_TEMPLATES[2], ADDON_TEMPLATES[4], ADDON_TEMPLATES[5], ADDON_TEMPLATES[7]],
     houseRules: [
       "No events or parties",
       "Quiet hours after 10 pm",
@@ -75,6 +77,7 @@ export const properties: Property[] = [
       "Tucked into a green imagined setting, this cottage is planned around a simple, restful rhythm. The deck gives you a quiet place for tea, reading, or a remote-work morning before heading out to explore.",
     highlights: ["Forest-facing deck", "Tea setup", "Near walking trails"],
     amenities: ["Wi-Fi", "Parking", "Bonfire area", "Tea setup"],
+    addOns: [ADDON_TEMPLATES[0], ADDON_TEMPLATES[2], ADDON_TEMPLATES[6]],
     houseRules: [
       "No smoking indoors",
       "Please respect the surrounding quiet",
@@ -121,6 +124,7 @@ export const properties: Property[] = [
       "This private farmstay balances generous shared spaces with simple outdoor time. It suits a group that wants to cook, rest, and keep the weekend largely self-contained.",
     highlights: ["Large lawn", "Outdoor meals", "Board games"],
     amenities: ["Wi-Fi", "Kitchen", "Parking", "Air conditioning", "Garden"],
+    addOns: [ADDON_TEMPLATES[0], ADDON_TEMPLATES[1], ADDON_TEMPLATES[3], ADDON_TEMPLATES[2]],
     houseRules: [
       "No loud music outdoors",
       "Please leave the lawn clear after use",

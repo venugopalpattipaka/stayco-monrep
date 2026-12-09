@@ -56,6 +56,13 @@ type LiveBookingData = {
     taxes?: number;
     discount?: number;
   };
+  selectedAddOns?: Array<{
+    id?: string;
+    title: string;
+    unitPrice?: number;
+    quantity: number;
+    amount: number;
+  }>;
 };
 
 type LivePropertyData = {
@@ -299,6 +306,18 @@ export default function GuestBookingInvoice() {
         amount: liveBooking.quote.cleaning,
       });
       subtotal += liveBooking.quote.cleaning;
+    }
+
+    if (liveBooking.selectedAddOns && liveBooking.selectedAddOns.length > 0) {
+      for (const addon of liveBooking.selectedAddOns) {
+        invoiceLines.push({
+          description: `Add-on: ${addon.title}`,
+          quantity: addon.quantity || 1,
+          rate: addon.unitPrice ?? Math.round(addon.amount / Math.max(1, addon.quantity || 1)),
+          amount: addon.amount,
+        });
+        subtotal += addon.amount;
+      }
     }
 
     if (liveBooking.quote?.taxes) {

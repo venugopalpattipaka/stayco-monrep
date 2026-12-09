@@ -1,6 +1,7 @@
 import { firebaseFunctions, isFirebaseConfigured } from "@/lib/firebase";
 import { launchRazorpayCheckout, preloadRazorpaySdk } from "@/platform";
 import { httpsCallable } from "firebase/functions";
+import type { SelectedAddOnInput } from "../../functions/src/domain/addOns";
 
 export type GuestDetails = {
   fullName: string;
@@ -25,6 +26,7 @@ export async function startBooking(input: {
   specialRequests?: string;
   estimatedArrivalTime?: string;
   couponCode?: string;
+  selectedAddOns?: SelectedAddOnInput[];
 }) {
   if (!firebaseFunctions || !isFirebaseConfigured)
     throw new Error("Bookings need a configured Firebase project.");
@@ -41,6 +43,16 @@ export async function startBooking(input: {
     acceptedCancellation: true,
   });
   return result.data;
+}
+
+export async function resumeBookingPayment(bookingId: string): Promise<BookingStart> {
+  if (!firebaseFunctions || !isFirebaseConfigured)
+    throw new Error("Payments need a configured Firebase project.");
+  const callable = httpsCallable<{ bookingId: string }, BookingStart>(
+    firebaseFunctions,
+    "startBookingPayment",
+  );
+  return (await callable({ bookingId })).data;
 }
 
 export async function verifyBookingPayment(input: {
@@ -130,7 +142,7 @@ export async function openRazorpayCheckout(
   }
 
   try {
-    if (onProgress) onProgress("Verifying payment with StayCo...");
+    if (onProgress) onProgress("Confirming booking...");
     const verified = await verifyBookingPayment({
       bookingId: order.bookingId,
       razorpayOrderId: response.razorpay_order_id,

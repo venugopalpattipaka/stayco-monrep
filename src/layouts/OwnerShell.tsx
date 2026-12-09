@@ -3,9 +3,11 @@ import { isStaffRole } from "@/lib/roles";
 import { signOutUser } from "@/services/authService";
 import { NotificationCenter } from "@/components/NotificationCenter";
 import { getSupervisorAssignedProperties } from "@/services/propertyStaffService";
+import { isNativePlatform } from "@/platform";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, useNavigate, useLocation } from "react-router-dom";
 import {
+  ArrowLeft,
   BarChart3,
   BookmarkCheck,
   Building2,
@@ -211,7 +213,16 @@ export function OwnerShell({
     <div className="h-app-shell flex flex-col overflow-hidden bg-slate-50 text-slate-900 antialiased">
       {/* Top Navigation Bar */}
       <header className="safe-area-top min-h-16 shrink-0 z-40 flex w-full items-center justify-between border-b border-slate-200 bg-white/95 px-4 backdrop-blur-md lg:px-6">
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5">
+          {isNativePlatform() ? (
+            <Link
+              to="/"
+              aria-label="Back to StayCo Home"
+              className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 text-slate-700 transition hover:bg-slate-100 lg:hidden"
+            >
+              <ArrowLeft className="h-5 w-5" />
+            </Link>
+          ) : null}
           {/* Mobile menu trigger */}
           <button
             type="button"

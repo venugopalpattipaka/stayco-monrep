@@ -1,4 +1,5 @@
 import type { Timestamp } from "firebase/firestore";
+import type { BookingAddOnLine, PropertyAddOn } from "../../functions/src/domain/addOns";
 
 export type CustomerRole = "guest" | "owner" | "supervisor";
 export type StaffRole =
@@ -121,6 +122,7 @@ export type OwnerPropertyDraft = {
   beds: number;
   bathrooms: number;
   amenities: string[];
+  addOns?: PropertyAddOn[];
   houseRules: string[];
   checkIn: string;
   checkOut: string;
@@ -196,6 +198,8 @@ export type BookingDocument = FirestoreRecord & {
   checkIn: string;
   checkOut: string;
   totalAmount: number;
+  selectedAddOns?: BookingAddOnLine[];
+  addOnsTotal?: number;
   currency: "INR";
   paymentStatus: PaymentStatus;
   bookingMode: "request" | "instant";

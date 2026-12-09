@@ -77,16 +77,23 @@ export function initMobileLifecycle(options: {
     else handles.push(handle);
   });
 
-  // 4. Network connectivity monitoring
+  // 4. Network connectivity monitoring (deduplicated so Android capability changes don't spam online toasts)
   if (options.onNetworkChange) {
+    let lastConnected: boolean | null = null;
+    const emitNetworkStatus = (connected: boolean) => {
+      if (disposed || lastConnected === connected) return;
+      lastConnected = connected;
+      options.onNetworkChange?.(connected);
+    };
+
     void Network.getStatus()
       .then((status) => {
-        if (!disposed) options.onNetworkChange?.(status.connected);
+        emitNetworkStatus(status.connected);
       })
       .catch(() => undefined);
 
     void Network.addListener("networkStatusChange", (status) => {
-      options.onNetworkChange?.(status.connected);
+      emitNetworkStatus(status.connected);
     }).then((handle) => {
       if (disposed) void handle.remove();
       else handles.push(handle);

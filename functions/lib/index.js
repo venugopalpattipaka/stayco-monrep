@@ -4,7 +4,7 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.queueAdminHostEmails = exports.notifyPendingPropertyChanges = exports.queueAdminPropertyEmails = exports.deliverWorkflowEmails = exports.scheduleStayEmails = exports.queuePaymentEmails = exports.queueBookingEmails = exports.queueWelcomeEmails = exports.manageEmailTemplates = exports.sendAdminTestEmail = exports.serviceCities = exports.adminWorkspace = exports.ownerAvailabilityBlock = exports.inventoryCommand = exports.manageUnitCatalogue = exports.mediaUpload = exports.unitDetails = exports.getSupervisorBookings = exports.getSupervisorAssignedProperties = exports.recordSupervisorCheckOut = exports.recordSupervisorCheckIn = exports.reviewBookingApprovalRequest = exports.submitBookingApprovalRequest = exports.getOwnerApprovalRequests = exports.getOwnerStaffMembers = exports.updatePropertyStaffPermissions = exports.updatePropertyStaffStatus = exports.acceptPropertyStaffInvitation = exports.getStaffInvitationDetails = exports.invitePropertyStaff = exports.subscriptionTrialRemindersJob = exports.razorpaySubscriptionWebhook = exports.subscriptionAdminOperation = exports.cancelHostSubscription = exports.verifySubscriptionPayment = exports.subscriptionCheckout = exports.sendTestEmailNotification = exports.sendTestWhatsAppNotification = exports.sendMobilePushOnNotificationCreate = exports.deliverNotificationOutboxJob = exports.hostPayouts = exports.verifyEmailOtp = exports.requestEmailOtp = exports.checkInBooking = exports.couponCommand = exports.processIndividualRefunds = exports.individualBooking = exports.ownerUnitBookingControl = exports.assignGuestRecordId = exports.assignBookingReference = void 0;
-exports.adminOperation = exports.expireBookingHolds = exports.razorpayWebhook = exports.verifyBookingPayment = exports.decideBookingRequest = exports.createBooking = exports.quoteStay = exports.setUserRole = exports.createSupportCase = exports.assignOwnerRecordId = exports.assignPropertyRecordId = exports.queueAdminSupportEmails = void 0;
+exports.adminOperation = exports.expireBookingHolds = exports.razorpayWebhook = exports.startBookingPayment = exports.verifyBookingPayment = exports.decideBookingRequest = exports.createBooking = exports.quoteStay = exports.setUserRole = exports.createSupportCase = exports.assignOwnerRecordId = exports.assignPropertyRecordId = exports.queueAdminSupportEmails = void 0;
 exports.propertyPrefix = propertyPrefix;
 const app_1 = require("firebase-admin/app");
 const auth_1 = require("firebase-admin/auth");
@@ -21,6 +21,7 @@ const razorpay_1 = __importDefault(require("razorpay"));
 const zod_1 = require("zod");
 const logger_1 = require("firebase-functions/logger");
 const submittedUnits_js_1 = require("./domain/submittedUnits.js");
+const addOns_js_1 = require("./domain/addOns.js");
 const mediaMigration_js_1 = require("./mediaMigration.js");
 const unitBookingControl_js_1 = require("./unitBookingControl.js");
 const unitInventorySetup_js_1 = require("./unitInventorySetup.js");
@@ -40,6 +41,7 @@ Object.defineProperty(exports, "individualBooking", { enumerable: true, get: fun
 Object.defineProperty(exports, "processIndividualRefunds", { enumerable: true, get: function () { return individualBookingApi_js_2.processIndividualRefunds; } });
 var coupons_js_1 = require("./coupons.js");
 Object.defineProperty(exports, "couponCommand", { enumerable: true, get: function () { return coupons_js_1.couponCommand; } });
+const coupons_js_2 = require("./coupons.js");
 var checkIn_js_2 = require("./checkIn.js");
 Object.defineProperty(exports, "checkInBooking", { enumerable: true, get: function () { return checkIn_js_2.checkInBooking; } });
 var authOtp_js_1 = require("./authOtp.js");
@@ -209,6 +211,7 @@ const quoteSchema = zod_1.z.object({
     checkIn: zod_1.z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     checkOut: zod_1.z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     guests: zod_1.z.number().int().positive(),
+    selectedAddOns: addOns_js_1.selectedAddOnsSchema.optional(),
 });
 const businessIdCounters = "systemCounters";
 function propertyPrefix(name) {
@@ -498,6 +501,9 @@ exports.quoteStay = (0, https_1.onCall)({ region: "asia-south1" }, async (reques
     };
 });
 const bookingSchema = quoteSchema.extend({
+    couponCode: zod_1.z.string().trim().max(32).optional(),
+    specialRequests: zod_1.z.string().trim().max(2000).optional(),
+    estimatedArrivalTime: zod_1.z.string().trim().max(64).optional(),
     guestDetails: zod_1.z.object({
         fullName: zod_1.z.string().trim().min(2),
         email: zod_1.z.string().email(),
@@ -570,7 +576,7 @@ function event(db, bookingId, booking, fromStatus, toStatus, actorId, eventType,
 function inventoryReference(propertyId, date) {
     return (0, firestore_1.getFirestore)().collection("availabilityDays").doc(`${propertyId}_${date}`);
 }
-async function calculateBookingQuote(property, input) {
+async function calculateBookingQuote(property, input, transaction, propertyId) {
     if (input.guests > asNumber(property.guests))
         throw new https_1.HttpsError("invalid-argument", "This stay cannot accommodate that many guests.");
     const dates = dateRange(input.checkIn, input.checkOut);
@@ -599,21 +605,49 @@ async function calculateBookingQuote(property, input) {
     const serviceFee = Math.round(((baseAccommodation + extraGuestFee) * asNumber(property.serviceFeePercent, 8)) / 100);
     const nightlyRates = includeServiceFee(baseNightlyRates, baseAccommodation, serviceFee);
     const accommodation = nightlyRates.reduce((total, rate) => total + rate, 0);
-    const discount = asNumber(property.discountAmount);
-    const taxes = Math.round((Math.max(0, accommodation + extraGuestFee - discount) *
+    const propertyDiscount = asNumber(property.discountAmount);
+    const addOnResult = (0, addOns_js_1.calculateSelectedAddOns)(property.addOns, input.selectedAddOns, {
+        nights: dates.length,
+        guests: input.guests,
+    });
+    const taxes = Math.round((Math.max(0, accommodation + extraGuestFee + addOnResult.addOnsTotal - propertyDiscount) *
         asNumber(property.taxPercent)) /
         100);
+    const preCouponSubtotal = Math.max(0, accommodation + cleaningFee + extraGuestFee + addOnResult.addOnsTotal + taxes - propertyDiscount);
+    let couponCode = "";
+    let couponDiscount = 0;
+    if (input.couponCode && transaction && propertyId) {
+        couponCode = (0, coupons_js_2.normalizeCouponCode)(input.couponCode);
+        const couponSnap = await transaction.get((0, firestore_1.getFirestore)().doc(`coupons/${couponCode}`));
+        const coupon = couponSnap.data();
+        if (!couponSnap.exists ||
+            !coupon?.active ||
+            !(coupon.expiresAt instanceof firestore_2.Timestamp) ||
+            coupon.expiresAt.toMillis() <= Date.now()) {
+            throw new https_1.HttpsError("failed-precondition", "This coupon is invalid or expired.");
+        }
+        if (coupon.scope === "host" &&
+            (coupon.ownerId !== property.ownerId || coupon.propertyId !== propertyId)) {
+            throw new https_1.HttpsError("failed-precondition", "This coupon is not valid for this property.");
+        }
+        const percent = zod_1.z.number().int().min(1).max(100).parse(coupon.discountPercent);
+        couponDiscount = Math.floor((preCouponSubtotal * percent) / 100);
+    }
+    const discount = propertyDiscount + couponDiscount;
     return {
         dates,
-        total: accommodation + cleaningFee + extraGuestFee + taxes - discount,
+        total: Math.max(0, preCouponSubtotal - couponDiscount),
         breakdown: {
             accommodation,
             cleaningFee,
             extraGuestFee,
             serviceFee,
+            addOnsTotal: addOnResult.addOnsTotal,
+            selectedAddOns: addOnResult.lines,
             taxes,
             discount,
             nights: dates.length,
+            ...(couponCode ? { couponCode } : {}),
         },
     };
 }
@@ -633,10 +667,21 @@ async function startPayment(bookingId) {
     if (!bookingSnapshot.exists)
         throw new https_1.HttpsError("not-found", "Booking not found.");
     const booking = bookingSnapshot.data() ?? {};
-    if (!["payment_pending", "owner_accepted"].includes(String(booking.status)))
+    if (!["payment_pending", "owner_accepted", "payment_processing"].includes(String(booking.status)))
         throw new https_1.HttpsError("failed-precondition", "This booking cannot be paid for.");
+    if (String(booking.paymentStatus) === "paid")
+        throw new https_1.HttpsError("failed-precondition", "This booking is already paid.");
     if (booking.holdExpiresAt instanceof firestore_2.Timestamp && booking.holdExpiresAt.toMillis() <= Date.now())
         throw new https_1.HttpsError("failed-precondition", "This payment window has expired.");
+    if (booking.status === "payment_processing" && typeof booking.razorpayOrderId === "string" && booking.razorpayOrderId) {
+        return {
+            bookingId,
+            orderId: booking.razorpayOrderId,
+            amount: Math.round(asNumber(booking.totalAmount) * 100),
+            currency: "INR",
+            keyId: process.env.RAZORPAY_KEY_ID ?? "",
+        };
+    }
     const order = await createPaymentOrder(bookingId, asNumber(booking.totalAmount));
     await bookingRef.update({
         status: "payment_processing",
@@ -685,7 +730,7 @@ exports.createBooking = (0, https_1.onCall)({ region: "asia-south1", minInstance
             throw new https_1.HttpsError("failed-precondition", "Select an individual unit before booking this property.");
         if (property.status !== "published" || property.approvalStatus !== "approved")
             throw new https_1.HttpsError("failed-precondition", "This property is not bookable.");
-        const quote = await calculateBookingQuote(property, input);
+        const quote = await calculateBookingQuote(property, input, transaction, input.propertyId);
         const inventory = await Promise.all(quote.dates.map((date) => transaction.get(inventoryReference(input.propertyId, date))));
         if (inventory.some((day) => ["held", "booked"].includes(String(day.data()?.status))))
             throw new https_1.HttpsError("aborted", "One or more nights were just booked. Please choose different dates.");
@@ -703,8 +748,17 @@ exports.createBooking = (0, https_1.onCall)({ region: "asia-south1", minInstance
             checkOutTime: input.checkIn === input.checkOut ? "23:59" : property.checkOut ?? null,
             guestCount: input.guests,
             guestDetails: input.guestDetails,
+            ...(input.specialRequests ? { specialRequests: input.specialRequests } : {}),
+            ...(input.estimatedArrivalTime ? { estimatedArrivalTime: input.estimatedArrivalTime } : {}),
+            ...(quote.breakdown.couponCode ? { couponCode: quote.breakdown.couponCode } : {}),
             totalAmount: quote.total,
             quote: quote.breakdown,
+            ...(quote.breakdown.selectedAddOns.length
+                ? {
+                    selectedAddOns: quote.breakdown.selectedAddOns,
+                    addOnsTotal: quote.breakdown.addOnsTotal,
+                }
+                : {}),
             currency: "INR",
             paymentStatus: "pending",
             holdExpiresAt,
@@ -973,6 +1027,27 @@ exports.verifyBookingPayment = (0, https_1.onCall)({ region: "asia-south1", minI
     await assertCapturedPayment(parsed.data.bookingId, parsed.data.razorpayOrderId, parsed.data.razorpayPaymentId);
     const outcome = await confirmPayment(parsed.data.bookingId, parsed.data.razorpayOrderId, parsed.data.razorpayPaymentId, "checkout_callback");
     return { bookingId: parsed.data.bookingId, status: outcome.status };
+});
+exports.startBookingPayment = (0, https_1.onCall)({ region: "asia-south1", minInstances: 1, secrets: paymentSecrets_js_1.paymentSecrets }, async (request) => {
+    if (!request.auth)
+        throw new https_1.HttpsError("unauthenticated", "Please sign in to continue.");
+    const parsed = zod_1.z.object({ bookingId: zod_1.z.string().min(1) }).safeParse(request.data);
+    if (!parsed.success)
+        throw new https_1.HttpsError("invalid-argument", "Invalid booking ID.");
+    const snap = await (0, firestore_1.getFirestore)().collection("bookings").doc(parsed.data.bookingId).get();
+    if (!snap.exists || snap.data()?.guestId !== request.auth.uid)
+        throw new https_1.HttpsError("permission-denied", "Booking access denied.");
+    if (snap.get("inventoryVersion") === 2) {
+        return {
+            ...(await (0, individualBookingApi_js_1.unitBookingService)({
+                uid: request.auth.uid,
+                role: String(request.auth.token.role ?? "guest"),
+            }).startPayment(parsed.data.bookingId)),
+            keyId: process.env.RAZORPAY_KEY_ID ?? "",
+            mode: "instant",
+        };
+    }
+    return { ...(await startPayment(parsed.data.bookingId)), mode: "instant" };
 });
 exports.razorpayWebhook = (0, https_1.onRequest)({ region: "asia-south1", minInstances: 1, secrets: [...paymentSecrets_js_1.webhookSecrets, ...index_js_1.allNotificationSecrets] }, async (request, response) => {
     if (request.method !== "POST" ||
@@ -1467,9 +1542,13 @@ exports.adminOperation = (0, https_1.onCall)({
                 "minimumStay",
                 "bookingMode",
                 "freeCancellation",
+                "addOns",
                 "currentStep",
             ];
             const propertyChanges = Object.fromEntries(Object.entries(input.propertyData ?? {}).filter(([key]) => editablePropertyFields.includes(key)));
+            if ("addOns" in propertyChanges) {
+                propertyChanges.addOns = (0, addOns_js_1.normalizePropertyAddOns)(propertyChanges.addOns);
+            }
             if ("serviceFeePercent" in propertyChanges) {
                 const percent = Number(propertyChanges.serviceFeePercent);
                 if (!Number.isFinite(percent) || percent < 0 || percent > 100) {
@@ -1512,23 +1591,11 @@ exports.adminOperation = (0, https_1.onCall)({
                 location: [city, state].filter(Boolean).join(", "),
                 ...(input.basePrice ? { basePrice: input.basePrice } : {}),
             };
-            const currentStatus = String(property.data()?.status ?? "");
-            if (["approved", "published"].includes(currentStatus)) {
-                await propertyRef.update({
-                    pendingChanges: { ...(property.data()?.pendingChanges ?? {}), ...changes },
-                    pendingChangeStatus: property.data()?.pendingChangeStatus === "submitted" ? "submitted" : "draft",
-                    pendingChangesUpdatedAt: firestore_2.FieldValue.serverTimestamp(),
-                    adminNote: input.note ?? "",
-                    updatedAt: firestore_2.FieldValue.serverTimestamp(),
-                });
-            }
-            else {
-                await propertyRef.update({
-                    ...changes,
-                    adminNote: input.note ?? "",
-                    updatedAt: firestore_2.FieldValue.serverTimestamp(),
-                });
-            }
+            await propertyRef.update({
+                ...changes,
+                adminNote: input.note ?? "",
+                updatedAt: firestore_2.FieldValue.serverTimestamp(),
+            });
             auditSummary = {
                 updated: input.propertyData ? "complete property form" : "property details",
             };

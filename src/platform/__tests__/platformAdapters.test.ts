@@ -11,6 +11,8 @@ const {
   geoReqMock,
   geoPosMock,
   googleSignInMock,
+  networkGetStatusMock,
+  networkAddListenerMock,
 } = vi.hoisted(() => ({
   isNativeMock: vi.fn(() => false),
   getPlatformMock: vi.fn(() => "web"),
@@ -21,6 +23,8 @@ const {
   geoReqMock: vi.fn(),
   geoPosMock: vi.fn(),
   googleSignInMock: vi.fn(),
+  networkGetStatusMock: vi.fn(),
+  networkAddListenerMock: vi.fn(),
 }));
 
 vi.mock("@capacitor/core", () => ({
@@ -63,10 +67,37 @@ vi.mock("@capacitor-firebase/authentication", () => ({
   },
 }));
 
+vi.mock("@capacitor/app", () => ({
+  App: {
+    addListener: vi.fn().mockResolvedValue({ remove: vi.fn().mockResolvedValue(undefined) }),
+    exitApp: vi.fn(),
+  },
+}));
+
+vi.mock("@capacitor/splash-screen", () => ({
+  SplashScreen: { hide: vi.fn().mockResolvedValue(undefined) },
+}));
+
+vi.mock("@capacitor/status-bar", () => ({
+  Style: { Light: "LIGHT" },
+  StatusBar: {
+    setStyle: vi.fn().mockResolvedValue(undefined),
+    setBackgroundColor: vi.fn().mockResolvedValue(undefined),
+  },
+}));
+
+vi.mock("@capacitor/network", () => ({
+  Network: {
+    getStatus: networkGetStatusMock,
+    addListener: networkAddListenerMock,
+  },
+}));
+
 import {
   getCurrentCoordinates,
   getPlatform,
   getPublicSiteOrigin,
+  initMobileLifecycle,
   isNativePlatform,
   launchRazorpayCheckout,
   shareLinkOrCopy,
@@ -234,5 +265,50 @@ describe("Capacitor platform adapters", () => {
     await expect(signInWithGoogleNative({} as never)).rejects.toThrow(
       "Google sign-in did not return an authentication credential.",
     );
+  });
+
+  it("deduplicates repeated connected network events so Back online toast never loops", async () => {
+    isNativeMock.mockReturnValue(true);
+    getPlatformMock.mockReturnValue("android");
+
+    let listenerCb: ((status: { connected: boolean; connectionType: string }) => void) | undefined;
+    networkGetStatusMock.mockResolvedValue({ connected: true, connectionType: "wifi" });
+    networkAddListenerMock.mockImplementation(
+      async (
+        _event: string,
+        cb: (status: { connected: boolean; connectionType: string }) => void,
+      ) => {
+        listenerCb = cb;
+        return { remove: vi.fn().mockResolvedValue(undefined) };
+      },
+    );
+
+    const onNetworkChange = vi.fn();
+    const cleanup = initMobileLifecycle({
+      navigate: vi.fn(),
+      canGoBack: () => false,
+      onNetworkChange,
+    });
+
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(onNetworkChange).toHaveBeenCalledTimes(1);
+    expect(onNetworkChange).toHaveBeenLastCalledWith(true);
+
+    // Simulate repeated Android capability change events while staying online
+    listenerCb?.({ connected: true, connectionType: "wifi" });
+    listenerCb?.({ connected: true, connectionType: "cellular" });
+    listenerCb?.({ connected: true, connectionType: "wifi" });
+    expect(onNetworkChange).toHaveBeenCalledTimes(1);
+
+    // Only real transitions (true -> false -> true) should emit
+    listenerCb?.({ connected: false, connectionType: "none" });
+    listenerCb?.({ connected: false, connectionType: "none" });
+    listenerCb?.({ connected: true, connectionType: "wifi" });
+    expect(onNetworkChange).toHaveBeenCalledTimes(3);
+    expect(onNetworkChange.mock.calls.map((c) => c[0])).toEqual([true, false, true]);
+
+    cleanup();
   });
 });

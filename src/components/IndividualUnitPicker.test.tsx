@@ -254,3 +254,26 @@ it("selects only one live unit and updates the reservation to the latest unit", 
   fireEvent.click(screen.getByRole("button", { name: "Reserve this unit" }));
   expect(screen.getByText(/unitId=B/)).toBeTruthy();
 });
+
+it("shows accurate cancellation terms without contradicting strict policies and supports stepper buttons", () => {
+  render(
+    <MemoryRouter>
+      <IndividualUnitPicker
+        {...props}
+        bookingEnabled={false}
+        cancellationPolicy="strict"
+        previewUnits={[{ name: "1 BHK Cottage", quantity: 2, maxGuests: 5, pricePerNight: 5000 }]}
+      />
+    </MemoryRouter>,
+  );
+
+  expect(screen.getByText("Strict cancellation")).toBeTruthy();
+  expect(screen.queryByText(/Free cancellation available/i)).toBeNull();
+
+  const inc = screen.getByRole("button", { name: "Increase 1 BHK Cottage" });
+  const dec = screen.getByRole("button", { name: "Decrease 1 BHK Cottage" });
+  fireEvent.click(inc);
+  expect(screen.getByRole("combobox", { name: "Quantity of 1 BHK Cottage" })).toHaveProperty("value", "1");
+  fireEvent.click(dec);
+  expect(screen.getByRole("combobox", { name: "Quantity of 1 BHK Cottage" })).toHaveProperty("value", "0");
+});

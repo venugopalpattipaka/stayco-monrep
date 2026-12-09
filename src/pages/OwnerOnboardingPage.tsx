@@ -1,5 +1,7 @@
 import { FormField } from "@/components/FormField";
+import { HostAddOnsEditor } from "@/components/HostAddOnsEditor";
 import HostLocationFields from "@/components/HostLocationFields";
+import type { PropertyAddOn } from "../../functions/src/domain/addOns";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { uploadOwnerApplicationImage, validatePropertyImage } from "@/services/imageUploadService";
 import {
@@ -75,6 +77,7 @@ type PropertyApplication = {
   bathrooms: number;
   guests: number;
   amenities: string[];
+  addOns: PropertyAddOn[];
   houseRules: string[];
   cancellationPolicy: "" | "flexible" | "moderate" | "strict";
   basePrice: string;
@@ -111,6 +114,7 @@ const initialProperty: PropertyApplication = {
   bathrooms: 1,
   guests: 4,
   amenities: [],
+  addOns: [],
   houseRules: [],
   cancellationPolicy: "",
   basePrice: "",
@@ -995,6 +999,13 @@ export function OwnerOnboardingPage() {
               <p className="mt-1 text-[11px] text-slate-500">
                 Custom amenities are saved with your listing and become searchable after approval.
               </p>
+
+              <div className="mt-4 border-t border-slate-200 pt-4">
+                <HostAddOnsEditor
+                  addOns={property.addOns}
+                  onChange={(addOns) => update({ addOns })}
+                />
+              </div>
             </div>
           </section>
 

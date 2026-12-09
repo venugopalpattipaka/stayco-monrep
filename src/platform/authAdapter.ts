@@ -29,13 +29,20 @@ export async function signInWithGoogleNative(auth: Auth): Promise<User> {
   return signedIn.user;
 }
 
+export type NativePhoneOtpOutcome =
+  | { status: "code_sent" }
+  | { status: "auto_signed_in"; user: User };
+
 /**
  * Starts native Phone OTP verification on iOS/Android without web RecaptchaVerifier.
  */
-export async function sendPhoneOtpNative(phoneNumber: string): Promise<void> {
+export async function sendPhoneOtpNative(
+  auth: Auth,
+  phoneNumber: string,
+): Promise<NativePhoneOtpOutcome> {
   activeVerificationId = null;
 
-  return new Promise<void>((resolve, reject) => {
+  return new Promise<NativePhoneOtpOutcome>((resolve, reject) => {
     let settled = false;
     const handles: Array<{ remove: () => Promise<void> }> = [];
     const cleanup = () => {
@@ -49,7 +56,7 @@ export async function sendPhoneOtpNative(phoneNumber: string): Promise<void> {
         cleanup();
         reject(new Error("Mobile verification took too long to start. Try again."));
       }
-    }, 20_000);
+    }, 30_000);
 
     void Promise.all([
       FirebaseAuthentication.addListener("phoneCodeSent", (event) => {
@@ -58,7 +65,30 @@ export async function sendPhoneOtpNative(phoneNumber: string): Promise<void> {
         window.clearTimeout(timer);
         activeVerificationId = event.verificationId;
         cleanup();
-        resolve();
+        resolve({ status: "code_sent" });
+      }),
+      FirebaseAuthentication.addListener("phoneVerificationCompleted", async (event) => {
+        if (settled) return;
+        settled = true;
+        window.clearTimeout(timer);
+        cleanup();
+        try {
+          if (auth.currentUser) {
+            resolve({ status: "auto_signed_in", user: auth.currentUser });
+            return;
+          }
+          const smsCode = (event as { smsCode?: string })?.smsCode;
+          const verId = (event as { verificationId?: string })?.verificationId || activeVerificationId;
+          if (verId && smsCode) {
+            const cred = PhoneAuthProvider.credential(verId, smsCode);
+            const signedIn = await signInWithCredential(auth, cred);
+            resolve({ status: "auto_signed_in", user: signedIn.user });
+            return;
+          }
+          reject(new Error("Verification completed on device. Enter the code or retry sign-in."));
+        } catch (err) {
+          reject(err);
+        }
       }),
       FirebaseAuthentication.addListener("phoneVerificationFailed", (event) => {
         if (settled) return;

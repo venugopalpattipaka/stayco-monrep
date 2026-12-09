@@ -18,6 +18,8 @@
     "android:check": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/setup-android-local.ps1",
     "android:firebase:staging": "node scripts/setup-android-firebase.mjs --env=staging",
     "android:firebase:production": "node scripts/setup-android-firebase.mjs --env=production",
+    "android:live": "node scripts/setup-android-live.mjs",
+    "android:live:apk": "node scripts/setup-android-live.mjs --apk",
     "ios:open": "npx cap open ios",
     "deploy:staging": "pnpm build:staging && pnpm --filter stayco-functions build && firebase deploy --project staging --only hosting:staging,functions,firestore:rules,storage",
     "deploy:production": "pnpm build:production && pnpm --filter stayco-functions build && firebase deploy --project production --only hosting:production,functions,firestore:rules,storage",

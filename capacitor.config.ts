@@ -5,6 +5,10 @@
 
 import type { CapacitorConfig } from "@capacitor/cli";
 
+// Optional local dev live-reload URL (e.g. CAPACITOR_SERVER_URL=http://192.168.1.10:8443)
+// Never set for Play Store / App Store releases.
+const liveReloadUrl = process.env.CAPACITOR_SERVER_URL?.trim();
+
 const config: CapacitorConfig = {
   appId: "app.stayco.mobile",
   appName: "StayCo",
@@ -21,6 +25,12 @@ const config: CapacitorConfig = {
   server: {
     androidScheme: "https",
     iosScheme: "capacitor",
+    ...(liveReloadUrl
+      ? {
+          url: liveReloadUrl,
+          cleartext: liveReloadUrl.startsWith("http://"),
+        }
+      : {}),
     allowNavigation: [
       "https://stayco.app",
       "https://*.stayco.app",

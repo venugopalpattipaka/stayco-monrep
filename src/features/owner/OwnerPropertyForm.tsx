@@ -17,6 +17,7 @@ import { adminOperation } from "@/services/operationsService";
 import { recoverSubmittedUnits } from "@/services/submittedUnits";
 import { submittedUnitsSchema } from "../../../functions/src/domain/submittedUnits";
 import HostLocationPicker from "@/components/HostLocationPicker";
+import { HostAddOnsEditor } from "@/components/HostAddOnsEditor";
 import type { OwnerPropertyDraft } from "@/types/firestore";
 import { isNativePlatform, pickNativePhotos } from "@/platform";
 import { useEffect, useState } from "react";
@@ -349,18 +350,27 @@ export function OwnerPropertyForm({
   return (
     <div>
       <div>
-        <div className="mb-5 flex items-center justify-between">
-          <p className="text-xs font-semibold uppercase tracking-[0.18em] text-amber-600">
-            All property details
-          </p>
-          <button
-            type="button"
-            onClick={() => void persist()}
-            disabled={saving}
-            className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] text-sm font-semibold text-slate-900 underline underline-offset-4"
-          >
-            {saving ? "Saving..." : adminMode ? "Save changes" : "Save draft"}
-          </button>
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.18em] text-amber-600">
+              All property details
+            </p>
+            {adminMode && (
+              <p className="mt-1 text-xs text-slate-500">
+                Edit any section below and click Update property once finished.
+              </p>
+            )}
+          </div>
+          {!adminMode && (
+            <button
+              type="button"
+              onClick={() => void persist()}
+              disabled={saving}
+              className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] text-sm font-semibold text-slate-900 underline underline-offset-4"
+            >
+              {saving ? "Saving..." : "Save draft"}
+            </button>
+          )}
         </div>
         <div className="space-y-4">
           {steps.map((label, index) => (
@@ -375,39 +385,40 @@ export function OwnerPropertyForm({
                   </p>
                   <h2 className="mt-1 text-base font-semibold text-slate-900">{label}</h2>
                 </div>
-                {index === 6 ? (
-                  <button
-                    type="button"
-                    onClick={() => void persist()}
-                    disabled={saving}
-                    className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded-full bg-[#1b2e4b] px-4 py-2 text-xs font-semibold text-white"
-                  >
-                    {saving ? "Updating..." : "Update"}
-                  </button>
-                ) : editingSection === index ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      void persist();
-                      setEditingSection(null);
-                    }}
-                    disabled={saving}
-                    className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded-full bg-[#1b2e4b] px-4 py-2 text-xs font-semibold text-white"
-                  >
-                    {saving ? "Updating..." : "Update"}
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setEditingSection(index)}
-                    className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded-full border border-[#1b2e4b] px-4 py-2 text-xs font-semibold text-slate-900"
-                  >
-                    Edit
-                  </button>
-                )}
+                {!adminMode &&
+                  (index === 6 ? (
+                    <button
+                      type="button"
+                      onClick={() => void persist()}
+                      disabled={saving}
+                      className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded-full bg-[#1b2e4b] px-4 py-2 text-xs font-semibold text-white"
+                    >
+                      {saving ? "Updating..." : "Update"}
+                    </button>
+                  ) : editingSection === index ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void persist();
+                        setEditingSection(null);
+                      }}
+                      disabled={saving}
+                      className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded-full bg-[#1b2e4b] px-4 py-2 text-xs font-semibold text-white"
+                    >
+                      {saving ? "Updating..." : "Update"}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setEditingSection(index)}
+                      className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded-full border border-[#1b2e4b] px-4 py-2 text-xs font-semibold text-slate-900"
+                    >
+                      Edit
+                    </button>
+                  ))}
               </div>
               <fieldset
-                disabled={editingSection !== index && index !== 7}
+                disabled={!adminMode && editingSection !== index && index !== 7}
                 className="disabled:opacity-70"
               >
                 {index === 2 ? (
@@ -599,16 +610,30 @@ export function OwnerPropertyForm({
             )}
           </div>
         )}
-        <div className="mt-7 flex flex-wrap justify-end gap-3">
-          <button
-            type="button"
-            onClick={() => void persist()}
-            disabled={saving}
-            className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded-full border border-[#1b2e4b] px-5 py-3 text-sm font-semibold text-slate-900"
-          >
-            {saving ? "Saving..." : adminMode ? "Save all changes" : "Save draft"}
-          </button>
-          {!adminMode ? (
+        {adminMode ? (
+          <div className="mt-7 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50/90 px-5 py-4">
+            <span className="text-xs font-medium text-slate-600">
+              {dirty ? "Unsaved edits ready to update" : "Ready to update property details"}
+            </span>
+            <button
+              type="button"
+              onClick={() => void persist()}
+              disabled={saving}
+              className="inline-flex min-h-[42px] items-center justify-center rounded-xl bg-[#1b2e4b] px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#243d64] outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] disabled:opacity-60 active:scale-98"
+            >
+              {saving ? "Updating..." : "Update property"}
+            </button>
+          </div>
+        ) : (
+          <div className="mt-7 flex flex-wrap justify-end gap-3">
+            <button
+              type="button"
+              onClick={() => void persist()}
+              disabled={saving}
+              className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded-full border border-[#1b2e4b] px-5 py-3 text-sm font-semibold text-slate-900"
+            >
+              {saving ? "Saving..." : "Save draft"}
+            </button>
             <button
               type="button"
               onClick={() =>
@@ -625,8 +650,8 @@ export function OwnerPropertyForm({
             >
               {saving ? "Submitting..." : "Submit for review"}
             </button>
-          ) : null}
-        </div>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -747,6 +772,12 @@ function renderCompactAmenities(
         >
           Add
         </button>
+      </div>
+      <div className="mt-6 border-t border-slate-200 pt-5">
+        <HostAddOnsEditor
+          addOns={draft.addOns ?? []}
+          onChange={(next) => update("addOns", next)}
+        />
       </div>
     </section>
   );
@@ -1537,32 +1568,40 @@ function renderStep(
     );
   if (step === 5)
     return (
-      <div className="flex flex-wrap gap-2">
-        {amenities.map((amenity) => (
-          <label
-            key={amenity}
-            className={`cursor-pointer rounded-full border px-4 py-2 text-sm ${
-              draft.amenities.includes(amenity)
-                ? "bg-[#1b2e4b] text-white"
-                : "border-slate-300 text-slate-900"
-            }`}
-          >
-            <input
-              type="checkbox"
-              className="sr-only"
-              checked={draft.amenities.includes(amenity)}
-              onChange={() =>
-                update(
-                  "amenities",
-                  draft.amenities.includes(amenity)
-                    ? draft.amenities.filter((item) => item !== amenity)
-                    : [...draft.amenities, amenity],
-                )
-              }
-            />
-            {amenity}
-          </label>
-        ))}
+      <div className="space-y-6">
+        <div className="flex flex-wrap gap-2">
+          {amenities.map((amenity) => (
+            <label
+              key={amenity}
+              className={`cursor-pointer rounded-full border px-4 py-2 text-sm ${
+                draft.amenities.includes(amenity)
+                  ? "bg-[#1b2e4b] text-white"
+                  : "border-slate-300 text-slate-900"
+              }`}
+            >
+              <input
+                type="checkbox"
+                className="sr-only"
+                checked={draft.amenities.includes(amenity)}
+                onChange={() =>
+                  update(
+                    "amenities",
+                    draft.amenities.includes(amenity)
+                      ? draft.amenities.filter((item) => item !== amenity)
+                      : [...draft.amenities, amenity],
+                  )
+                }
+              />
+              {amenity}
+            </label>
+          ))}
+        </div>
+        <div className="border-t border-slate-200 pt-5">
+          <HostAddOnsEditor
+            addOns={draft.addOns ?? []}
+            onChange={(next) => update("addOns", next)}
+          />
+        </div>
       </div>
     );
   if (step === 6)

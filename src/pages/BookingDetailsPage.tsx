@@ -6,16 +6,27 @@ import { useAuth } from "@/features/auth/AuthProvider";
 import { firestore } from "@/lib/firebase";
 import { formatINR } from "@/utils/format";
 import { doc, getDoc, getDocFromCache, onSnapshot } from "firebase/firestore";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
 import { ArrowLeft, Check, Download, MessageSquare, Printer, Receipt, Star } from "lucide-react";
-import { ReviewSubmissionModal } from "@/components/ReviewSubmissionModal";
-import { BookingCancellationModal } from "@/components/BookingCancellationModal";
-import { BookingChatDrawer } from "@/components/BookingChatDrawer";
 import { checkBookingHasReview } from "@/services/reviewService";
 import { publicPropertyRepository } from "@/services/propertyService";
 import { getPublicSiteOrigin, isNativePlatform, printOrShareSummary } from "@/platform";
+import { loadRazorpay, openRazorpayCheckout, resumeBookingPayment } from "@/services/bookingService";
 import { toast } from "sonner";
+
+const ReviewSubmissionModal = lazy(() =>
+  import("@/components/ReviewSubmissionModal").then((m) => ({ default: m.ReviewSubmissionModal })),
+);
+const BookingCancellationModal = lazy(() =>
+  import("@/components/BookingCancellationModal").then((m) => ({
+    default: m.BookingCancellationModal,
+  })),
+);
+const BookingChatDrawer = lazy(() =>
+  import("@/components/BookingChatDrawer").then((m) => ({ default: m.BookingChatDrawer })),
+);
+const MobileBookingPass = lazy(() => import("@/mobile/MobileBookingPass"));
 
 type BookingQuote = {
   nights?: number;
@@ -65,9 +76,13 @@ type BookingView = {
   guestDetails?: { fullName?: string; email?: string; phone?: string };
   specialRequests?: string;
   estimatedArrivalTime?: string;
-  quote?: BookingQuote;
+  selectedAddOns?: Array<{ id: string; title: string; quantity: number; amount: number }>;
+  addOnsTotal?: number;
+  quote?: BookingQuote & { addOnsTotal?: number; selectedAddOns?: Array<{ id: string; title: string; quantity: number; amount: number }> };
   cancellationPolicySnapshot?: CancellationPolicySnapshot;
   checkedIn?: boolean;
+  razorpayPaymentId?: string;
+  holdExpiresAt?: { toMillis?: () => number } | null;
 };
 
 type BookingProperty = {
@@ -102,6 +117,7 @@ export function BookingDetailsPage() {
   const [reviewModalOpen, setReviewModalOpen] = useState(false);
   const [chatOpen, setChatOpen] = useState(false);
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
+  const [payingNow, setPayingNow] = useState(false);
 
   useEffect(() => {
     if (!bookingId || !user?.uid || booking?.status !== "completed") return;
@@ -241,12 +257,17 @@ export function BookingDetailsPage() {
   const accommodationAmount = booking.quote?.accommodation ?? booking.totalAmount;
   const gstAmount = booking.quote?.taxes ?? 0;
   const cleaningAmount = booking.quote?.cleaningFee ?? 0;
+  const bookedAddOns = booking.selectedAddOns ?? (Array.isArray(booking.quote) ? undefined : booking.quote?.selectedAddOns) ?? [];
   const quoteRows = [
     [
       `${booking.unitName ?? "Selected unit"} x ${unitCount} x ${nights} ${nights === 1 ? "night" : "nights"}`,
       accommodationAmount,
     ],
     ["Extra guest charges", booking.quote?.extraGuestFee],
+    ...bookedAddOns.map((addon): [string, number] => [
+      `${addon.title}${addon.quantity > 1 ? ` × ${addon.quantity}` : ""}`,
+      addon.amount,
+    ]),
     ["Goods & services tax", gstAmount],
     ["Cleaning charges", cleaningAmount],
   ].filter(([, value]) => typeof value === "number" && (value !== 0 || value === gstAmount || value === cleaningAmount)) as Array<[string, number]>;
@@ -280,8 +301,102 @@ export function BookingDetailsPage() {
     handlePrint();
   }
 
+  const holdExpired = Boolean(
+    booking?.holdExpiresAt?.toMillis && booking.holdExpiresAt.toMillis() <= Date.now(),
+  );
+  const navPaymentState = (pageLocation.state as { paymentStatus?: string } | null)?.paymentStatus;
+  const isPayable = Boolean(
+    user &&
+      booking &&
+      booking.guestId === user.uid &&
+      !booking.razorpayPaymentId &&
+      booking.paymentStatus !== "paid" &&
+      !holdExpired &&
+      (booking.status === "owner_accepted" ||
+        booking.status === "payment_pending" ||
+        (booking.status === "payment_processing" && navPaymentState !== "payment_processing")),
+  );
+
+  async function handlePayNow() {
+    if (!booking || payingNow) return;
+    setPayingNow(true);
+    try {
+      await loadRazorpay();
+      const order = await resumeBookingPayment(booking.id);
+      if (!order.orderId || !order.amount || !order.keyId) {
+        throw new Error("Payment order could not be prepared.");
+      }
+      const res = await openRazorpayCheckout(
+        {
+          bookingId: order.bookingId,
+          orderId: order.orderId,
+          amount: order.amount,
+          currency: order.currency ?? "INR",
+          keyId: order.keyId,
+        },
+        {
+          fullName: booking.guestDetails?.fullName || user?.displayName || "Guest",
+          email: booking.guestDetails?.email || user?.email || "",
+          phone: booking.guestDetails?.phone || "",
+        },
+      );
+      if (res.verified || res.status === "confirmed") {
+        toast.success("Payment verified and booking confirmed!");
+        setBooking((prev) => (prev ? { ...prev, status: "confirmed", paymentStatus: "paid" } : null));
+      } else {
+        toast.info("Payment submitted — confirming your booking shortly.");
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Could not complete payment.";
+      toast.error(msg);
+    } finally {
+      setPayingNow(false);
+    }
+  }
+
   return (
-    <section className="booking-confirmation booking-document mx-auto max-w-6xl px-3 py-4 sm:px-6 sm:py-8">
+    <section className={isNativePlatform() ? "pb-6" : "booking-confirmation booking-document mx-auto max-w-6xl px-3 py-4 sm:px-6 sm:py-8"}>
+      {isNativePlatform() ? (
+        <Suspense fallback={<LoadingSkeleton />}>
+          <MobileBookingPass
+            bookingId={booking.id}
+            bookingReference={booking.bookingReference}
+            status={booking.status}
+            paymentStatusLabel={paymentLabel(booking.paymentStatus)}
+            checkInCode={checkInCode ?? undefined}
+            propertyName={propertyName}
+            propertySlug={property?.slug}
+            propertyImage={property?.images?.[0]}
+            location={location}
+            propertyPhone={propertyPhone}
+            propertyEmail={propertyEmail}
+            checkInDateLabel={formatLongDate(booking.checkIn)}
+            checkOutDateLabel={formatLongDate(booking.checkOut)}
+            checkInTime={checkInTime}
+            checkOutTime={checkOutTime}
+            nights={nights}
+            guestSummary={guestSummary}
+            guestFullName={booking.guestDetails?.fullName}
+            unitRows={unitRows}
+            quoteRows={quoteRows}
+            totalBeforeDiscount={totalBeforeDiscount}
+            discountAmount={discountAmount}
+            totalAmount={booking.totalAmount}
+            cancellationDescription={cancellation.description}
+            cancellationCosts={cancellation.costs}
+            isInvoiceAvailable={isInvoiceAvailable}
+            hasReviewed={hasReviewed}
+            canPayNow={isPayable}
+            payingNow={payingNow}
+            onPayNow={() => void handlePayNow()}
+            onOpenChat={() => setChatOpen(true)}
+            onShare={handlePrint}
+            onOpenCancel={() => setCancelModalOpen(true)}
+            onOpenReview={() => setReviewModalOpen(true)}
+          />
+        </Suspense>
+      ) : (
+        <>
       {/* Top Action Bar: Back Link + Download & Print buttons */}
       <div className="booking-print-hide mb-4 flex flex-wrap items-center justify-between gap-3">
         <Link
@@ -380,7 +495,25 @@ export function BookingDetailsPage() {
             </p>
           </div>
         )}
-        {booking.status === "payment_processing" && (
+        {isPayable && (
+          <div className="mx-4 my-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-950 sm:mx-8">
+            <div>
+              <p className="text-base font-bold">Complete your payment to confirm this stay</p>
+              <p className="mt-0.5 text-sm text-amber-800">
+                Your reservation hold is active. Complete {formatINR(booking.totalAmount)} now via Razorpay.
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={payingNow}
+              onClick={() => void handlePayNow()}
+              className="rounded-xl bg-[#1b2e4b] px-5 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-[#243d64] disabled:opacity-60 cursor-pointer"
+            >
+              {payingNow ? "Opening payment..." : `Pay ${formatINR(booking.totalAmount)} now`}
+            </button>
+          </div>
+        )}
+        {booking.status === "payment_processing" && !isPayable && (
           <div className="mx-4 my-3 rounded-xl border border-blue-300 bg-blue-50 p-4 text-blue-900 sm:mx-8">
             <p className="text-base font-semibold">Verifying your payment with bank...</p>
             <p className="mt-1 text-sm text-blue-800">
@@ -501,57 +634,65 @@ export function BookingDetailsPage() {
           </div>
         </div>
       ) : null}
+        </>
+      )}
 
       {reviewModalOpen && user ? (
-        <ReviewSubmissionModal
-          bookingId={bookingId}
-          propertyId={booking.propertyId}
-          propertyName={property?.name || property?.title || "StayCo Stay"}
-          userId={user.uid}
-          userName={booking.guestDetails?.fullName || user.displayName || "Valued Guest"}
-          onClose={() => setReviewModalOpen(false)}
-          onSuccess={() => setHasReviewed(true)}
-        />
+        <Suspense fallback={null}>
+          <ReviewSubmissionModal
+            bookingId={bookingId}
+            propertyId={booking.propertyId}
+            propertyName={property?.name || property?.title || "StayCo Stay"}
+            userId={user.uid}
+            userName={booking.guestDetails?.fullName || user.displayName || "Valued Guest"}
+            onClose={() => setReviewModalOpen(false)}
+            onSuccess={() => setHasReviewed(true)}
+          />
+        </Suspense>
       ) : null}
 
       {chatOpen && user ? (
-        <BookingChatDrawer
-          bookingId={bookingId}
-          bookingReference={booking.bookingReference}
-          propertyId={booking.propertyId}
-          propertyName={property?.name || property?.title || "StayCo Stay"}
-          currentUserId={user.uid}
-          currentUserName={booking.guestDetails?.fullName || user.displayName || "Guest"}
-          currentUserRole="guest"
-          recipientId={booking.ownerId || "host"}
-          recipientName={property?.name || "Host"}
-          propertyDetails={{
-            checkInTime: property?.checkIn || booking.cancellationPolicySnapshot?.checkInTime || "12:00 PM",
-            checkOutTime: property?.checkOut || booking.cancellationPolicySnapshot?.checkOutTime || "10:00 AM",
-            location: property?.location || property?.city || "",
-            address: property?.address || property?.location || "",
-            amenities: property?.amenities || [],
-            stayCheckIn: booking.checkIn,
-            stayCheckOut: booking.checkOut,
-          }}
-          onClose={() => setChatOpen(false)}
-        />
+        <Suspense fallback={null}>
+          <BookingChatDrawer
+            bookingId={bookingId}
+            bookingReference={booking.bookingReference}
+            propertyId={booking.propertyId}
+            propertyName={property?.name || property?.title || "StayCo Stay"}
+            currentUserId={user.uid}
+            currentUserName={booking.guestDetails?.fullName || user.displayName || "Guest"}
+            currentUserRole="guest"
+            recipientId={booking.ownerId || "host"}
+            recipientName={property?.name || "Host"}
+            propertyDetails={{
+              checkInTime: property?.checkIn || booking.cancellationPolicySnapshot?.checkInTime || "12:00 PM",
+              checkOutTime: property?.checkOut || booking.cancellationPolicySnapshot?.checkOutTime || "10:00 AM",
+              location: property?.location || property?.city || "",
+              address: property?.address || property?.location || "",
+              amenities: property?.amenities || [],
+              stayCheckIn: booking.checkIn,
+              stayCheckOut: booking.checkOut,
+            }}
+            onClose={() => setChatOpen(false)}
+          />
+        </Suspense>
       ) : null}
 
       {cancelModalOpen && (
-        <BookingCancellationModal
-          bookingId={bookingId}
-          bookingReference={booking.bookingReference}
-          propertyName={property?.name || property?.title || "StayCo Stay"}
-          checkIn={booking.checkIn}
-          totalAmount={booking.totalAmount}
-          cancellationPolicyDescription={cancellation.description}
-          refundableAmount={getEstimatedRefundAmount(booking, booking.totalAmount)}
-          onClose={() => setCancelModalOpen(false)}
-          onCancelled={() => {
-            setBooking((prev) => (prev ? { ...prev, status: "cancelled" } : null));
-          }}
-        />
+        <Suspense fallback={null}>
+          <BookingCancellationModal
+            bookingId={bookingId}
+            bookingReference={booking.bookingReference}
+            propertyName={property?.name || property?.title || "StayCo Stay"}
+            checkIn={booking.checkIn}
+            totalAmount={booking.totalAmount}
+            cancellationPolicyDescription={cancellation.description}
+            refundableAmount={getEstimatedRefundAmount(booking, booking.totalAmount)}
+            onClose={() => setCancelModalOpen(false)}
+            onCancelled={() => {
+              setBooking((prev) => (prev ? { ...prev, status: "cancelled" } : null));
+            }}
+          />
+        </Suspense>
       )}
 
       {booking.inventoryVersion === 2 ? <div className="booking-print-hide mt-5"><UnitBookingActions bookingId={bookingId} status={booking.status} /></div> : null}

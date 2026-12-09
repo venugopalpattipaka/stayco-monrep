@@ -2,6 +2,7 @@ import { useAuth } from "@/features/auth/AuthProvider";
 import { isGoogleAuthEnabled, isPhoneAuthEnabled } from "@/lib/firebase";
 import { isStaffRole, staffRoles, isCustomStaffRole } from "@/lib/roles";
 import { loginDestination } from "@/lib/loginDestination";
+import { isNativePlatform } from "@/platform";
 import {
   confirmPhoneSignUp,
   readableAuthError,
@@ -31,6 +32,8 @@ function looksLikePhone(value: string) {
 
 function normalizePhoneNumber(value: string) {
   const compact = value.trim().replace(/[\s().-]/g, "");
+  if (/^0\d{10}$/.test(compact)) return `+91${compact.slice(1)}`;
+  if (/^91\d{10}$/.test(compact)) return `+${compact}`;
   if (/^\d{10}$/.test(compact)) return `+91${compact}`;
   if (/^00\d+$/.test(compact)) return `+${compact.slice(2)}`;
   return compact;
@@ -38,11 +41,6 @@ function normalizePhoneNumber(value: string) {
 
 function isValidInternationalPhone(value: string) {
   return /^\+[1-9]\d{7,14}$/.test(normalizePhoneNumber(value));
-}
-
-function addDefaultIndianPrefix(value: string) {
-  const compact = value.replace(/\D/g, "");
-  return /^\d{10}$/.test(compact) ? `+91 ${compact.slice(0, 5)} ${compact.slice(5)}` : value;
 }
 
 function GoogleIcon({ className = "h-4 w-4" }: { className?: string }) {
@@ -101,8 +99,6 @@ export function LoginPage() {
     setIdentifier(value);
     if (value.includes("@") && authMethod !== "email") {
       setAuthMethod("email");
-    } else if (looksLikePhone(value) && authMethod !== "phone") {
-      setAuthMethod("phone");
     }
   };
 
@@ -131,7 +127,23 @@ export function LoginPage() {
       if (step === "identifier") {
         if (usingPhone) {
           if (!isPhoneAuthEnabled) throw new Error("Mobile sign-in is not enabled yet.");
-          await sendPhoneSignUpCode(normalizePhoneNumber(value), "phone-recaptcha");
+          const phoneOutcome = await sendPhoneSignUpCode(
+            normalizePhoneNumber(value),
+            "phone-recaptcha",
+          );
+          if (phoneOutcome === "auto_signed_in") {
+            toast.success("Welcome back! Signed in successfully.");
+            navigate(
+              loginDestination(
+                params.get("redirect"),
+                roles.some(isStaffRole),
+                roles.includes("owner"),
+                roles.includes("supervisor"),
+              ),
+              { replace: true },
+            );
+            return;
+          }
           setPhoneMode(true);
         } else {
           await sendEmailOtp(value);
@@ -193,14 +205,22 @@ export function LoginPage() {
     }
   };
 
+  const isNative = isNativePlatform();
+
   return (
-    <section className="relative flex min-h-[calc(100vh-4rem)] items-center justify-center overflow-hidden bg-gradient-to-b from-slate-50 via-slate-100/70 to-slate-200/60 p-4 sm:p-6">
+    <section
+      className={
+        isNative
+          ? "relative flex flex-1 min-h-0 flex-col overflow-y-auto overscroll-contain bg-[#fffdf9] px-4 py-4"
+          : "relative flex min-h-[calc(100vh-4rem)] items-center justify-center overflow-hidden bg-gradient-to-b from-slate-50 via-slate-100/70 to-slate-200/60 p-4 sm:p-6"
+      }
+    >
       {/* Luminous ambient subtle backgrounds */}
       <div className="pointer-events-none absolute -top-40 left-1/2 h-[450px] w-[700px] -translate-x-1/2 rounded-full bg-[radial-gradient(ellipse_at_center,rgba(27,46,75,0.07)_0%,transparent_70%)] blur-3xl" />
       <div className="pointer-events-none absolute -right-20 top-1/4 h-[350px] w-[350px] rounded-full bg-[radial-gradient(circle,rgba(232,162,74,0.1)_0%,transparent_70%)] blur-3xl" />
       <div className="pointer-events-none absolute -bottom-20 -left-20 h-[350px] w-[350px] rounded-full bg-[radial-gradient(circle,rgba(59,130,246,0.06)_0%,transparent_70%)] blur-3xl" />
 
-      <div className="relative z-10 w-full max-w-[390px] sm:max-w-[420px]">
+      <div className={isNative ? "relative z-10 m-auto w-full max-w-[390px] sm:max-w-[420px]" : "relative z-10 w-full max-w-[390px] sm:max-w-[420px]"}>
         {/* Compact, Scroll-Free Login Card */}
         <div className="relative overflow-hidden rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xl shadow-slate-900/5 sm:p-6">
           {/* Subtle top brand hairline accent */}
@@ -219,13 +239,19 @@ export function LoginPage() {
                 className="h-8 w-auto object-contain"
               />
             </Link>
-            <Link
-              to="/search"
-              className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 transition hover:text-[#1b2e4b]"
-            >
-              <span>Explore Stays</span>
-              <ArrowRight className="h-3 w-3" />
-            </Link>
+            {!isNative ? (
+              <Link
+                to="/search"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 transition hover:text-[#1b2e4b]"
+              >
+                <span>Explore Stays</span>
+                <ArrowRight className="h-3 w-3" />
+              </Link>
+            ) : (
+              <span className="rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-[var(--color-amber)]">
+                Quick OTP Login
+              </span>
+            )}
           </div>
 
           {/* Selected Plan Summary Banner (for Host Onboarding Funnel) */}
@@ -288,6 +314,8 @@ export function LoginPage() {
                     type="button"
                     onClick={() => {
                       setAuthMethod("email");
+                      setIdentifier("");
+                      setCode("");
                       setError("");
                     }}
                     className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold outline-none transition ${
@@ -303,6 +331,8 @@ export function LoginPage() {
                     type="button"
                     onClick={() => {
                       setAuthMethod("phone");
+                      setIdentifier("");
+                      setCode("");
                       setError("");
                     }}
                     className={`flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold outline-none transition ${
@@ -361,7 +391,6 @@ export function LoginPage() {
                         placeholder="98765 43210"
                         value={identifier}
                         onChange={(event) => handleIdentifierChange(event.target.value)}
-                        onBlur={() => setIdentifier((value) => addDefaultIndianPrefix(value))}
                         className="w-full bg-transparent px-3 py-2.5 text-sm text-slate-900 outline-none placeholder:text-slate-400"
                         required
                       />
@@ -565,13 +594,21 @@ export function AuthShell({
   intro: string;
   children: React.ReactNode;
 }) {
+  const isNative = isNativePlatform();
+
   return (
-    <section className="relative flex min-h-[calc(100vh-4rem)] items-center justify-center overflow-hidden bg-gradient-to-b from-slate-50 via-slate-100/70 to-slate-200/60 p-4 sm:p-6">
+    <section
+      className={
+        isNative
+          ? "relative flex flex-1 min-h-0 flex-col overflow-y-auto overscroll-contain bg-[#fffdf9] px-4 py-4"
+          : "relative flex min-h-[calc(100vh-4rem)] items-center justify-center overflow-hidden bg-gradient-to-b from-slate-50 via-slate-100/70 to-slate-200/60 p-4 sm:p-6"
+      }
+    >
       <div className="pointer-events-none absolute -top-40 left-1/2 h-[450px] w-[700px] -translate-x-1/2 rounded-full bg-[radial-gradient(ellipse_at_center,rgba(27,46,75,0.07)_0%,transparent_70%)] blur-3xl" />
       <div className="pointer-events-none absolute -right-20 top-1/4 h-[350px] w-[350px] rounded-full bg-[radial-gradient(circle,rgba(232,162,74,0.1)_0%,transparent_70%)] blur-3xl" />
       <div className="pointer-events-none absolute -bottom-20 -left-20 h-[350px] w-[350px] rounded-full bg-[radial-gradient(circle,rgba(59,130,246,0.06)_0%,transparent_70%)] blur-3xl" />
 
-      <div className="relative z-10 w-full max-w-[390px] sm:max-w-[420px]">
+      <div className={isNative ? "relative z-10 m-auto w-full max-w-[390px] sm:max-w-[420px]" : "relative z-10 w-full max-w-[390px] sm:max-w-[420px]"}>
         <div className="relative overflow-hidden rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xl shadow-slate-900/5 sm:p-6">
           <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-amber-400 via-[#1b2e4b] to-amber-400 opacity-90" />
 

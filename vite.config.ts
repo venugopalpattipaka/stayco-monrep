@@ -41,6 +41,18 @@ export default defineConfig(({ mode }) => {
       rollupOptions: {
         output: {
           manualChunks(id) {
+            if (
+              id.includes("node_modules/react/") ||
+              id.includes("node_modules/react-dom/") ||
+              id.includes("node_modules/react-router") ||
+              id.includes("node_modules/scheduler/")
+            )
+              return "react-vendor";
+            if (
+              id.includes("node_modules/lucide-react/") ||
+              id.includes("node_modules/@tanstack/")
+            )
+              return "ui-vendor";
             if (id.includes("node_modules/firebase/auth")) return "firebase-auth";
             if (id.includes("node_modules/firebase/firestore")) return "firebase-firestore";
             if (
