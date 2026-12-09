@@ -1,5 +1,7 @@
 import { FormField } from "@/components/FormField";
+import { HostAddOnsEditor } from "@/components/HostAddOnsEditor";
 import HostLocationFields from "@/components/HostLocationFields";
+import type { PropertyAddOn } from "../../functions/src/domain/addOns";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { uploadOwnerApplicationImage, validatePropertyImage } from "@/services/imageUploadService";
 import {
@@ -29,6 +31,7 @@ import {
   ChevronUp,
 } from "lucide-react";
 import { toast } from "sonner";
+import { isNativePlatform, pickNativePhotos } from "@/platform";
 
 const HostLocationPicker = lazy(() => import("@/components/HostLocationPicker"));
 
@@ -74,6 +77,7 @@ type PropertyApplication = {
   bathrooms: number;
   guests: number;
   amenities: string[];
+  addOns: PropertyAddOn[];
   houseRules: string[];
   cancellationPolicy: "" | "flexible" | "moderate" | "strict";
   basePrice: string;
@@ -110,6 +114,7 @@ const initialProperty: PropertyApplication = {
   bathrooms: 1,
   guests: 4,
   amenities: [],
+  addOns: [],
   houseRules: [],
   cancellationPolicy: "",
   basePrice: "",
@@ -350,7 +355,7 @@ export function OwnerOnboardingPage() {
     setCustomAmenity("");
   };
 
-  const uploadPhotos = async (files: FileList | null) => {
+  const uploadPhotos = async (files: FileList | File[] | null) => {
     if (!files || !user || isUploading) return;
     const selected = Array.from(files).slice(0, Math.max(0, 4 - property.images.length));
     if (!selected.length) {
@@ -994,6 +999,13 @@ export function OwnerOnboardingPage() {
               <p className="mt-1 text-[11px] text-slate-500">
                 Custom amenities are saved with your listing and become searchable after approval.
               </p>
+
+              <div className="mt-4 border-t border-slate-200 pt-4">
+                <HostAddOnsEditor
+                  addOns={property.addOns}
+                  onChange={(addOns) => update({ addOns })}
+                />
+              </div>
             </div>
           </section>
 
@@ -1324,6 +1336,39 @@ export function OwnerOnboardingPage() {
                 event.currentTarget.value = "";
               }}
             />
+
+            {isNativePlatform() && property.images.length < 4 && (
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={isUploading}
+                  onClick={() =>
+                    void pickNativePhotos("camera", 1)
+                      .then((files) => {
+                        if (files.length) void uploadPhotos(files);
+                      })
+                      .catch((err) => toast.error(err instanceof Error ? err.message : "Camera unavailable."))
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 shadow-2xs"
+                >
+                  <span>Take Photo</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isUploading}
+                  onClick={() =>
+                    void pickNativePhotos("gallery", Math.max(1, 4 - property.images.length))
+                      .then((files) => {
+                        if (files.length) void uploadPhotos(files);
+                      })
+                      .catch((err) => toast.error(err instanceof Error ? err.message : "Gallery unavailable."))
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-3 py-2 text-xs font-semibold text-white shadow-2xs"
+                >
+                  <span>Choose from Gallery</span>
+                </button>
+              </div>
+            )}
             
             <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
               {Array.from({ length: 4 }, (_, index) => {

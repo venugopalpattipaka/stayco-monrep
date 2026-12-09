@@ -6,6 +6,7 @@ import type { Property, SearchFilters } from "@/types/property";
 import { withCommission } from "@/utils/format";
 import { listAvailableProperties } from "@/services/individualBookingService";
 import { fallbackServiceCities, getEnabledServiceCities } from "@/services/serviceCityService";
+import { normalizePropertyAddOns } from "../../functions/src/domain/addOns";
 import {
   collection,
   doc,
@@ -185,6 +186,7 @@ export function toProperty(id: string, value: OwnerPropertyDraft & Record<string
       ? Number(value.inventoryVersion)
       : undefined,
     units,
+    addOns: normalizePropertyAddOns(value.addOns),
     verified: value.verificationStatus === "verified",
     starRating: Number.isFinite(Number(value.starRating ?? value.rating))
       ? Number(value.starRating ?? value.rating)
@@ -339,23 +341,9 @@ export const firestorePropertyRepository: PropertyRepository = {
     if (cached && cached.expiresAt > Date.now()) {
       return cached.property;
     }
-    try {
-      const direct = await getDoc(doc(firestore, "properties", slug));
-      if (
-        direct.exists() &&
-        direct.data().status === "published" &&
-        direct.data().approvalStatus === "approved"
-      ) {
-        return cachePropertyResult(
-          slug,
-          toProperty(direct.id, direct.data() as OwnerPropertyDraft & Record<string, unknown>),
-        );
-      }
-    } catch {
-      // A hidden document with the requested id must not prevent public slug resolution.
-    }
-    try {
-      const exact = await getDocs(
+    const [directRes, exactRes] = await Promise.allSettled([
+      getDoc(doc(firestore, "properties", slug)),
+      getDocs(
         query(
           collection(firestore, "properties"),
           where("slug", "==", slug),
@@ -363,8 +351,24 @@ export const firestorePropertyRepository: PropertyRepository = {
           where("approvalStatus", "==", "approved"),
           limit(1),
         ),
+      ),
+    ]);
+    if (
+      directRes.status === "fulfilled" &&
+      directRes.value.exists() &&
+      directRes.value.data().status === "published" &&
+      directRes.value.data().approvalStatus === "approved"
+    ) {
+      return cachePropertyResult(
+        slug,
+        toProperty(
+          directRes.value.id,
+          directRes.value.data() as OwnerPropertyDraft & Record<string, unknown>,
+        ),
       );
-      const exactItem = exact.docs[0];
+    }
+    if (exactRes.status === "fulfilled") {
+      const exactItem = exactRes.value.docs[0];
       if (exactItem)
         return cachePropertyResult(
           slug,
@@ -373,9 +377,6 @@ export const firestorePropertyRepository: PropertyRepository = {
             exactItem.data() as OwnerPropertyDraft & Record<string, unknown>,
           ),
         );
-    } catch {
-      // Fall through to the published catalogue lookup if this project does
-      // not have the optional compound slug index yet.
     }
     const requestedSlug = normalizePropertySlug(slug);
 

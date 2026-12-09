@@ -60,6 +60,19 @@ service cloud.firestore {
           || (request.resource.data.profileComplete == true
             && request.resource.data.mobileNumber.matches('^\\+?[1-9][0-9]{7,14}$')));
       allow delete: if false;
+
+      match /devices/{deviceId} {
+        allow read: if isSelf(userId);
+        allow create, update: if isSelf(userId)
+          && deviceId.matches('^(android|ios)_[a-zA-Z0-9_-]{1,40}$')
+          && request.resource.data.keys().hasOnly(['token', 'platform', 'updatedAt'])
+          && request.resource.data.token is string
+          && request.resource.data.token.size() >= 10
+          && request.resource.data.token.size() <= 4096
+          && request.resource.data.platform in ['android', 'ios']
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if isSelf(userId);
+      }
     }
     match /ownerApplications/{id} {
       allow create: if signedIn() && request.resource.data.userId == request.auth.uid && request.resource.data.status in ['draft', 'pending'];

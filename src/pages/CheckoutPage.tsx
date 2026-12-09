@@ -19,10 +19,14 @@ import { useEffect, useState } from "react";
 import { Modal } from "@/components/Modal";
 import { publicPropertyRepository } from "@/services/propertyService";
 import { validateCoupon } from "@/services/couponService";
+import { calculateQuote } from "@/services/pricing";
 import type { Property } from "@/types/property";
 import { formatINR } from "@/utils/format";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
+import { getSessionMirror, isNativePlatform, removeSessionMirror, setSessionMirror } from "@/platform";
+import { GuestAddOnsSelector } from "@/components/GuestAddOnsSelector";
+import { calculateSelectedAddOns, type SelectedAddOnInput } from "../../functions/src/domain/addOns";
 import {
   AlertCircle,
   ArrowLeft,
@@ -152,6 +156,21 @@ export function CheckoutPage({
   }, [busy, progress]);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [rulesAccepted, setRulesAccepted] = useState(false);
+  const [selectedAddOns, setSelectedAddOns] = useState<SelectedAddOnInput[]>(() => {
+    try {
+      const raw = params.get("addOns");
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed)
+        ? parsed.filter(
+            (item): item is SelectedAddOnInput =>
+              typeof item?.addOnId === "string" && Number(item?.quantity) > 0,
+          )
+        : [];
+    } catch {
+      return [];
+    }
+  });
   const [property, setProperty] = useState<Property | null>(() => {
     if (initialProperty && (initialProperty.id === propertyId || initialProperty.slug === propertyId)) {
       return initialProperty;
@@ -190,7 +209,7 @@ export function CheckoutPage({
   const [requestKey, setRequestKey] = useState(() => {
     const key = `stayco-unit-checkout:${propertyId}:${params.toString()}`;
     try {
-      const existing = sessionStorage.getItem(key);
+      const existing = getSessionMirror(key);
       if (existing) {
         if (existing.startsWith("{")) {
           const parsed = JSON.parse(existing);
@@ -204,7 +223,7 @@ export function CheckoutPage({
     }
     const created = crypto.randomUUID();
     try {
-      sessionStorage.setItem(key, JSON.stringify({ key: created, createdAt: Date.now() }));
+      setSessionMirror(key, JSON.stringify({ key: created, createdAt: Date.now() }));
     } catch {
       // ignore
     }
@@ -215,7 +234,7 @@ export function CheckoutPage({
     const key = `stayco-unit-checkout:${propertyId}:${params.toString()}`;
     const fresh = crypto.randomUUID();
     try {
-      sessionStorage.setItem(key, JSON.stringify({ key: fresh, createdAt: Date.now() }));
+      setSessionMirror(key, JSON.stringify({ key: fresh, createdAt: Date.now() }));
     } catch {
       // ignore
     }
@@ -314,16 +333,45 @@ export function CheckoutPage({
   const nights = checkoutNights(checkIn, checkOut);
   const selectedUnitCount =
     selectedUnits.reduce((total, unit) => total + unit.quantity, 0) || (params.get("unitId") ? 1 : 1);
+  const hasExplicitUnitRate = Boolean(
+    (selectedUnits.length && selectedUnits.every((unit) => unit.pricePerNight != null)) ||
+      (Number.isFinite(Number(params.get("unitPrice"))) && Number(params.get("unitPrice")) > 0),
+  );
+  let singleStayQuote: ReturnType<typeof calculateQuote> | null = null;
+  if (!hasExplicitUnitRate && property && Number(property.pricePerNight ?? 0) > 0) {
+    try {
+      singleStayQuote = calculateQuote({
+        checkIn,
+        checkOut,
+        guests,
+        includedGuests: property.includedGuests ?? property.guests ?? guests,
+        baseNightlyRate: Number(property.pricePerNight ?? 0),
+        weekendNightlyRate: property.weekendNightlyRate,
+        cleaningFee: Number(property.cleaningFee ?? 0),
+        extraGuestFee: Number(property.extraGuestFee ?? 0),
+        serviceFeePercent: Number(property.serviceFeePercent ?? 8),
+        taxPercent: 0,
+      });
+    } catch {
+      singleStayQuote = null;
+    }
+  }
   const unitRateAmount = selectedUnits.length && selectedUnits.every((unit) => unit.pricePerNight != null)
     ? selectedUnits.reduce((total, unit) => total + (unit.pricePerNight ?? 0) * unit.quantity, 0)
     : (Number.isFinite(Number(params.get("unitPrice"))) && Number(params.get("unitPrice")) > 0
       ? Number(params.get("unitPrice"))
       : Number(property?.pricePerNight ?? 0)) * selectedUnitCount;
-  const unitsAmount = unitRateAmount * nights;
+  const unitsAmount = singleStayQuote ? singleStayQuote.accommodation : unitRateAmount * nights;
+  const extraGuestAmount = singleStayQuote ? singleStayQuote.extraGuestFee : 0;
   const cleaningCharges = Math.max(0, Number(property?.cleaningFee ?? 0));
+  const addOnsQuote = calculateSelectedAddOns(property?.addOns, selectedAddOns, {
+    nights,
+    guests,
+  });
+  const addOnsAmount = addOnsQuote.addOnsTotal;
   const gstPercent = Math.max(0, Number(property?.taxPercent ?? 0));
-  const gstAmount = Math.round(((unitsAmount + cleaningCharges) * gstPercent) / 100);
-  const totalAmount = unitsAmount + cleaningCharges + gstAmount;
+  const gstAmount = Math.round(((unitsAmount + extraGuestAmount + addOnsAmount) * gstPercent) / 100);
+  const totalAmount = unitsAmount + extraGuestAmount + cleaningCharges + addOnsAmount + gstAmount;
   const discountAmount = couponPercent
     ? Math.floor((totalAmount * couponPercent) / 100)
     : 0;
@@ -375,6 +423,7 @@ export function CheckoutPage({
         guestDetails: guest,
         specialRequests: specialRequests.trim() || undefined,
         estimatedArrivalTime: arrivalTime || undefined,
+        ...(selectedAddOns.length ? { selectedAddOns } : {}),
         ...(couponPercent && couponCode.trim()
           ? { couponCode: couponCode.trim().toUpperCase() }
           : {}),
@@ -602,7 +651,7 @@ export function CheckoutPage({
         propertyId: canonicalPropertyId,
       };
 
-      setProgress("Preparing your booking...");
+      setProgress(bookingMode === "request" ? "Sending request..." : "Preparing payment...");
 
       let activeKey = requestKey;
       const attemptStart = async (keyToUse: string) => {
@@ -669,8 +718,12 @@ export function CheckoutPage({
         started = bookingResult;
       } catch (startErr) {
         const msg = startErr instanceof Error ? startErr.message : String(startErr);
-        if (msg.toLowerCase().includes("payment window") || msg.toLowerCase().includes("expired")) {
-          setProgress("Refreshing your reservation hold...");
+        if (
+          msg.toLowerCase().includes("payment window") ||
+          msg.toLowerCase().includes("expired") ||
+          msg.toLowerCase().includes("reconciliation")
+        ) {
+          setProgress("Preparing payment...");
           activeKey = rotateRequestKey();
           started = await attemptStart(activeKey);
         } else {
@@ -688,7 +741,6 @@ export function CheckoutPage({
 
       // Close house rules modal BEFORE launching Razorpay checkout window
       setRulesOpen(false);
-      setProgress("Opening secure payment window...");
 
       const bookingTargetUrl = `/booking/${started.bookingId}`;
       const checkoutResult = await openRazorpayCheckout(
@@ -705,22 +757,14 @@ export function CheckoutPage({
           // Immediately on payment success in Razorpay:
           // Ensure modal is closed, session is cleared, and navigate directly to confirmation!
           setRulesOpen(false);
-          try {
-            sessionStorage.removeItem(`stayco-unit-checkout:${propertyId}:${params.toString()}`);
-          } catch {
-            // ignore
-          }
+          removeSessionMirror(`stayco-unit-checkout:${propertyId}:${params.toString()}`);
           navigate(bookingTargetUrl, {
             replace: true,
             state: { paymentStatus: "payment_processing" },
           });
         },
       );
-      try {
-        sessionStorage.removeItem(`stayco-unit-checkout:${propertyId}:${params.toString()}`);
-      } catch {
-        // ignore
-      }
+      removeSessionMirror(`stayco-unit-checkout:${propertyId}:${params.toString()}`);
       // Payment flow completed. Navigate to the booking view.
       navigate(bookingTargetUrl, {
         replace: true,
@@ -761,22 +805,35 @@ export function CheckoutPage({
     toast.info("Coupon removed.");
   }
   return (
-    <div className="min-h-screen bg-[var(--color-surface,#f8fafc)]/50 pb-16 pt-4 sm:pt-6">
+    <div
+      className={`min-h-screen bg-[var(--color-surface,#f8fafc)]/50 ${
+        isNativePlatform() ? "pb-28 pt-2" : "pb-16 pt-4 sm:pt-6"
+      }`}
+    >
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
-        {/* Top Header: Back Link + Security Badge */}
-        <div className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-slate-200/80 pb-4">
-          <Link
-            to={`/properties/${property?.slug || propertyId}?checkIn=${encodeURIComponent(checkIn)}&checkOut=${encodeURIComponent(checkOut)}&guests=${guests}`}
-            className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--color-navy)] hover:text-amber-700 transition"
-          >
-            <ArrowLeft className="size-4" aria-hidden="true" />
-            <span>Back to property</span>
-          </Link>
-          <div className="flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50/80 px-3.5 py-1.5 text-xs font-semibold text-emerald-800 shadow-xs">
-            <ShieldCheck className="size-4 text-emerald-600" aria-hidden="true" />
-            <span>256-bit SSL Secure Checkout</span>
+        {/* Top Header: Back Link (web) + Security Badge */}
+        {isNativePlatform() ? (
+          <div className="mb-4 flex items-center justify-between">
+            <div className="flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50/80 px-3.5 py-1.5 text-xs font-semibold text-emerald-800 shadow-xs">
+              <ShieldCheck className="size-4 text-emerald-600" aria-hidden="true" />
+              <span>256-bit SSL Secure Checkout</span>
+            </div>
           </div>
-        </div>
+        ) : (
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-slate-200/80 pb-4">
+            <Link
+              to={`/properties/${property?.slug || propertyId}?checkIn=${encodeURIComponent(checkIn)}&checkOut=${encodeURIComponent(checkOut)}&guests=${guests}`}
+              className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--color-navy)] hover:text-amber-700 transition"
+            >
+              <ArrowLeft className="size-4" aria-hidden="true" />
+              <span>Back to property</span>
+            </Link>
+            <div className="flex items-center gap-2 rounded-full border border-emerald-200 bg-emerald-50/80 px-3.5 py-1.5 text-xs font-semibold text-emerald-800 shadow-xs">
+              <ShieldCheck className="size-4 text-emerald-600" aria-hidden="true" />
+              <span>256-bit SSL Secure Checkout</span>
+            </div>
+          </div>
+        )}
 
         {rulesOpen && (
           <Modal
@@ -890,7 +947,11 @@ export function CheckoutPage({
         <form
           id="checkout-form"
           onSubmit={submit}
-          className="grid items-start gap-8 lg:grid-cols-[1fr_380px] xl:grid-cols-[1fr_420px]"
+          className={`grid items-start ${
+            isNativePlatform()
+              ? "gap-3.5"
+              : "gap-8 lg:grid-cols-[1fr_380px] xl:grid-cols-[1fr_420px]"
+          }`}
         >
           {/* Left Column: Form Details & Policies (Compact Low-Scroll Layout) */}
           <div className="space-y-4">
@@ -1010,6 +1071,18 @@ export function CheckoutPage({
                 </div>
               </div>
             </div>
+
+            {/* Card 2.5: Optional Stay Add-ons (Real-Time Booking Apps UX) */}
+            <GuestAddOnsSelector
+              addOns={property?.addOns}
+              selected={selectedAddOns}
+              nights={nights}
+              guests={guests}
+              onChange={(next) => {
+                setSelectedAddOns(next);
+                rotateRequestKey();
+              }}
+            />
 
             {/* Card 3: Special Requests & Arrival Preferences - Collapsible Accordion (Saves 220px!) */}
             <div className="rounded-2xl border border-[var(--color-border)] bg-white p-4 sm:p-5 shadow-xs">
@@ -1172,6 +1245,13 @@ export function CheckoutPage({
                     <dd className="font-semibold text-slate-900">{formatINR(unitsAmount)}</dd>
                   </div>
 
+                  {extraGuestAmount > 0 && (
+                    <div className="flex justify-between gap-4">
+                      <dt className="text-slate-600">Extra guest charges</dt>
+                      <dd className="font-semibold text-slate-900">{formatINR(extraGuestAmount)}</dd>
+                    </div>
+                  )}
+
                   <div className="flex justify-between gap-4">
                     <dt className="text-slate-600">GST ({gstPercent}%)</dt>
                     <dd className="font-semibold text-slate-900">{formatINR(gstAmount)}</dd>
@@ -1181,6 +1261,15 @@ export function CheckoutPage({
                     <div className="flex justify-between gap-4">
                       <dt className="text-slate-600">Cleaning charges</dt>
                       <dd className="font-semibold text-slate-900">{formatINR(cleaningCharges)}</dd>
+                    </div>
+                  )}
+
+                  {addOnsAmount > 0 && (
+                    <div className="flex justify-between gap-4">
+                      <dt className="text-slate-600">
+                        Add-ons &amp; extras ({addOnsQuote.lines.length})
+                      </dt>
+                      <dd className="font-semibold text-emerald-700">+{formatINR(addOnsAmount)}</dd>
                     </div>
                   )}
 
@@ -1275,23 +1364,25 @@ export function CheckoutPage({
                 )}
               </div>
 
-              {/* PRIMARY CALL TO ACTION BUTTON - Placed DIRECTLY AFTER Cancellation Policy */}
-              <div className="mt-3">
-                <button
-                  type="submit"
-                  disabled={busy}
-                  className="focus-ring w-full min-h-[48px] rounded-xl bg-[var(--color-navy)] px-5 py-3.5 text-sm sm:text-base font-bold text-white shadow-md hover:bg-[#203759] active:scale-[0.99] disabled:opacity-60 transition flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <Lock className="size-4 shrink-0" aria-hidden="true" />
-                  <span>
-                    {busy
-                      ? progress || "Preparing your booking..."
-                      : bookingMode === "request"
-                        ? "Send booking request"
-                        : "Continue to secure payment"}
-                  </span>
-                </button>
-              </div>
+              {/* PRIMARY CALL TO ACTION BUTTON - Placed DIRECTLY AFTER Cancellation Policy (Web/Desktop; Native uses sticky bottom bar) */}
+              {!isNativePlatform() ? (
+                <div className="mt-3">
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    className="focus-ring w-full min-h-[48px] rounded-xl bg-[var(--color-navy)] px-5 py-3.5 text-sm sm:text-base font-bold text-white shadow-md hover:bg-[#203759] active:scale-[0.99] disabled:opacity-60 transition flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Lock className="size-4 shrink-0" aria-hidden="true" />
+                    <span>
+                      {busy
+                        ? progress || "Preparing payment..."
+                        : bookingMode === "request"
+                          ? "Send booking request"
+                          : "Continue to secure payment"}
+                    </span>
+                  </button>
+                </div>
+              ) : null}
 
               {/* Trust Guarantees */}
               <div className="mt-4 pt-3 border-t border-slate-100 text-center space-y-1.5">
@@ -1306,6 +1397,35 @@ export function CheckoutPage({
             </div>
           </aside>
         </form>
+
+        {/* Native Mobile Sticky Checkout Action Bar */}
+        {isNativePlatform() ? (
+          <div className="fixed inset-x-0 bottom-0 z-40 flex items-center justify-between gap-3 border-t border-slate-200 bg-white/95 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))] shadow-[0_-8px_24px_rgba(15,23,42,0.1)] backdrop-blur-md">
+            <div className="min-w-0">
+              <p className="text-[11px] font-semibold text-slate-500">
+                Total ({nights} {nights === 1 ? "night" : "nights"})
+              </p>
+              <p className="text-lg font-extrabold leading-tight text-[var(--color-navy)]">
+                {formatINR(finalPrice)}
+              </p>
+            </div>
+            <button
+              type="submit"
+              form="checkout-form"
+              disabled={busy}
+              className="inline-flex min-h-[46px] shrink-0 items-center justify-center gap-2 rounded-xl bg-[var(--color-navy)] px-5 text-sm font-bold text-white shadow-md transition active:scale-95 disabled:opacity-60"
+            >
+              <Lock className="size-4 shrink-0" aria-hidden="true" />
+              <span>
+                {busy
+                  ? progress || "Preparing payment..."
+                  : bookingMode === "request"
+                    ? "Send Request"
+                    : "Agree & Pay"}
+              </span>
+            </button>
+          </div>
+        ) : null}
       </div>
     </div>
   );

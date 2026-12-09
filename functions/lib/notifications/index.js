@@ -14,12 +14,15 @@ var __exportStar = (this && this.__exportStar) || function(m, exports) {
     for (var p in m) if (p !== "default" && !Object.prototype.hasOwnProperty.call(exports, p)) __createBinding(exports, m, p);
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.sendTestEmailNotification = exports.sendTestWhatsAppNotification = exports.deliverNotificationOutboxJob = void 0;
+exports.sendTestEmailNotification = exports.sendTestWhatsAppNotification = exports.deliverNotificationOutboxJob = exports.sendMobilePushOnNotificationCreate = void 0;
 const scheduler_1 = require("firebase-functions/scheduler");
+const firestore_1 = require("firebase-functions/firestore");
 const https_1 = require("firebase-functions/https");
-const firestore_1 = require("firebase-admin/firestore");
+const firestore_2 = require("firebase-admin/firestore");
+const logger_1 = require("firebase-functions/logger");
 const secrets_js_1 = require("./secrets.js");
 const notificationService_js_1 = require("./notificationService.js");
+const pushProvider_js_1 = require("./pushProvider.js");
 const whatsappProvider_js_1 = require("./whatsappProvider.js");
 const emailProvider_js_1 = require("./emailProvider.js");
 const region = "asia-south1";
@@ -29,7 +32,26 @@ __exportStar(require("./templates.js"), exports);
 __exportStar(require("./emailProvider.js"), exports);
 __exportStar(require("./whatsappProvider.js"), exports);
 __exportStar(require("./smsProvider.js"), exports);
+__exportStar(require("./pushProvider.js"), exports);
 __exportStar(require("./notificationService.js"), exports);
+/** Dispatches FCM/APNs push notifications whenever an in-app notification document is created */
+exports.sendMobilePushOnNotificationCreate = (0, firestore_1.onDocumentCreated)({
+    document: "notifications/{notificationId}",
+    region,
+}, async (event) => {
+    const snapshot = event.data;
+    if (!snapshot)
+        return;
+    try {
+        await (0, pushProvider_js_1.dispatchMobilePushForNotification)((0, firestore_2.getFirestore)(), snapshot.id, snapshot.data());
+    }
+    catch (error) {
+        (0, logger_1.warn)("Unhandled mobile push trigger error", {
+            notificationId: snapshot.id,
+            error: error instanceof Error ? error.message : String(error),
+        });
+    }
+});
 /** Scheduled worker to process pending notification outbox items and retries */
 exports.deliverNotificationOutboxJob = (0, scheduler_1.onSchedule)({
     schedule: "every 5 minutes",
@@ -38,7 +60,7 @@ exports.deliverNotificationOutboxJob = (0, scheduler_1.onSchedule)({
     timeoutSeconds: 300,
     maxInstances: 1,
 }, async () => {
-    const db = (0, firestore_1.getFirestore)();
+    const db = (0, firestore_2.getFirestore)();
     await (0, notificationService_js_1.deliverAllPendingNotifications)(db);
 });
 /** Callable test function to send a test WhatsApp message via live AiSensy */

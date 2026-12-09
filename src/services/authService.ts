@@ -24,6 +24,14 @@ import {
   firebaseFunctions,
 } from "@/lib/firebase";
 import { httpsCallable } from "firebase/functions";
+import {
+  confirmPhoneOtpNative,
+  isNativePlatform,
+  sendPhoneOtpNative,
+  signInWithGoogleNative,
+  signOutNative,
+  unregisterNativePushNotifications,
+} from "@/platform";
 
 export type AuthMethod = "email" | "google" | "phone";
 export type ProfileDetails = {
@@ -162,34 +170,66 @@ export async function verifyEmailOtp(email: string, code: string) {
 export async function signInWithGoogle() {
   required();
   if (!isGoogleAuthEnabled) throw new Error("Google sign-in is not enabled for this environment.");
-  const user = (await signInWithPopup(firebaseAuth!, new GoogleAuthProvider())).user;
+  const user = isNativePlatform()
+    ? await signInWithGoogleNative(firebaseAuth!)
+    : (await signInWithPopup(firebaseAuth!, new GoogleAuthProvider())).user;
   await createUserDocument(user);
   return user;
 }
-export async function sendPhoneSignUpCode(phoneNumber: string, containerId: string) {
+export async function sendPhoneSignUpCode(
+  phoneNumber: string,
+  containerId: string,
+): Promise<"code_sent" | "auto_signed_in"> {
   required();
   if (!isPhoneAuthEnabled)
-    throw new Error("Mobile sign-up is not configured for this environment.");
-  phoneVerifier?.clear();
+    throw new Error("Mobile sign-in is not configured for this environment.");
+  if (isNativePlatform()) {
+    const outcome = await sendPhoneOtpNative(firebaseAuth!, phoneNumber);
+    if (outcome.status === "auto_signed_in") {
+      await createUserDocument(outcome.user);
+      return "auto_signed_in";
+    }
+    return "code_sent";
+  }
+  try {
+    phoneVerifier?.clear();
+  } catch {
+    // ignore stale verifier clear error
+  }
+  const container = typeof document !== "undefined" ? document.getElementById(containerId) : null;
+  if (container) container.replaceChildren();
   phoneVerifier = new RecaptchaVerifier(firebaseAuth!, containerId, { size: "invisible" });
   try {
+    await phoneVerifier.render();
     phoneConfirmation = await Promise.race([
       signInWithPhoneNumber(firebaseAuth!, phoneNumber, phoneVerifier),
       new Promise<never>((_, reject) =>
         window.setTimeout(
           () => reject(new Error("Mobile verification took too long to start. Try again.")),
-          15_000,
+          30_000,
         ),
       ),
     ]);
+    return "code_sent";
   } catch (error) {
-    phoneVerifier.clear();
+    try {
+      phoneVerifier.clear();
+    } catch {
+      // ignore clear error
+    }
+    if (container) container.replaceChildren();
     phoneVerifier = null;
     phoneConfirmation = null;
     throw error;
   }
 }
 export async function confirmPhoneSignUp(code: string, displayName?: string) {
+  if (isNativePlatform()) {
+    required();
+    const user = await confirmPhoneOtpNative(firebaseAuth!, code);
+    await createUserDocument(user, displayName);
+    return user;
+  }
   if (!phoneConfirmation) throw new Error("Request a new verification code before continuing.");
   const credential = await phoneConfirmation.confirm(code);
   await createUserDocument(credential.user, displayName);
@@ -209,6 +249,8 @@ export async function sendVerification() {
 }
 export async function signOutUser() {
   required();
+  await unregisterNativePushNotifications();
+  await signOutNative();
   await signOut(firebaseAuth!);
 }
 export async function getProfileDetails(): Promise<

@@ -194,6 +194,30 @@ for (const mode of ["memory", "emulator"] as const) {
       await expect(service.startPayment(bookingId)).rejects.toThrow();
       expect(orderCalls).toBe(1);
     });
+    it("recovers or resets stuck creating order when gateway supports receipt lookup", async () => {
+      let existingReceiptOrder: { id: string; amount: number; currency: string } | null = null;
+      gateway.findOrderByReceipt = async () => existingReceiptOrder;
+
+      const { bookingId } = await service.create(request());
+      failOrder = true;
+      await expect(service.startPayment(bookingId)).rejects.toThrow("ambiguous provider timeout");
+      expect((await read(`bookings/${bookingId}`))?.orderState).toBeNull();
+
+      failOrder = false;
+      const recovered = await service.startPayment(bookingId);
+      expect(recovered.orderId).toBe(orderId);
+      expect(orderCalls).toBe(2);
+
+      // Simulate a stuck "creating" state where Razorpay already created the order on receipt.
+      await db.doc(`bookings/${bookingId}`).update({
+        razorpayOrderId: null,
+        orderState: "creating",
+      });
+      existingReceiptOrder = { id: orderId, amount, currency: "INR" };
+      const reconciled = await service.startPayment(bookingId);
+      expect(reconciled.orderId).toBe(orderId);
+      expect(orderCalls).toBe(2);
+    });
     it("retries payment verification after a transient fetch error", async () => {
       const { bookingId } = await service.create(request());
       await service.startPayment(bookingId);

@@ -15,6 +15,7 @@ export type ModalProps = {
   hideHeader?: boolean;
   compact?: boolean;
   closeOnBackdrop?: boolean;
+  disableBodyScroll?: boolean;
   className?: string;
 };
 
@@ -30,6 +31,7 @@ export function Modal({
   hideHeader = false,
   compact = false,
   closeOnBackdrop = true,
+  disableBodyScroll = false,
   className,
 }: ModalProps) {
   const dialog = useRef<HTMLDivElement>(null);
@@ -164,7 +166,14 @@ export function Modal({
             </button>
           </div>
         )}
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain pr-1">
+        <div
+          className={cn(
+            "flex-1 min-h-0",
+            disableBodyScroll
+              ? "flex flex-col overflow-hidden"
+              : "overflow-y-auto overscroll-contain pr-1",
+          )}
+        >
           {children}
         </div>
       </div>

@@ -1,10 +1,10 @@
 import { Modal } from "@/components/Modal";
-import SearchMap from "@/components/SearchMap";
 import useSearchMapNavigation from "@/hooks/useSearchMapNavigation";
 import { SearchBar, type SearchSubmission } from "@/components/SearchBar";
 import { SearchFiltersPanel } from "@/features/discovery/components/SearchFiltersPanel";
 import { PropertyGrid } from "@/features/discovery/components/PropertyGrid";
 import { usePropertySearch } from "@/hooks/usePropertySearch";
+import { isNativePlatform } from "@/platform";
 import type { SearchFilters } from "@/types/property";
 import {
   defaultSearchFilters,
@@ -19,15 +19,20 @@ import {
   LayoutGrid,
   List,
   Map as MapIcon,
+  Search,
   SlidersHorizontal,
   X,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+
+const SearchMap = lazy(() => import("@/components/SearchMap"));
+const MobileSearchSheet = lazy(() => import("@/mobile/MobileSearchSheet"));
 
 export function SearchPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [searchSheetOpen, setSearchSheetOpen] = useState(false);
   const { mapOpen, setMapOpen } = useSearchMapNavigation();
 
   const filters = useMemo(() => {
@@ -71,17 +76,61 @@ export function SearchPage() {
   return (
     <div className="min-h-screen bg-slate-50/60 pb-16">
       {mapOpen && (
-        <SearchMap
-          properties={data}
-          destination={filters.destination}
-          search={propertySearch}
-          loading={isLoading}
-          error={error}
-          onClose={() => setMapOpen(false)}
-        />
+        <Suspense fallback={null}>
+          <SearchMap
+            properties={data}
+            destination={filters.destination}
+            search={propertySearch}
+            loading={isLoading}
+            error={error}
+            onClose={() => setMapOpen(false)}
+          />
+        </Suspense>
       )}
 
       {/* Top Search & Breadcrumb Bar */}
+      {isNativePlatform() ? (
+        <>
+          <section className="border-b border-slate-200/80 bg-white px-4 py-2.5 shadow-2xs">
+            <button
+              type="button"
+              onClick={() => setSearchSheetOpen(true)}
+              className="flex w-full items-center gap-3 rounded-2xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-left shadow-2xs active:bg-slate-100"
+            >
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[var(--color-navy)] text-white">
+                <Search className="h-4 w-4" />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-sm font-bold text-slate-900">
+                  {filters.destination || "All Private Stays"}
+                </span>
+                <span className="block truncate text-[11px] font-medium text-slate-500">
+                  {filters.checkIn && filters.checkOut
+                    ? `${filters.checkIn} → ${filters.checkOut}`
+                    : "Any dates"}{" "}
+                  · {filters.guests || 2} {(filters.guests || 2) === 1 ? "guest" : "guests"}
+                </span>
+              </span>
+              <span className="shrink-0 rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-[var(--color-navy)]">
+                Edit
+              </span>
+            </button>
+          </section>
+          {searchSheetOpen && (
+            <Suspense fallback={null}>
+              <MobileSearchSheet
+                open={searchSheetOpen}
+                initialDestination={filters.destination}
+                onClose={() => setSearchSheetOpen(false)}
+                onSubmit={(queryString) => {
+                  setSearchSheetOpen(false);
+                  setSearchParams(new URLSearchParams(queryString));
+                }}
+              />
+            </Suspense>
+          )}
+        </>
+      ) : (
       <section className="border-b border-slate-200/80 bg-white px-4 py-4 shadow-xs sm:px-6">
         <div className="mx-auto max-w-7xl">
           <div className="rounded-2xl border border-slate-200 bg-white p-1.5 shadow-sm shadow-slate-900/5 transition hover:border-slate-300 sm:p-2">
@@ -94,39 +143,42 @@ export function SearchPage() {
             />
           </div>
 
-          {/* Breadcrumb Navigation */}
-          <nav
-            aria-label="Breadcrumb"
-            className="mt-3 flex flex-wrap items-center gap-1.5 text-xs text-slate-500"
-          >
-            <Link
-              to="/"
-              className="inline-flex items-center gap-1 rounded font-medium text-slate-600 outline-none transition hover:text-[#1b2e4b] focus-visible:ring-2 focus-visible:ring-slate-400"
+          {/* Breadcrumb Navigation (web only) */}
+          {!isNativePlatform() ? (
+            <nav
+              aria-label="Breadcrumb"
+              className="mt-3 flex flex-wrap items-center gap-1.5 text-xs text-slate-500"
             >
-              <Home className="h-3.5 w-3.5" />
-              <span>Home</span>
-            </Link>
-            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-            {filters.destination && (
-              <>
-                <Link
-                  to={`/search?destination=${encodeURIComponent(filters.destination)}`}
-                  className="max-w-[200px] truncate rounded font-medium text-slate-600 outline-none transition hover:text-[#1b2e4b] focus-visible:ring-2 focus-visible:ring-slate-400"
-                >
-                  {filters.destination}
-                </Link>
-                <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-              </>
-            )}
-            <span className="font-semibold text-slate-900" aria-current="page">
-              Search results
-            </span>
-          </nav>
+              <Link
+                to="/"
+                className="inline-flex items-center gap-1 rounded font-medium text-slate-600 outline-none transition hover:text-[#1b2e4b] focus-visible:ring-2 focus-visible:ring-slate-400"
+              >
+                <Home className="h-3.5 w-3.5" />
+                <span>Home</span>
+              </Link>
+              <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+              {filters.destination && (
+                <>
+                  <Link
+                    to={`/search?destination=${encodeURIComponent(filters.destination)}`}
+                    className="max-w-[200px] truncate rounded font-medium text-slate-600 outline-none transition hover:text-[#1b2e4b] focus-visible:ring-2 focus-visible:ring-slate-400"
+                  >
+                    {filters.destination}
+                  </Link>
+                  <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                </>
+              )}
+              <span className="font-semibold text-slate-900" aria-current="page">
+                Search results
+              </span>
+            </nav>
+          ) : null}
         </div>
       </section>
+      )}
 
       {/* Main Results Layout */}
-      <section className="px-4 pt-6 sm:px-6">
+      <section className={isNativePlatform() ? "px-4 pt-3" : "px-4 pt-6 sm:px-6"}>
         <div className="mx-auto grid max-w-7xl gap-8 lg:grid-cols-[280px_minmax(0,1fr)]">
           {/* Desktop Left Sidebar */}
           <aside className="hidden lg:block">
@@ -286,7 +338,8 @@ export function SearchPage() {
                   </div>
                 </div>
 
-                {/* View Mode Toggle Switch */}
+                {/* View Mode Toggle Switch (Web only — mobile uses unified native cards) */}
+                {!isNativePlatform() ? (
                 <div className="flex items-center rounded-xl border border-slate-200 bg-slate-100 p-0.5">
                   <button
                     type="button"
@@ -324,6 +377,17 @@ export function SearchPage() {
                     <span>List</span>
                   </button>
                 </div>
+                ) : (
+                  <button
+                    type="button"
+                    aria-label="View map"
+                    onClick={() => setMapOpen(true)}
+                    className="flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-800 shadow-2xs"
+                  >
+                    <MapIcon className="h-3.5 w-3.5 text-[var(--color-amber)]" />
+                    <span>Map</span>
+                  </button>
+                )}
               </div>
             </div>
 

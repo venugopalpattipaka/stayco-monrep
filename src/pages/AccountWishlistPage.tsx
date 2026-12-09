@@ -1,6 +1,8 @@
 import { EmptyState } from "@/components/EmptyState";
 import { PropertyCardSkeleton } from "@/components/ui/PropertyCardSkeleton";
 import { PropertyCard } from "@/components/PropertyCard";
+import { MobilePropertyCard } from "@/mobile/MobilePropertyCard";
+import { isNativePlatform } from "@/platform";
 import { AccountShell } from "@/pages/AccountProfilePage";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { properties } from "@/data/properties";
@@ -92,10 +94,14 @@ export function AccountWishlistPage() {
           <PropertyCardSkeleton />
         </div>
       ) : savedProperties.length ? (
-        <div className="grid gap-5 md:grid-cols-2">
-          {savedProperties.map((property) => (
-            <PropertyCard key={property.id} property={property} />
-          ))}
+        <div className={isNativePlatform() ? "space-y-4" : "grid gap-5 md:grid-cols-2"}>
+          {savedProperties.map((property) =>
+            isNativePlatform() ? (
+              <MobilePropertyCard key={property.id} property={property} />
+            ) : (
+              <PropertyCard key={property.id} property={property} />
+            ),
+          )}
         </div>
       ) : (
         <EmptyState

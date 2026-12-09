@@ -1,6 +1,7 @@
 import { httpsCallable } from "firebase/functions";
 import { firebaseFunctions } from "@/lib/firebase";
 import type { BookingStart, GuestDetails } from "./bookingService";
+import type { SelectedAddOnInput } from "../../functions/src/domain/addOns";
 
 export async function individualCommand<T>(action: string, input: unknown): Promise<T> {
   if (!firebaseFunctions) throw new Error("Booking service is unavailable.");
@@ -47,67 +48,57 @@ export type IndividualBookingInput = {
   specialRequests?: string;
   estimatedArrivalTime?: string;
   couponCode?: string;
+  selectedAddOns?: SelectedAddOnInput[];
 };
 
 export async function startIndividualBooking(
   input: IndividualBookingInput,
   onProgress?: (message: string) => void,
 ) {
-  onProgress?.("Checking availability and reserving your unit...");
-  const timer1 = setTimeout(() => {
-    onProgress?.("Securing your reservation hold...");
-  }, 1000);
-  const timer2 = setTimeout(() => {
-    onProgress?.("Preparing secure payment gateway...");
-  }, 2200);
+  onProgress?.("Preparing payment...");
 
-  try {
-    const payload: Record<string, unknown> = {
-      propertyId: input.propertyId,
-      unitId: input.unitId,
-      unitTypeId: input.unitTypeId,
-      checkIn: input.checkIn,
-      checkOut: input.checkOut,
-      guests: input.guests,
-      guestDetails: {
-        fullName: input.guestDetails.fullName.trim(),
-        email: input.guestDetails.email.trim(),
-        phone: input.guestDetails.phone.trim(),
-      },
-      idempotencyKey: input.idempotencyKey,
-      acceptedTerms: true,
-      acceptedCancellation: true,
+  const payload: Record<string, unknown> = {
+    propertyId: input.propertyId,
+    unitId: input.unitId,
+    unitTypeId: input.unitTypeId,
+    checkIn: input.checkIn,
+    checkOut: input.checkOut,
+    guests: input.guests,
+    guestDetails: {
+      fullName: input.guestDetails.fullName.trim(),
+      email: input.guestDetails.email.trim(),
+      phone: input.guestDetails.phone.trim(),
+    },
+    idempotencyKey: input.idempotencyKey,
+    acceptedTerms: true,
+    acceptedCancellation: true,
+  };
+  if (input.couponCode?.trim()) payload.couponCode = input.couponCode.trim().toUpperCase();
+  if (input.selectedAddOns?.length) payload.selectedAddOns = input.selectedAddOns;
+  if (input.specialRequests?.trim()) payload.specialRequests = input.specialRequests.trim();
+  if (input.estimatedArrivalTime?.trim()) payload.estimatedArrivalTime = input.estimatedArrivalTime.trim();
+
+  const created = await individualCommand<{
+    bookingId: string;
+    mode?: "instant" | "request";
+    orderId?: string;
+    amount?: number;
+    currency?: string;
+    keyId?: string;
+  }>("create", payload);
+
+  if (created.orderId && created.amount && created.keyId) {
+    return {
+      bookingId: created.bookingId,
+      orderId: created.orderId,
+      amount: created.amount,
+      currency: created.currency ?? "INR",
+      keyId: created.keyId,
+      mode: "instant",
     };
-    if (input.couponCode?.trim()) payload.couponCode = input.couponCode.trim().toUpperCase();
-    if (input.specialRequests?.trim()) payload.specialRequests = input.specialRequests.trim();
-    if (input.estimatedArrivalTime?.trim()) payload.estimatedArrivalTime = input.estimatedArrivalTime.trim();
-
-    const created = await individualCommand<{
-      bookingId: string;
-      mode?: "instant" | "request";
-      orderId?: string;
-      amount?: number;
-      currency?: string;
-      keyId?: string;
-    }>("create", payload);
-
-    if (created.orderId && created.amount && created.keyId) {
-      return {
-        bookingId: created.bookingId,
-        orderId: created.orderId,
-        amount: created.amount,
-        currency: created.currency ?? "INR",
-        keyId: created.keyId,
-        mode: "instant",
-      };
-    }
-
-    onProgress?.("Preparing your secure payment order...");
-    return await individualCommand<BookingStart>("startPayment", { bookingId: created.bookingId });
-  } finally {
-    clearTimeout(timer1);
-    clearTimeout(timer2);
   }
+
+  return await individualCommand<BookingStart>("startPayment", { bookingId: created.bookingId });
 }
 
 export type MultiIndividualBookingInput = {
@@ -121,66 +112,56 @@ export type MultiIndividualBookingInput = {
   specialRequests?: string;
   estimatedArrivalTime?: string;
   couponCode?: string;
+  selectedAddOns?: SelectedAddOnInput[];
 };
 
 export async function startMultiIndividualBooking(
   input: MultiIndividualBookingInput,
   onProgress?: (message: string) => void,
 ) {
-  onProgress?.("Checking availability and reserving your selected units...");
-  const timer1 = setTimeout(() => {
-    onProgress?.("Securing your units reservation hold...");
-  }, 1000);
-  const timer2 = setTimeout(() => {
-    onProgress?.("Preparing secure payment gateway...");
-  }, 2200);
+  onProgress?.("Preparing payment...");
 
-  try {
-    const payload: Record<string, unknown> = {
-      propertyId: input.propertyId,
-      checkIn: input.checkIn,
-      checkOut: input.checkOut,
-      guests: input.guests,
-      unitSelections: input.unitSelections,
-      guestDetails: {
-        fullName: input.guestDetails.fullName.trim(),
-        email: input.guestDetails.email.trim(),
-        phone: input.guestDetails.phone.trim(),
-      },
-      idempotencyKey: input.idempotencyKey,
-      acceptedTerms: true,
-      acceptedCancellation: true,
+  const payload: Record<string, unknown> = {
+    propertyId: input.propertyId,
+    checkIn: input.checkIn,
+    checkOut: input.checkOut,
+    guests: input.guests,
+    unitSelections: input.unitSelections,
+    guestDetails: {
+      fullName: input.guestDetails.fullName.trim(),
+      email: input.guestDetails.email.trim(),
+      phone: input.guestDetails.phone.trim(),
+    },
+    idempotencyKey: input.idempotencyKey,
+    acceptedTerms: true,
+    acceptedCancellation: true,
+  };
+  if (input.couponCode?.trim()) payload.couponCode = input.couponCode.trim().toUpperCase();
+  if (input.selectedAddOns?.length) payload.selectedAddOns = input.selectedAddOns;
+  if (input.specialRequests?.trim()) payload.specialRequests = input.specialRequests.trim();
+  if (input.estimatedArrivalTime?.trim()) payload.estimatedArrivalTime = input.estimatedArrivalTime.trim();
+
+  const created = await individualCommand<{
+    bookingId: string;
+    mode?: "instant" | "request";
+    orderId?: string;
+    amount?: number;
+    currency?: string;
+    keyId?: string;
+  }>("create", payload);
+
+  if (created.orderId && created.amount && created.keyId) {
+    return {
+      bookingId: created.bookingId,
+      orderId: created.orderId,
+      amount: created.amount,
+      currency: created.currency ?? "INR",
+      keyId: created.keyId,
+      mode: "instant",
     };
-    if (input.couponCode?.trim()) payload.couponCode = input.couponCode.trim().toUpperCase();
-    if (input.specialRequests?.trim()) payload.specialRequests = input.specialRequests.trim();
-    if (input.estimatedArrivalTime?.trim()) payload.estimatedArrivalTime = input.estimatedArrivalTime.trim();
-
-    const created = await individualCommand<{
-      bookingId: string;
-      mode?: "instant" | "request";
-      orderId?: string;
-      amount?: number;
-      currency?: string;
-      keyId?: string;
-    }>("create", payload);
-
-    if (created.orderId && created.amount && created.keyId) {
-      return {
-        bookingId: created.bookingId,
-        orderId: created.orderId,
-        amount: created.amount,
-        currency: created.currency ?? "INR",
-        keyId: created.keyId,
-        mode: "instant",
-      };
-    }
-
-    onProgress?.("Preparing your secure payment order...");
-    return await individualCommand<BookingStart>("startPayment", { bookingId: created.bookingId });
-  } finally {
-    clearTimeout(timer1);
-    clearTimeout(timer2);
   }
+
+  return await individualCommand<BookingStart>("startPayment", { bookingId: created.bookingId });
 }
 
 export async function cancelGuestBooking(bookingId: string) {

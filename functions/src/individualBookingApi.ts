@@ -1,7 +1,7 @@
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
 import { HttpsError, onCall } from "firebase-functions/https";
-import { info } from "firebase-functions/logger";
+import { info, warn } from "firebase-functions/logger";
 import { onSchedule } from "firebase-functions/scheduler";
 import Razorpay from "razorpay";
 import { paymentSecrets } from "./paymentSecrets.js";
@@ -15,22 +15,61 @@ import {
 import { documentIdSchema, dateRangeSchema } from "./domain/validation.js";
 
 function client() {
-  if (!process.env.RAZORPAY_KEY_ID || !process.env.RAZORPAY_KEY_SECRET)
+  const keyId = process.env.RAZORPAY_KEY_ID?.trim();
+  const keySecret = process.env.RAZORPAY_KEY_SECRET?.trim();
+  if (!keyId || !keySecret)
     throw new HttpsError("failed-precondition", "Payments are not configured.");
   return new Razorpay({
-    key_id: process.env.RAZORPAY_KEY_ID,
-    key_secret: process.env.RAZORPAY_KEY_SECRET,
+    key_id: keyId,
+    key_secret: keySecret,
   });
 }
 const gateway: UnitPaymentGateway = {
   async createOrder(bookingId, amount) {
-    const order = await client().orders.create({
-      amount,
-      currency: "INR",
-      receipt: bookingId,
-      notes: { bookingId },
-    });
-    return { id: order.id, amount: Number(order.amount), currency: order.currency };
+    try {
+      const order = await client().orders.create({
+        amount,
+        currency: "INR",
+        receipt: bookingId,
+        notes: { bookingId },
+      });
+      return { id: order.id, amount: Number(order.amount), currency: order.currency };
+    } catch (err: unknown) {
+      const rzpErr = err as {
+        statusCode?: number;
+        error?: { code?: string; description?: string };
+        message?: string;
+      };
+      const statusCode = Number(rzpErr?.statusCode ?? 0);
+      const description =
+        rzpErr?.error?.description ||
+        rzpErr?.message ||
+        "Payment gateway could not create an order.";
+      warn("individualBooking.createOrder.failed", {
+        bookingId,
+        amount,
+        statusCode,
+        code: rzpErr?.error?.code,
+        description,
+      });
+      if (statusCode === 401 || statusCode === 403) {
+        throw new HttpsError("failed-precondition", `Razorpay authentication failed: ${description}`);
+      }
+      if (statusCode >= 400 && statusCode < 500) {
+        throw new HttpsError("invalid-argument", `Razorpay rejected order: ${description}`);
+      }
+      throw err;
+    }
+  },
+  async findOrderByReceipt(bookingId) {
+    const response = await client().orders.all({ receipt: bookingId, count: 10 });
+    const items = Array.isArray((response as { items?: unknown[] })?.items)
+      ? ((response as { items: Array<{ id?: string; amount?: number; currency?: string; receipt?: string }> }).items)
+      : [];
+    const match = items.find((item) => item?.receipt === bookingId && typeof item?.id === "string");
+    return match
+      ? { id: String(match.id), amount: Number(match.amount), currency: String(match.currency || "INR") }
+      : null;
   },
   async fetchPayment(id) {
     const payment = await client().payments.fetch(id);
@@ -216,7 +255,7 @@ export const individualBooking = onCall(
             ...(paymentStart
               ? {
                   ...paymentStart,
-                  keyId: process.env.RAZORPAY_KEY_ID ?? "",
+                  keyId: (process.env.RAZORPAY_KEY_ID ?? "").trim(),
                 }
               : {}),
           };
@@ -300,7 +339,7 @@ export const individualBooking = onCall(
       if (command.action === "startPayment")
         return {
           ...(await service.startPayment(bookingId)),
-          keyId: process.env.RAZORPAY_KEY_ID ?? "",
+          keyId: (process.env.RAZORPAY_KEY_ID ?? "").trim(),
           mode: "instant",
         };
       return await service.cancel(bookingId, command.action === "cancelPreview");

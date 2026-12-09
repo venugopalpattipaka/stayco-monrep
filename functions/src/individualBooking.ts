@@ -9,6 +9,7 @@ import { enqueueBookingNotifications, enqueueBookingCancellationNotifications } 
 import { warn } from "firebase-functions/logger";
 import { createCheckInCode } from "./checkIn.js";
 import { normalizeCouponCode } from "./coupons.js";
+import { calculateSelectedAddOns, selectedAddOnsSchema } from "./domain/addOns.js";
 
 const stamp = () => FieldValue.serverTimestamp();
 const money = z.number().finite().nonnegative().max(10000000);
@@ -19,6 +20,9 @@ export interface UnitPaymentGateway {
     bookingId: string,
     amount: number,
   ): Promise<{ id: string; amount: number; currency: string }>;
+  findOrderByReceipt?(
+    bookingId: string,
+  ): Promise<{ id: string; amount: number; currency: string } | null>;
   fetchPayment(
     id: string,
   ): Promise<{ id: string; order_id: string; status: string; amount: number; currency: string }>;
@@ -50,6 +54,7 @@ export const individualCreateSchema = individualSelectionSchema.safeExtend({
   acceptedTerms: z.literal(true),
   acceptedCancellation: z.literal(true),
   couponCode: z.string().trim().max(32).optional(),
+  selectedAddOns: selectedAddOnsSchema.optional(),
   specialRequests: z.string().trim().max(2000).optional(),
   estimatedArrivalTime: z.string().trim().max(64).optional(),
   guestDetails: z
@@ -81,6 +86,7 @@ const multiCreateSchema = z
     acceptedTerms: z.literal(true),
     acceptedCancellation: z.literal(true),
     couponCode: z.string().trim().max(32).optional(),
+    selectedAddOns: selectedAddOnsSchema.optional(),
     specialRequests: z.string().trim().max(2000).optional(),
     estimatedArrivalTime: z.string().trim().max(64).optional(),
     guestDetails: z
@@ -177,7 +183,10 @@ export class IndividualBookingService {
       get: FirebaseFirestore.Transaction["get"];
       set: FirebaseFirestore.Transaction["set"];
     },
-    input: Selection,
+    input: Selection & {
+      couponCode?: string;
+      selectedAddOns?: z.infer<typeof selectedAddOnsSchema>;
+    },
   ) {
     const [propertyDocInit, typeDocInit, unitDocInit] = await Promise.all([
       tx.get(this.db.doc(`properties/${input.propertyId}`)),
@@ -435,8 +444,13 @@ export class IndividualBookingService {
     });
     const accommodation = nightlyRates.reduce((total, rate) => total + rate, 0);
     const nightlyRate = Math.round(accommodation / dates.length);
+    const addOnResult = calculateSelectedAddOns(
+      property.addOns,
+      "selectedAddOns" in input ? (input.selectedAddOns as any) : undefined,
+      { nights: dates.length, guests: input.guests },
+    );
     const taxes = Math.round(
-      ((accommodation + extraGuestFee) *
+      ((accommodation + extraGuestFee + addOnResult.addOnsTotal) *
         z
           .number()
           .min(0)
@@ -444,8 +458,9 @@ export class IndividualBookingService {
           .parse(property.taxPercent ?? 0)) /
         100,
     );
-    const subtotal = accommodation + extraGuestFee + cleaningFee + taxes;
+    const subtotal = accommodation + extraGuestFee + cleaningFee + addOnResult.addOnsTotal + taxes;
     const couponCode = "couponCode" in input && input.couponCode ? normalizeCouponCode(input.couponCode) : "";
+    let couponPercent = 0;
     let discount = 0;
     if (couponCode) {
       const coupon = (await tx.get(this.db.doc(`coupons/${couponCode}`))).data();
@@ -456,8 +471,8 @@ export class IndividualBookingService {
         (coupon.ownerId !== property.ownerId || coupon.propertyId !== input.propertyId)
       )
         throw new HttpsError("failed-precondition", "This coupon is not valid for this property.");
-      const percent = z.number().int().min(1).max(100).parse(coupon.discountPercent);
-      discount = Math.floor((subtotal * percent) / 100);
+      couponPercent = z.number().int().min(1).max(100).parse(coupon.discountPercent);
+      discount = Math.floor((subtotal * couponPercent) / 100);
     }
     const total = subtotal - discount;
     if (!Number.isSafeInteger(Math.round(total * 100)) || total <= 0)
@@ -467,12 +482,17 @@ export class IndividualBookingService {
       unitName: z.string().parse(unit.name),
       nightlyRate,
       total,
+      propertyAddOns: property.addOns,
+      taxPercent: Number(property.taxPercent ?? 0),
+      couponPercent,
       cancellationPolicySnapshot: policy(property, input.checkIn === input.checkOut),
       breakdown: {
         accommodation,
         cleaningFee,
         extraGuestFee,
         serviceFee,
+        addOnsTotal: addOnResult.addOnsTotal,
+        selectedAddOns: addOnResult.lines,
         taxes,
         discount,
         nights: dates.length,
@@ -671,6 +691,12 @@ export class IndividualBookingService {
         requestFingerprint: fingerprint,
         totalAmount: quote.total,
         quote: quote.breakdown,
+        ...(quote.breakdown.selectedAddOns.length
+          ? {
+              selectedAddOns: quote.breakdown.selectedAddOns,
+              addOnsTotal: quote.breakdown.addOnsTotal,
+            }
+          : {}),
         currency: "INR",
         status: "payment_pending",
         paymentStatus: "pending",
@@ -764,7 +790,16 @@ export class IndividualBookingService {
       const quotes = [];
       const allocationBookingIds = input.unitSelections.map((_, index) => `${bookingId}_${index}`);
       for (const selection of input.unitSelections)
-        quotes.push(await this.quote(tx, { ...input, ...selection }));
+        quotes.push(await this.quote(tx, { ...input, ...selection, selectedAddOns: undefined }));
+      const addOnResult = calculateSelectedAddOns(quotes[0]?.propertyAddOns, input.selectedAddOns, {
+        nights: nights(input).length,
+        guests: input.guests,
+      });
+      const addOnsTax = Math.round((addOnResult.addOnsTotal * (quotes[0]?.taxPercent ?? 0)) / 100);
+      const addOnsDiscount = quotes[0]?.couponPercent
+        ? Math.floor(((addOnResult.addOnsTotal + addOnsTax) * quotes[0].couponPercent) / 100)
+        : 0;
+      const addOnsNetTotal = addOnResult.addOnsTotal + addOnsTax - addOnsDiscount;
       await this.inventory.createInventoryHolds(
         input.unitSelections.map((selection, index) => ({
           propertyId: input.propertyId,
@@ -797,8 +832,14 @@ export class IndividualBookingService {
         quantity: input.unitSelections.length,
         bookingMode: "instant",
         requestFingerprint: fingerprint,
-        totalAmount: quotes.reduce((total, quote) => total + quote.total, 0),
+        totalAmount: quotes.reduce((total, quote) => total + quote.total, 0) + addOnsNetTotal,
         quote: quotes.map((quote) => quote.breakdown),
+        ...(addOnResult.lines.length
+          ? {
+              selectedAddOns: addOnResult.lines,
+              addOnsTotal: addOnResult.addOnsTotal,
+            }
+          : {}),
         currency: "INR",
         status: "payment_pending",
         paymentStatus: "pending",
@@ -842,45 +883,85 @@ export class IndividualBookingService {
         throw new HttpsError("failed-precondition", "The payment window is closed.");
       if (booking.razorpayOrderId)
         return {
-          existing: true,
+          mode: "existing" as const,
           orderId: String(booking.razorpayOrderId),
           amount: Math.round(booking.totalAmount * 100),
         };
-      if (booking.orderState)
+      if (booking.orderState) {
+        if (!this.gateway.findOrderByReceipt) {
+          throw new HttpsError(
+            "unavailable",
+            "Payment preparation requires reconciliation. Do not create another order.",
+          );
+        }
+        return {
+          mode: "reconcile" as const,
+          orderId: "",
+          amount: Math.round(booking.totalAmount * 100),
+        };
+      }
+      tx.update(ref, { orderState: "creating", updatedAt: stamp() });
+      return {
+        mode: "create" as const,
+        orderId: "",
+        amount: Math.round(booking.totalAmount * 100),
+      };
+    });
+    if (claim.mode === "existing")
+      return { bookingId, orderId: claim.orderId, amount: claim.amount, currency: "INR" };
+
+    const saveReadyOrder = async (order: { id: string; amount: number; currency: string }) => {
+      if (order.amount !== claim.amount || order.currency !== "INR")
+        throw new HttpsError("internal", "Payment order requires reconciliation.");
+      await this.db.runTransaction(async (tx) => {
+        const booking = (await tx.get(ref)).data() ?? {};
+        tx.update(ref, {
+          razorpayOrderId: order.id,
+          orderState: "ready",
+          ...(booking.status === "payment_pending" ? { status: "payment_processing" } : {}),
+          updatedAt: stamp(),
+        });
+        tx.set(this.db.doc(`payments/${bookingId}`), {
+          bookingId,
+          guestId: booking.guestId,
+          inventoryVersion: 2,
+          status: "pending",
+          amount: order.amount,
+          currency: "INR",
+          razorpayOrderId: order.id,
+          createdAt: stamp(),
+          updatedAt: stamp(),
+        });
+      });
+      return { bookingId, orderId: order.id, amount: order.amount, currency: "INR" };
+    };
+
+    if (claim.mode === "reconcile") {
+      let recovered: { id: string; amount: number; currency: string } | null = null;
+      try {
+        recovered = await this.gateway.findOrderByReceipt!(bookingId);
+      } catch {
         throw new HttpsError(
           "unavailable",
           "Payment preparation requires reconciliation. Do not create another order.",
         );
-      tx.update(ref, { orderState: "creating", updatedAt: stamp() });
-      return { existing: false, orderId: "", amount: Math.round(booking.totalAmount * 100) };
-    });
-    if (claim.existing)
-      return { bookingId, orderId: claim.orderId, amount: claim.amount, currency: "INR" };
-    // Never repeat an ambiguous provider POST. A crash leaves an explicit reconciliation state.
-    const order = await this.gateway.createOrder(bookingId, claim.amount);
-    if (order.amount !== claim.amount || order.currency !== "INR")
-      throw new HttpsError("internal", "Payment order requires reconciliation.");
-    await this.db.runTransaction(async (tx) => {
-      const booking = (await tx.get(ref)).data() ?? {};
-      tx.update(ref, {
-        razorpayOrderId: order.id,
-        orderState: "ready",
-        ...(booking.status === "payment_pending" ? { status: "payment_processing" } : {}),
-        updatedAt: stamp(),
-      });
-      tx.set(this.db.doc(`payments/${bookingId}`), {
-        bookingId,
-        guestId: booking.guestId,
-        inventoryVersion: 2,
-        status: "pending",
-        amount: order.amount,
-        currency: "INR",
-        razorpayOrderId: order.id,
-        createdAt: stamp(),
-        updatedAt: stamp(),
-      });
-    });
-    return { bookingId, orderId: order.id, amount: order.amount, currency: "INR" };
+      }
+      if (recovered) return saveReadyOrder(recovered);
+    }
+
+    // Never repeat an ambiguous provider POST unless receipt lookup confirmed no order exists.
+    let order: { id: string; amount: number; currency: string };
+    try {
+      order = await this.gateway.createOrder(bookingId, claim.amount);
+    } catch (err) {
+      if (this.gateway.findOrderByReceipt) {
+        const recovered = await this.gateway.findOrderByReceipt(bookingId).catch(() => null);
+        if (recovered) return saveReadyOrder(recovered);
+        await ref.update({ orderState: null, updatedAt: stamp() }).catch(() => {});
+      }
+      throw err;
+    }
+    return saveReadyOrder(order);
   }
   async confirm(bookingId: string, orderId: string, paymentId: string) {
     documentIdSchema.parse(bookingId);
@@ -1082,9 +1163,39 @@ export class IndividualBookingService {
         refundAmount = Math.round((booking.totalAmount * 100 * percent) / 100);
       }
       if (preview) return { status: booking.status, refundAmount };
-      if (booking.status === "confirmed")
-        await this.inventory.cancelBookingAllocation(bookingId, allocation(booking), tx);
-      else await this.inventory.releaseInventoryHold(bookingId, allocation(booking), tx);
+      const selections = Array.isArray(booking.unitSelections)
+        ? booking.unitSelections
+        : [allocation(booking)];
+      const allocationBookingIds = Array.isArray(booking.allocationBookingIds)
+        ? booking.allocationBookingIds
+        : [bookingId];
+      if (selections.length === 1 && allocationBookingIds.length === 1) {
+        if (booking.status === "confirmed")
+          await this.inventory.cancelBookingAllocation(
+            String(allocationBookingIds[0]),
+            { ...allocation(booking), ...selections[0] },
+            tx,
+          );
+        else
+          await this.inventory.releaseInventoryHold(
+            String(allocationBookingIds[0]),
+            { ...allocation(booking), ...selections[0] },
+            tx,
+          );
+      } else {
+        for (let index = 0; index < selections.length; index += 1) {
+          if (booking.status === "confirmed")
+            await this.inventory.cancelBookingAllocation(String(allocationBookingIds[index]), {
+              ...allocation(booking),
+              ...selections[index],
+            });
+          else
+            await this.inventory.releaseInventoryHold(String(allocationBookingIds[index]), {
+              ...allocation(booking),
+              ...selections[index],
+            });
+        }
+      }
       const status = refundAmount > 0 ? "refund_pending" : "cancelled";
       tx.update(ref, {
         status,
@@ -1097,6 +1208,15 @@ export class IndividualBookingService {
         status: "released",
         updatedAt: stamp(),
       });
+      if (Array.isArray(booking.allocationBookingIds)) {
+        booking.allocationBookingIds.forEach((allocationId: string) =>
+          tx.set(
+            this.db.doc(`inventoryHolds/${allocationId}`),
+            { status: "released", updatedAt: stamp() },
+            { merge: true },
+          ),
+        );
+      }
       if (refundAmount > 0)
         this.queueRefund(
           tx,

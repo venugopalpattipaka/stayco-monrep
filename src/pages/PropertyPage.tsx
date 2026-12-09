@@ -1,5 +1,4 @@
 import AmenityIcon from "@/components/AmenityIcon";
-import GuestLocationMap from "@/components/GuestLocationMap";
 import GuestReviews, { type GuestReview } from "@/components/GuestReviews";
 import { getPropertyGuestReviews } from "@/services/reviewService";
 import IndividualUnitPicker from "@/components/IndividualUnitPicker";
@@ -10,7 +9,6 @@ import { PropertyDetailSkeleton } from "@/components/ui/PropertyDetailSkeleton";
 import { properties as catalogueProperties } from "@/data/properties";
 import { WishlistButton } from "@/features/wishlist/WishlistButton";
 import { usePropertyDetail, useSimilarProperties } from "@/hooks/useProperties";
-import { CheckoutPage } from "@/pages/CheckoutPage";
 import { validateStayRules, getPropertyAvailability, hasUnavailableNight } from "@/services/availabilityService";
 import type { AvailabilityDayDocument } from "@/types/firestore";
 import { propertyCoordinates } from "@/services/locationSearch";
@@ -44,9 +42,18 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
+import { getPublicSiteOrigin, isNativePlatform, shareLinkOrCopy } from "@/platform";
+import GuestAddOnsSelector from "@/components/GuestAddOnsSelector";
+import { calculateSelectedAddOns, type SelectedAddOnInput } from "../../functions/src/domain/addOns";
+
+const GuestLocationMap = lazy(() => import("@/components/GuestLocationMap"));
+const CheckoutPage = lazy(() =>
+  import("@/pages/CheckoutPage").then((m) => ({ default: m.CheckoutPage })),
+);
+const MobilePropertyDetail = lazy(() => import("@/mobile/MobilePropertyDetail"));
 
 export function PropertyPage() {
   const { slug = "" } = useParams();
@@ -86,6 +93,7 @@ export function PropertyPage() {
   const [mapOpen, setMapOpen] = useState(searchParams.get("map") === "1");
   const [shareMessage, setShareMessage] = useState("");
   const [liveReviews, setLiveReviews] = useState<GuestReview[]>([]);
+  const [selectedAddOns, setSelectedAddOns] = useState<SelectedAddOnInput[]>([]);
 
   useEffect(() => {
     if (!property?.id) return;
@@ -198,10 +206,12 @@ export function PropertyPage() {
     setDatesModalOpen(false);
     toast.success("Stay dates and guests updated");
 
-    setTimeout(() => {
-      const target = document.getElementById("availability") || document.getElementById("stay-search");
-      target?.scrollIntoView({ behavior: "smooth", block: "start" });
-    }, 100);
+    if (!isNativePlatform()) {
+      setTimeout(() => {
+        const target = document.getElementById("availability") || document.getElementById("stay-search");
+        target?.scrollIntoView({ behavior: "smooth", block: "start" });
+      }, 100);
+    }
   };
 
   const handleDateChange = (newCheckIn: string, newCheckOut: string) => {
@@ -247,7 +257,12 @@ export function PropertyPage() {
     );
   }
 
-  if (checkoutMode) return <CheckoutPage propertyIdOverride={property.id} initialProperty={property} />;
+  if (checkoutMode)
+    return (
+      <Suspense fallback={<PropertyDetailSkeleton />}>
+        <CheckoutPage propertyIdOverride={property.id} initialProperty={property} />
+      </Suspense>
+    );
 
   const hasUnits = Boolean(
     property.individualUnitBookingEnabled ||
@@ -302,6 +317,15 @@ export function PropertyPage() {
   const galleryImages = property.images.filter(Boolean);
   const exactCoordinates = propertyCoordinates(property);
 
+  const addOnsQuote = calculateSelectedAddOns(property.addOns, selectedAddOns, {
+    nights: Math.max(1, estimate?.nights ?? 1),
+    guests,
+  });
+  const addOnsQueryParam = selectedAddOns.length
+    ? `&addOns=${encodeURIComponent(JSON.stringify(selectedAddOns))}`
+    : "";
+  const checkoutUrlPath = `/checkout/${property.id}?checkIn=${encodeURIComponent(checkIn)}&checkOut=${encodeURIComponent(checkOut)}&guests=${guests}&adults=${adults}&children=${children}&infants=${infants}&propertyTitle=${encodeURIComponent(property.title)}&bookingMode=${property.instantBook ? "instant" : "request"}${addOnsQueryParam}`;
+
   const stayDetails = (
     <section id="host" className="scroll-mt-24 border-t border-slate-200 pt-6">
       <h2 className="text-xl font-bold text-slate-900 sm:text-2xl">Meet your host</h2>
@@ -340,44 +364,79 @@ export function PropertyPage() {
       {datesModalOpen && (
         <Modal
           title="Change dates & guests"
-          description={`Update your stay dates or party size for ${property.title}`}
+          description={
+            isNativePlatform()
+              ? undefined
+              : `Update your stay dates or party size for ${property.title}`
+          }
           onClose={() => setDatesModalOpen(false)}
           wide
+          compact={isNativePlatform()}
         >
-          <div className="space-y-4 p-1">
-            {/* Destination / Property overview */}
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
-              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                <div className="flex items-start gap-2.5">
-                  <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
-                  <div>
-                    <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                      Destination & Property
-                    </span>
-                    <p className="text-sm font-bold text-slate-900">{property.title}</p>
-                    <p className="text-xs text-slate-500">{property.publicLocation || property.location}</p>
+          <div className={isNativePlatform() ? "space-y-3" : "space-y-4 p-1"}>
+            {/* Destination / Property overview (Desktop Web only to keep mobile modal scroll-free) */}
+            {!isNativePlatform() && (
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                  <div className="flex items-start gap-2.5">
+                    <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+                    <div>
+                      <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                        Destination & Property
+                      </span>
+                      <p className="text-sm font-bold text-slate-900">{property.title}</p>
+                      <p className="text-xs text-slate-500">{property.publicLocation || property.location}</p>
+                    </div>
                   </div>
+                  <Link
+                    to={`/search?destination=${encodeURIComponent(property.location || property.region || "")}&checkIn=${encodeURIComponent(draftCheckIn || checkIn)}&checkOut=${encodeURIComponent(draftCheckOut || checkOut)}&adults=${draftAdults}&children=${draftChildren}&infants=${draftInfants}&guests=${draftAdults + draftChildren}`}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#1b2e4b] shadow-2xs hover:bg-slate-50 hover:border-slate-300"
+                  >
+                    <span>Search other destinations</span>
+                    <ArrowRight className="h-3.5 w-3.5" />
+                  </Link>
                 </div>
-                <Link
-                  to={`/search?destination=${encodeURIComponent(property.location || property.region || "")}&checkIn=${encodeURIComponent(draftCheckIn || checkIn)}&checkOut=${encodeURIComponent(draftCheckOut || checkOut)}&adults=${draftAdults}&children=${draftChildren}&infants=${draftInfants}&guests=${draftAdults + draftChildren}`}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#1b2e4b] shadow-2xs hover:bg-slate-50 hover:border-slate-300"
-                >
-                  <span>Search other destinations</span>
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </Link>
               </div>
-            </div>
+            )}
 
             {/* Dates Selection */}
-            <div className="rounded-xl border border-slate-200 bg-white p-4">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 mb-3 flex items-center gap-1.5">
+            <div className={isNativePlatform() ? "rounded-xl border border-slate-200 bg-white p-3" : "rounded-xl border border-slate-200 bg-white p-4"}>
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 mb-2.5 flex items-center gap-1.5">
                 <Calendar className="h-4 w-4 text-[#1b2e4b]" />
                 <span>Select Dates</span>
               </h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 focus-within:border-[#1b2e4b] focus-within:bg-white transition">
+              {isNativePlatform() ? (
+                <div className="mb-2.5 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDraftCheckIn(today);
+                      setDraftCheckOut(addIndiaDays(today, 1));
+                    }}
+                    className="rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-semibold text-slate-700 active:bg-slate-200"
+                  >
+                    Tonight (1N)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const [y, m, d] = today.split("-").map(Number);
+                      const base = new Date(Date.UTC(y, (m || 1) - 1, d || 1));
+                      const friOffset = (5 - base.getUTCDay() + 7) % 7;
+                      const start = addIndiaDays(today, friOffset);
+                      setDraftCheckIn(start);
+                      setDraftCheckOut(addIndiaDays(start, 2));
+                    }}
+                    className="rounded-full border border-amber-200 bg-amber-50 px-3 py-1 text-xs font-semibold text-amber-800 active:bg-amber-100"
+                  >
+                    This Weekend
+                  </button>
+                </div>
+              ) : null}
+              <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+                <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-2.5 sm:p-3 focus-within:border-[#1b2e4b] focus-within:bg-white transition">
                   <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                    Check-in Date
+                    Check-in
                   </label>
                   <input
                     aria-label="Check-in date"
@@ -395,13 +454,13 @@ export function PropertyPage() {
                         }
                       }
                     }}
-                    className="mt-1 w-full bg-transparent text-sm font-semibold text-slate-900 outline-none cursor-pointer"
+                    className="mt-0.5 w-full bg-transparent text-xs sm:text-sm font-semibold text-slate-900 outline-none cursor-pointer"
                   />
                 </div>
 
-                <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3 focus-within:border-[#1b2e4b] focus-within:bg-white transition">
+                <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-2.5 sm:p-3 focus-within:border-[#1b2e4b] focus-within:bg-white transition">
                   <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500">
-                    Check-out Date
+                    Check-out
                   </label>
                   <input
                     aria-label="Check-out date"
@@ -409,13 +468,13 @@ export function PropertyPage() {
                     min={draftCheckIn || earliestCheckIn}
                     value={draftCheckOut}
                     onChange={(e) => setDraftCheckOut(e.target.value)}
-                    className="mt-1 w-full bg-transparent text-sm font-semibold text-slate-900 outline-none cursor-pointer"
+                    className="mt-0.5 w-full bg-transparent text-xs sm:text-sm font-semibold text-slate-900 outline-none cursor-pointer"
                   />
                 </div>
               </div>
 
               {/* Night count or error */}
-              <div className="mt-3 flex items-center justify-between text-xs">
+              <div className="mt-2.5 flex items-center justify-between text-xs">
                 {draftCheckIn && draftCheckOut && draftCheckOut > draftCheckIn ? (
                   <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
                     <Check className="h-3.5 w-3.5" />
@@ -434,7 +493,7 @@ export function PropertyPage() {
             </div>
 
             {/* Guests Steppers */}
-            <div className="rounded-xl border border-slate-200 bg-white p-4">
+            <div className={isNativePlatform() ? "rounded-xl border border-slate-200 bg-white p-3" : "rounded-xl border border-slate-200 bg-white p-4"}>
               <h3 className="text-xs font-bold uppercase tracking-wider text-slate-700 mb-2 flex items-center gap-1.5">
                 <Users className="h-4 w-4 text-[#1b2e4b]" />
                 <span>Guests & Occupancy</span>
@@ -481,7 +540,7 @@ export function PropertyPage() {
             </div>
 
             {/* Actions */}
-            <div className="flex items-center justify-end gap-3 pt-2">
+            <div className="flex items-center justify-end gap-2.5 pt-1">
               <button
                 type="button"
                 onClick={() => setDatesModalOpen(false)}
@@ -492,9 +551,9 @@ export function PropertyPage() {
               <button
                 type="button"
                 onClick={applyDatesModal}
-                className="inline-flex items-center gap-2 rounded-xl bg-[#1b2e4b] px-5 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-[#243d64]"
+                className="inline-flex items-center gap-2 whitespace-nowrap rounded-xl bg-[#1b2e4b] px-5 py-2.5 text-xs font-bold text-white shadow-xs transition hover:bg-[#243d64]"
               >
-                <span>Apply & check availability</span>
+                <span>{isNativePlatform() ? "Apply dates" : "Apply & check availability"}</span>
                 <ArrowRight className="h-4 w-4" />
               </button>
             </div>
@@ -582,11 +641,19 @@ export function PropertyPage() {
 
             <div className="relative min-h-[260px] overflow-hidden rounded-2xl border border-slate-200 bg-slate-100">
               {exactCoordinates ? (
-                <GuestLocationMap
-                  latitude={exactCoordinates.latitude}
-                  longitude={exactCoordinates.longitude}
-                  title={property.title}
-                />
+                <Suspense
+                  fallback={
+                    <div className="flex h-full items-center justify-center text-xs text-slate-400">
+                      Loading map...
+                    </div>
+                  }
+                >
+                  <GuestLocationMap
+                    latitude={exactCoordinates.latitude}
+                    longitude={exactCoordinates.longitude}
+                    title={property.title}
+                  />
+                </Suspense>
               ) : (
                 <div className="flex h-full items-center justify-center p-5 text-sm text-slate-500">
                   Exact map coordinates are not available yet.
@@ -748,8 +815,60 @@ export function PropertyPage() {
         </Modal>
       )}
 
-      {/* Main Page Container */}
-      <div className="mx-auto max-w-7xl px-4 py-3 sm:px-6 sm:py-5">
+      {isNativePlatform() ? (
+        <Suspense fallback={<PropertyDetailSkeleton />}>
+          <MobilePropertyDetail
+            property={property}
+            galleryImages={galleryImages}
+            exactCoordinates={exactCoordinates}
+            hasUnits={hasUnits}
+            maxPropertyGuests={maxPropertyGuests}
+            checkIn={checkIn}
+            checkOut={checkOut}
+            guests={guests}
+            adults={adults}
+            children={children}
+            infants={infants}
+            propertySearch={propertySearch}
+            estimate={estimate}
+            dateError={dateError}
+            datesBlocked={datesBlocked}
+            liveReviews={liveReviews}
+            recommended={recommended}
+            today={today}
+            selectedAddOns={selectedAddOns}
+            onChangeAddOns={setSelectedAddOns}
+            onOpenDatesModal={openDatesModal}
+            onQuickDates={(nextIn, nextOut) => {
+              handleDateChange(nextIn, nextOut);
+              toast.success("Dates applied — ready to reserve!");
+            }}
+            onOpenMap={() => setMapOpen(true)}
+            onOpenPhotos={(index, mode) => {
+              setPhotoIndex(index);
+              setGalleryMode(mode);
+            }}
+            onOpenAmenities={() => setAmenitiesModalOpen(true)}
+            onShare={async () => {
+              const url = `${getPublicSiteOrigin()}/properties/${encodeURIComponent(property.slug)}`;
+              try {
+                const outcome = await shareLinkOrCopy({ title: property.title, url });
+                if (outcome === "copied") {
+                  setShareMessage("Link copied to clipboard!");
+                  toast.success("Property link copied to clipboard!");
+                  setTimeout(() => setShareMessage(""), 3000);
+                }
+              } catch {
+                setShareMessage("Could not share. Please copy URL.");
+              }
+            }}
+            onReserve={() => navigate(checkoutUrlPath)}
+          />
+        </Suspense>
+      ) : (
+        <>
+        {/* Main Page Container */}
+        <div className="mx-auto max-w-7xl px-4 py-3 sm:px-6 sm:py-5">
         {/* Breadcrumb Navigation */}
         <nav aria-label="Breadcrumb" className="mb-2 text-xs font-medium text-slate-500">
           <ol className="flex flex-wrap items-center gap-1.5">
@@ -851,20 +970,16 @@ export function PropertyPage() {
               type="button"
               aria-label="Share property"
               onClick={async () => {
-                const url = `${window.location.origin}/properties/${encodeURIComponent(property.slug)}`;
+                const url = `${getPublicSiteOrigin()}/properties/${encodeURIComponent(property.slug)}`;
                 try {
-                  if (navigator.share) {
-                    await navigator.share({ title: property.title, url });
-                  } else {
-                    await navigator.clipboard.writeText(url);
+                  const outcome = await shareLinkOrCopy({ title: property.title, url });
+                  if (outcome === "copied") {
                     setShareMessage("Link copied to clipboard!");
                     toast.success("Property link copied to clipboard!");
                     setTimeout(() => setShareMessage(""), 3000);
                   }
-                } catch (error) {
-                  if (!(error instanceof Error && error.name === "AbortError")) {
-                    setShareMessage("Could not share. Please copy URL.");
-                  }
+                } catch {
+                  setShareMessage("Could not share. Please copy URL.");
                 }
               }}
               className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs outline-none transition hover:border-slate-300 hover:bg-slate-50 focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
@@ -1053,6 +1168,9 @@ export function PropertyPage() {
                 label: hasUnits ? "Units & Prices" : "Reserve",
                 icon: Bed,
               },
+              ...(property.addOns && property.addOns.length > 0
+                ? [{ id: "add-ons", label: "Add-ons", icon: Sparkles }]
+                : []),
               { id: "overview", label: "Overview", icon: Home },
               { id: "facilities", label: "Facilities", icon: Sparkles },
               { id: "location", label: "Location", icon: MapPin },
@@ -1127,6 +1245,7 @@ export function PropertyPage() {
                   }
                   dateError={dateError}
                   occupancyLabel={guestSummary(adults, children, infants)}
+                  addOnsQueryParam={addOnsQueryParam}
                 />
               </section>
             )}
@@ -1183,7 +1302,7 @@ export function PropertyPage() {
               </div>
             </div>
 
-            {/* Amenities Section - Compact Top 8 + Modal */}
+            {/* Facilities / Amenities Section */}
             <section id="facilities" className="scroll-mt-24 border-t border-slate-200 pt-6">
               <div className="flex items-center justify-between">
                 <h2 className="text-xl font-bold text-slate-900 sm:text-2xl">
@@ -1222,6 +1341,19 @@ export function PropertyPage() {
               )}
             </section>
 
+            {/* Optional Stay Add-ons Section (Web Property Page) */}
+            {property.addOns && property.addOns.length > 0 ? (
+              <section id="add-ons" className="scroll-mt-24 border-t border-slate-200 pt-6">
+                <GuestAddOnsSelector
+                  addOns={property.addOns}
+                  selected={selectedAddOns}
+                  nights={Math.max(1, estimate?.nights ?? 1)}
+                  guests={guests}
+                  onChange={setSelectedAddOns}
+                />
+              </section>
+            ) : null}
+
             {/* Location & Map Section */}
             <section id="location" className="scroll-mt-24 border-t border-slate-200 pt-6">
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-3">
@@ -1244,11 +1376,19 @@ export function PropertyPage() {
 
               <div className="relative h-[220px] sm:h-[260px] overflow-hidden rounded-2xl border border-slate-200 bg-slate-100">
                 {exactCoordinates ? (
-                  <GuestLocationMap
-                    latitude={exactCoordinates.latitude}
-                    longitude={exactCoordinates.longitude}
-                    title={property.title}
-                  />
+                  <Suspense
+                    fallback={
+                      <div className="flex h-full items-center justify-center text-xs text-slate-400">
+                        Loading map...
+                      </div>
+                    }
+                  >
+                    <GuestLocationMap
+                      latitude={exactCoordinates.latitude}
+                      longitude={exactCoordinates.longitude}
+                      title={property.title}
+                    />
+                  </Suspense>
                 ) : (
                   <div className="flex h-full items-center justify-center text-sm text-slate-500">
                     Map coordinates not available
@@ -1301,12 +1441,19 @@ export function PropertyPage() {
                       <h2 className="text-lg font-bold text-slate-900">Cancellation policy</h2>
                     </div>
                     <div className="rounded-xl border border-slate-200 bg-white p-3.5">
-                      <h3 className="text-sm font-bold text-slate-900">
-                        {property.cancellationPolicy || "Flexible Cancellation"}
+                      <h3 className="text-sm font-bold capitalize text-slate-900">
+                        {property.cancellationPolicy
+                          ? /cancellation/i.test(property.cancellationPolicy)
+                            ? property.cancellationPolicy
+                            : `${property.cancellationPolicy} Cancellation`
+                          : "Flexible Cancellation"}
                       </h3>
                       <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
-                        Cancel up to 48 hours prior to check-in for a full refund minus processing
-                        fees. Review house rules and dates prior to confirmation.
+                        {/strict/i.test(property.cancellationPolicy || "")
+                          ? "Strict cancellation terms apply. Please confirm your travel dates and house rules carefully before booking."
+                          : /moderate/i.test(property.cancellationPolicy || "")
+                            ? "Moderate cancellation terms apply. Partial or timed refunds depend on how far in advance you cancel before check-in."
+                            : "Cancel up to 48 hours prior to check-in for a full refund minus processing fees. Review house rules and dates prior to confirmation."}
                       </p>
                     </div>
                   </div>
@@ -1550,9 +1697,15 @@ export function PropertyPage() {
                         </dd>
                       </div>
                     )}
+                    {addOnsQuote.addOnsTotal > 0 && (
+                      <div className="flex justify-between text-emerald-700 font-medium">
+                        <dt>Add-ons ({addOnsQuote.lines.length})</dt>
+                        <dd className="font-bold">+{formatINR(addOnsQuote.addOnsTotal)}</dd>
+                      </div>
+                    )}
                     <div className="flex justify-between border-t border-slate-200 pt-2 text-sm font-bold text-slate-900">
                       <dt>Total</dt>
-                      <dd>{formatINR(estimate.total)}</dd>
+                      <dd>{formatINR(estimate.total + addOnsQuote.addOnsTotal)}</dd>
                     </div>
                   </dl>
                 ) : (
@@ -1592,7 +1745,7 @@ export function PropertyPage() {
                     </button>
                   ) : (
                     <Link
-                      to={`/checkout/${property.id}?checkIn=${encodeURIComponent(checkIn)}&checkOut=${encodeURIComponent(checkOut)}&guests=${guests}&adults=${adults}&children=${children}&infants=${infants}&propertyTitle=${encodeURIComponent(property.title)}&bookingMode=${property.instantBook ? "instant" : "request"}`}
+                      to={checkoutUrlPath}
                       className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl bg-[#1b2e4b] py-3 text-sm font-semibold text-white shadow-xs outline-none transition duration-150 hover:bg-[#243d64] hover:shadow-md focus-visible:ring-2 focus-visible:ring-[#1b2e4b] active:scale-[0.99]"
                     >
                       <span>Continue to checkout</span>
@@ -1688,37 +1841,46 @@ export function PropertyPage() {
 
       {/* Mobile Sticky Booking Action Bar (When not unit-based) */}
       {!hasUnits && (
-        <div className="fixed bottom-0 left-0 right-0 z-40 flex items-center justify-between border-t border-slate-200 bg-white/95 px-4 py-3 shadow-lg backdrop-blur-md sm:hidden">
-          <div>
-            <p className="text-base font-bold text-slate-900">
+        <div className="fixed bottom-0 left-0 right-0 z-40 flex items-center justify-between gap-3 border-t border-slate-200 bg-white/95 px-4 pt-3.5 pb-[calc(0.875rem+env(safe-area-inset-bottom,0px))] shadow-[0_-8px_24px_rgba(15,23,42,0.1)] backdrop-blur-md sm:hidden">
+          <div className="min-w-0">
+            <p className="text-base font-extrabold text-slate-900">
               {formatINR(withCommission(property.pricePerNight, property.serviceFeePercent))}
               <span className="text-xs font-normal text-slate-500"> / night</span>
             </p>
-            <p className="text-[11px] text-slate-500">
+            <p className="truncate text-[11px] text-slate-500">
               {checkIn && checkOut ? `${checkIn} to ${checkOut}` : "Select dates"}
             </p>
           </div>
           <button
             type="button"
             onClick={() => {
-              if (checkIn && checkOut && hasUnits) {
-                const target =
-                  document.getElementById("availability") ||
-                  document.getElementById("stay-units");
-                if (target) {
-                  target.scrollIntoView({ behavior: "smooth", block: "start" });
-                  return;
-                }
+              if (
+                isNativePlatform() &&
+                checkIn &&
+                checkOut &&
+                estimate &&
+                !dateError &&
+                !datesBlocked
+              ) {
+                navigate(
+                  `/checkout/${property.id}?checkIn=${encodeURIComponent(checkIn)}&checkOut=${encodeURIComponent(checkOut)}&guests=${guests}&adults=${adults}&children=${children}&infants=${infants}&propertyTitle=${encodeURIComponent(property.title)}&bookingMode=${property.instantBook ? "instant" : "request"}`,
+                );
+                return;
               }
               document
                 .getElementById("stay-search")
                 ?.scrollIntoView({ behavior: "smooth", block: "start" });
             }}
-            className="rounded-xl bg-[#1b2e4b] px-5 py-2.5 text-xs font-semibold text-white shadow-xs outline-none transition hover:bg-[#243d64] focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
+            className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[#1b2e4b] px-5 text-sm font-bold text-white shadow-xs outline-none transition hover:bg-[#243d64] focus-visible:ring-2 focus-visible:ring-[#1b2e4b] active:scale-95"
           >
-            {checkIn && checkOut ? (hasUnits ? "Select unit" : "Reserve") : "Check dates"}
+            <span>
+              {checkIn && checkOut ? (estimate ? "I'll Reserve" : "Reserve") : "Check dates"}
+            </span>
+            <ArrowRight className="h-4 w-4" />
           </button>
         </div>
+      )}
+        </>
       )}
     </>
   );

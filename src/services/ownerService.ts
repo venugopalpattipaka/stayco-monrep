@@ -43,6 +43,7 @@ export const emptyDraft = (): Omit<OwnerPropertyDraft, "id" | "ownerId"> => ({
   beds: 1,
   bathrooms: 1,
   amenities: [],
+  addOns: [],
   houseRules: [],
   checkIn: "14:00",
   checkOut: "11:00",

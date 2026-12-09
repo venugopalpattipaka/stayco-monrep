@@ -21,7 +21,12 @@ export default function App() {
           >
             <RouterProvider router={router} />
           </Suspense>
-          <Toaster position="top-right" richColors closeButton />
+          <Toaster
+            position="top-right"
+            richColors
+            closeButton
+            mobileOffset={{ top: "calc(env(safe-area-inset-top, 0px) + 12px)" }}
+          />
         </AuthProvider>
       </QueryClientProvider>
     </ErrorBoundary>

@@ -414,4 +414,49 @@ describe("Firestore access rules", () => {
       ),
     );
   });
+
+  emulatorTest("restricts mobile push device tokens to the authenticated owner and validates schema", async () => {
+    const ownerDb = testEnv.authenticatedContext("push-user", { role: "guest" }).firestore();
+    const otherDb = testEnv.authenticatedContext("other-user", { role: "guest" }).firestore();
+    const anonDb = testEnv.unauthenticatedContext().firestore();
+    const tokenRef = doc(ownerDb, "users", "push-user", "devices", "android_primary");
+
+    await assertSucceeds(
+      setDoc(
+        tokenRef,
+        {
+          token: "fcm-device-token-1234567890",
+          platform: "android",
+          updatedAt: serverTimestamp(),
+        },
+        { merge: true },
+      ),
+    );
+    await assertSucceeds(getDoc(tokenRef));
+
+    await assertFails(getDoc(doc(otherDb, "users", "push-user", "devices", "android_primary")));
+    await assertFails(getDoc(doc(anonDb, "users", "push-user", "devices", "android_primary")));
+    await assertFails(
+      setDoc(doc(otherDb, "users", "push-user", "devices", "android_primary"), {
+        token: "fcm-hijack-token-1234567890",
+        platform: "android",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+    await assertFails(
+      setDoc(doc(ownerDb, "users", "push-user", "devices", "web_primary"), {
+        token: "fcm-device-token-1234567890",
+        platform: "web",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+    await assertFails(
+      setDoc(doc(ownerDb, "users", "push-user", "devices", "ios_primary"), {
+        token: "apns-device-token-1234567890",
+        platform: "ios",
+        role: "super_admin",
+        updatedAt: serverTimestamp(),
+      }),
+    );
+  });
 });

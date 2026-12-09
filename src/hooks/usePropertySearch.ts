@@ -10,6 +10,7 @@ import {
 import type { Property, SearchFilters } from "@/types/property";
 import { withCommission } from "@/utils/format";
 import { validateSearchDateRange } from "@/services/availabilityService";
+import { getCurrentCoordinates, isNativePlatform } from "@/platform";
 import { useEffect, useRef, useState } from "react";
 
 type SearchState = {
@@ -105,28 +106,26 @@ export function usePropertySearch(filters: SearchFilters) {
 
   useEffect(() => {
     const request = ++locationRequest.current;
-    if (filters.destination.trim() || !navigator.geolocation) {
+    if (filters.destination.trim() || (!isNativePlatform() && !navigator.geolocation)) {
       setGuestCoordinates(null);
       setLocationMessage(filters.destination.trim() ? null : "Location services are unavailable.");
       return;
     }
     setLocationMessage("Allow location access to show stays near you.");
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
+    void getCurrentCoordinates({ enableHighAccuracy: false, maximumAge: 600000, timeout: 3000 })
+      .then((coords) => {
         if (request !== locationRequest.current) return;
         setGuestCoordinates({
-          latitude: position.coords.latitude,
-          longitude: position.coords.longitude,
+          latitude: coords.latitude,
+          longitude: coords.longitude,
         });
         setLocationMessage("Showing stays closest to your location.");
-      },
-      () => {
+      })
+      .catch(() => {
         if (request !== locationRequest.current) return;
         setGuestCoordinates(null);
         setLocationMessage("Location access was not granted. Showing all destinations.");
-      },
-      { enableHighAccuracy: false, maximumAge: 600000, timeout: 3000 },
-    );
+      });
   }, [filters.destination]);
 
   useEffect(() => {

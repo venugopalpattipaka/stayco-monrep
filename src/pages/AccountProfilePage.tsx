@@ -1,5 +1,7 @@
 import { FormField } from "@/components/FormField";
 import { OwnerShell } from "@/layouts/OwnerShell";
+import { MobileAppShell } from "@/mobile/MobileAppShell";
+import { isNativePlatform } from "@/platform";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { useHostWorkspace } from "@/features/auth/useHostWorkspace";
 import { adminNavigation } from "@/lib/adminNavigation";
@@ -369,6 +371,14 @@ function ProfileWelcome({ userId }: { userId: string }) {
 }
 
 export function AccountShell({ title, children }: { title: string; children: React.ReactNode }) {
+  if (isNativePlatform()) {
+    return (
+      <MobileAppShell title={title}>
+        <div className="px-4 py-3.5">{children}</div>
+      </MobileAppShell>
+    );
+  }
+
   return (
     <OwnerShell title={title}>
       <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs sm:p-7">

@@ -7,6 +7,7 @@ import {
   type ICalEvent,
 } from "@/services/icalService";
 import { saveAvailabilityDay } from "@/services/calendarService";
+import { exportTextFile } from "@/platform";
 import {
   ArrowDownToLine,
   ArrowUpFromLine,
@@ -56,15 +57,14 @@ export function ICalSyncModal({
   };
 
   const handleDownloadIcs = () => {
-    const blob = new Blob([icalContent], { type: "text/calendar;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.setAttribute("download", `${propertyName.replace(/\s+/g, "_")}_calendar.ics`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    toast.success("Downloaded calendar .ics file!");
+    void exportTextFile({
+      fileName: `${propertyName.replace(/\s+/g, "_")}_calendar.ics`,
+      content: icalContent,
+      mimeType: "text/calendar;charset=utf-8",
+      title: `${propertyName} Calendar (.ics)`,
+    })
+      .then(() => toast.success("Exported calendar .ics file!"))
+      .catch(() => toast.error("Could not export calendar file."));
   };
 
   const handleParseInput = (content: string) => {

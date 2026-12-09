@@ -13,6 +13,11 @@ import Razorpay from "razorpay";
 import { z } from "zod";
 import { warn } from "firebase-functions/logger";
 import { submittedUnitFields } from "./domain/submittedUnits.js";
+import {
+  calculateSelectedAddOns,
+  normalizePropertyAddOns,
+  selectedAddOnsSchema,
+} from "./domain/addOns.js";
 import { migratePublicMediaBatch } from "./mediaMigration.js";
 import { setUnitBookingEnabled } from "./unitBookingControl.js";
 import { setupUnitInventory } from "./unitInventorySetup.js";
@@ -26,11 +31,13 @@ import { enqueueBookingNotifications, allNotificationSecrets } from "./notificat
 import { createCheckInCode } from "./checkIn.js";
 export { individualBooking, processIndividualRefunds } from "./individualBookingApi.js";
 export { couponCommand } from "./coupons.js";
+import { normalizeCouponCode } from "./coupons.js";
 export { checkInBooking } from "./checkIn.js";
 export { requestEmailOtp, verifyEmailOtp } from "./authOtp.js";
 export { hostPayouts } from "./payouts.js";
 export {
   deliverNotificationOutboxJob,
+  sendMobilePushOnNotificationCreate,
   sendTestWhatsAppNotification,
   sendTestEmailNotification,
 } from "./notifications/index.js";
@@ -198,6 +205,7 @@ const quoteSchema = z.object({
   checkIn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   checkOut: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   guests: z.number().int().positive(),
+  selectedAddOns: selectedAddOnsSchema.optional(),
 });
 
 const businessIdCounters = "systemCounters";
@@ -546,6 +554,9 @@ export const quoteStay = onCall({ region: "asia-south1" }, async (request) => {
 });
 
 const bookingSchema = quoteSchema.extend({
+  couponCode: z.string().trim().max(32).optional(),
+  specialRequests: z.string().trim().max(2000).optional(),
+  estimatedArrivalTime: z.string().trim().max(64).optional(),
   guestDetails: z.object({
     fullName: z.string().trim().min(2),
     email: z.string().email(),
@@ -644,7 +655,9 @@ function inventoryReference(propertyId: string, date: string) {
 
 async function calculateBookingQuote(
   property: FirebaseFirestore.DocumentData,
-  input: z.infer<typeof quoteSchema>,
+  input: z.infer<typeof quoteSchema> & { couponCode?: string },
+  transaction?: FirebaseFirestore.Transaction,
+  propertyId?: string,
 ) {
   if (input.guests > asNumber(property.guests))
     throw new HttpsError("invalid-argument", "This stay cannot accommodate that many guests.");
@@ -685,23 +698,58 @@ async function calculateBookingQuote(
   );
   const nightlyRates = includeServiceFee(baseNightlyRates, baseAccommodation, serviceFee);
   const accommodation = nightlyRates.reduce((total, rate) => total + rate, 0);
-  const discount = asNumber(property.discountAmount);
+  const propertyDiscount = asNumber(property.discountAmount);
+  const addOnResult = calculateSelectedAddOns(property.addOns, input.selectedAddOns, {
+    nights: dates.length,
+    guests: input.guests,
+  });
   const taxes = Math.round(
-    (Math.max(0, accommodation + extraGuestFee - discount) *
+    (Math.max(0, accommodation + extraGuestFee + addOnResult.addOnsTotal - propertyDiscount) *
       asNumber(property.taxPercent)) /
       100,
   );
+  const preCouponSubtotal = Math.max(
+    0,
+    accommodation + cleaningFee + extraGuestFee + addOnResult.addOnsTotal + taxes - propertyDiscount,
+  );
+  let couponCode = "";
+  let couponDiscount = 0;
+  if (input.couponCode && transaction && propertyId) {
+    couponCode = normalizeCouponCode(input.couponCode);
+    const couponSnap = await transaction.get(getFirestore().doc(`coupons/${couponCode}`));
+    const coupon = couponSnap.data();
+    if (
+      !couponSnap.exists ||
+      !coupon?.active ||
+      !(coupon.expiresAt instanceof Timestamp) ||
+      coupon.expiresAt.toMillis() <= Date.now()
+    ) {
+      throw new HttpsError("failed-precondition", "This coupon is invalid or expired.");
+    }
+    if (
+      coupon.scope === "host" &&
+      (coupon.ownerId !== property.ownerId || coupon.propertyId !== propertyId)
+    ) {
+      throw new HttpsError("failed-precondition", "This coupon is not valid for this property.");
+    }
+    const percent = z.number().int().min(1).max(100).parse(coupon.discountPercent);
+    couponDiscount = Math.floor((preCouponSubtotal * percent) / 100);
+  }
+  const discount = propertyDiscount + couponDiscount;
   return {
     dates,
-    total: accommodation + cleaningFee + extraGuestFee + taxes - discount,
+    total: Math.max(0, preCouponSubtotal - couponDiscount),
     breakdown: {
       accommodation,
       cleaningFee,
       extraGuestFee,
       serviceFee,
+      addOnsTotal: addOnResult.addOnsTotal,
+      selectedAddOns: addOnResult.lines,
       taxes,
       discount,
       nights: dates.length,
+      ...(couponCode ? { couponCode } : {}),
     },
   };
 }
@@ -722,10 +770,21 @@ async function startPayment(bookingId: string) {
   const bookingSnapshot = await bookingRef.get();
   if (!bookingSnapshot.exists) throw new HttpsError("not-found", "Booking not found.");
   const booking = bookingSnapshot.data() ?? {};
-  if (!["payment_pending", "owner_accepted"].includes(String(booking.status)))
+  if (!["payment_pending", "owner_accepted", "payment_processing"].includes(String(booking.status)))
     throw new HttpsError("failed-precondition", "This booking cannot be paid for.");
+  if (String(booking.paymentStatus) === "paid")
+    throw new HttpsError("failed-precondition", "This booking is already paid.");
   if (booking.holdExpiresAt instanceof Timestamp && booking.holdExpiresAt.toMillis() <= Date.now())
     throw new HttpsError("failed-precondition", "This payment window has expired.");
+  if (booking.status === "payment_processing" && typeof booking.razorpayOrderId === "string" && booking.razorpayOrderId) {
+    return {
+      bookingId,
+      orderId: booking.razorpayOrderId,
+      amount: Math.round(asNumber(booking.totalAmount) * 100),
+      currency: "INR",
+      keyId: process.env.RAZORPAY_KEY_ID ?? "",
+    };
+  }
   const order = await createPaymentOrder(bookingId, asNumber(booking.totalAmount));
   await bookingRef.update({
     status: "payment_processing",
@@ -790,7 +849,7 @@ export const createBooking = onCall(
         );
       if (property.status !== "published" || property.approvalStatus !== "approved")
         throw new HttpsError("failed-precondition", "This property is not bookable.");
-      const quote = await calculateBookingQuote(property, input);
+      const quote = await calculateBookingQuote(property, input, transaction, input.propertyId);
       const inventory = await Promise.all(
         quote.dates.map((date) => transaction.get(inventoryReference(input.propertyId, date))),
       );
@@ -814,8 +873,17 @@ export const createBooking = onCall(
         checkOutTime: input.checkIn === input.checkOut ? "23:59" : property.checkOut ?? null,
         guestCount: input.guests,
         guestDetails: input.guestDetails,
+        ...(input.specialRequests ? { specialRequests: input.specialRequests } : {}),
+        ...(input.estimatedArrivalTime ? { estimatedArrivalTime: input.estimatedArrivalTime } : {}),
+        ...(quote.breakdown.couponCode ? { couponCode: quote.breakdown.couponCode } : {}),
         totalAmount: quote.total,
         quote: quote.breakdown,
+        ...(quote.breakdown.selectedAddOns.length
+          ? {
+              selectedAddOns: quote.breakdown.selectedAddOns,
+              addOnsTotal: quote.breakdown.addOnsTotal,
+            }
+          : {}),
         currency: "INR",
         paymentStatus: "pending",
         holdExpiresAt,
@@ -1225,6 +1293,29 @@ export const verifyBookingPayment = onCall(
       "checkout_callback",
     );
     return { bookingId: parsed.data.bookingId, status: outcome.status };
+  },
+);
+
+export const startBookingPayment = onCall(
+  { region: "asia-south1", minInstances: 1, secrets: paymentSecrets },
+  async (request) => {
+    if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in to continue.");
+    const parsed = z.object({ bookingId: z.string().min(1) }).safeParse(request.data);
+    if (!parsed.success) throw new HttpsError("invalid-argument", "Invalid booking ID.");
+    const snap = await getFirestore().collection("bookings").doc(parsed.data.bookingId).get();
+    if (!snap.exists || snap.data()?.guestId !== request.auth.uid)
+      throw new HttpsError("permission-denied", "Booking access denied.");
+    if (snap.get("inventoryVersion") === 2) {
+      return {
+        ...(await unitBookingService({
+          uid: request.auth.uid,
+          role: String(request.auth.token.role ?? "guest"),
+        }).startPayment(parsed.data.bookingId)),
+        keyId: process.env.RAZORPAY_KEY_ID ?? "",
+        mode: "instant" as const,
+      };
+    }
+    return { ...(await startPayment(parsed.data.bookingId)), mode: "instant" as const };
   },
 );
 
@@ -1794,6 +1885,7 @@ export const adminOperation = onCall(
         "minimumStay",
         "bookingMode",
         "freeCancellation",
+        "addOns",
         "currentStep",
       ];
       const propertyChanges = Object.fromEntries(
@@ -1801,6 +1893,9 @@ export const adminOperation = onCall(
           editablePropertyFields.includes(key),
         ),
       );
+      if ("addOns" in propertyChanges) {
+        propertyChanges.addOns = normalizePropertyAddOns(propertyChanges.addOns);
+      }
       if ("serviceFeePercent" in propertyChanges) {
         const percent = Number(propertyChanges.serviceFeePercent);
         if (!Number.isFinite(percent) || percent < 0 || percent > 100) {
@@ -1855,23 +1950,11 @@ export const adminOperation = onCall(
         location: [city, state].filter(Boolean).join(", "),
         ...(input.basePrice ? { basePrice: input.basePrice } : {}),
       };
-      const currentStatus = String(property.data()?.status ?? "");
-      if (["approved", "published"].includes(currentStatus)) {
-        await propertyRef.update({
-          pendingChanges: { ...(property.data()?.pendingChanges ?? {}), ...changes },
-          pendingChangeStatus:
-            property.data()?.pendingChangeStatus === "submitted" ? "submitted" : "draft",
-          pendingChangesUpdatedAt: FieldValue.serverTimestamp(),
-          adminNote: input.note ?? "",
-          updatedAt: FieldValue.serverTimestamp(),
-        });
-      } else {
-        await propertyRef.update({
-          ...changes,
-          adminNote: input.note ?? "",
-          updatedAt: FieldValue.serverTimestamp(),
-        });
-      }
+      await propertyRef.update({
+        ...changes,
+        adminNote: input.note ?? "",
+        updatedAt: FieldValue.serverTimestamp(),
+      });
       auditSummary = {
         updated: input.propertyData ? "complete property form" : "property details",
       };

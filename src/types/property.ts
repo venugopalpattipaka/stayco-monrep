@@ -1,3 +1,5 @@
+import type { PropertyAddOn } from "../../functions/src/domain/addOns";
+
 export const propertyTypes = ["Villa", "Farmstay", "Cottage", "Heritage home"] as const;
 
 export type PropertyType = (typeof propertyTypes)[number];
@@ -64,6 +66,7 @@ export type Property = {
   individualUnitBookingEnabled?: boolean;
   inventoryVersion?: number;
   units?: PropertyUnitPreview[];
+  addOns?: PropertyAddOn[];
   verified?: boolean;
   starRating?: number;
   reviewScore?: number;
