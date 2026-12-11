@@ -12,7 +12,8 @@ import { afterAll, beforeAll, beforeEach, describe, it } from "vitest";
 const emulatorPort = process.env.VITE_FIRESTORE_EMULATOR_PORT ?? "8080";
 const defaultHost = `127.0.0.1:${emulatorPort}`;
 const isRulesCommand = process.env.npm_lifecycle_event?.includes("rules");
-const emulatorHost = process.env.FIRESTORE_EMULATOR_HOST ?? (isRulesCommand ? defaultHost : undefined);
+const emulatorHost =
+  process.env.FIRESTORE_EMULATOR_HOST ?? (isRulesCommand ? defaultHost : undefined);
 const emulatorTest = emulatorHost ? it : it.skip;
 let testEnv: RulesTestEnvironment;
 
@@ -368,13 +369,7 @@ describe("Firestore access rules", () => {
       });
     });
     await assertSucceeds(
-      getDoc(
-        doc(
-          testEnv.unauthenticatedContext().firestore(),
-          "availabilityDays",
-          "public-day",
-        ),
-      ),
+      getDoc(doc(testEnv.unauthenticatedContext().firestore(), "availabilityDays", "public-day")),
     );
     await assertFails(
       getDoc(
@@ -403,7 +398,11 @@ describe("Firestore access rules", () => {
     );
     await assertFails(
       setDoc(
-        doc(testEnv.authenticatedContext("review-outsider", { role: "guest" }).firestore(), "reviews", "review-2"),
+        doc(
+          testEnv.authenticatedContext("review-outsider", { role: "guest" }).firestore(),
+          "reviews",
+          "review-2",
+        ),
         {
           authorId: "review-outsider",
           propertyId: "availability-public",
@@ -415,50 +414,77 @@ describe("Firestore access rules", () => {
     );
   });
 
-  emulatorTest("restricts mobile push device tokens to the authenticated owner and validates schema", async () => {
-    const ownerDb = testEnv.authenticatedContext("push-user", { role: "guest" }).firestore();
-    const otherDb = testEnv.authenticatedContext("other-user", { role: "guest" }).firestore();
-    const anonDb = testEnv.unauthenticatedContext().firestore();
-    const tokenRef = doc(ownerDb, "users", "push-user", "devices", "android_primary");
+  emulatorTest(
+    "restricts mobile push device tokens to the authenticated owner and validates schema",
+    async () => {
+      const ownerDb = testEnv.authenticatedContext("push-user", { role: "guest" }).firestore();
+      const otherDb = testEnv.authenticatedContext("other-user", { role: "guest" }).firestore();
+      const anonDb = testEnv.unauthenticatedContext().firestore();
+      const tokenRef = doc(ownerDb, "users", "push-user", "devices", "android_primary");
 
-    await assertSucceeds(
-      setDoc(
-        tokenRef,
-        {
-          token: "fcm-device-token-1234567890",
+      await assertSucceeds(
+        setDoc(
+          tokenRef,
+          {
+            token: "fcm-device-token-1234567890",
+            platform: "android",
+            updatedAt: serverTimestamp(),
+          },
+          { merge: true },
+        ),
+      );
+      await assertSucceeds(getDoc(tokenRef));
+
+      await assertFails(getDoc(doc(otherDb, "users", "push-user", "devices", "android_primary")));
+      await assertFails(getDoc(doc(anonDb, "users", "push-user", "devices", "android_primary")));
+      await assertFails(
+        setDoc(doc(otherDb, "users", "push-user", "devices", "android_primary"), {
+          token: "fcm-hijack-token-1234567890",
           platform: "android",
           updatedAt: serverTimestamp(),
-        },
-        { merge: true },
-      ),
-    );
-    await assertSucceeds(getDoc(tokenRef));
-
-    await assertFails(getDoc(doc(otherDb, "users", "push-user", "devices", "android_primary")));
-    await assertFails(getDoc(doc(anonDb, "users", "push-user", "devices", "android_primary")));
-    await assertFails(
-      setDoc(doc(otherDb, "users", "push-user", "devices", "android_primary"), {
-        token: "fcm-hijack-token-1234567890",
-        platform: "android",
-        updatedAt: serverTimestamp(),
-      }),
-    );
-    await assertFails(
-      setDoc(doc(ownerDb, "users", "push-user", "devices", "web_primary"), {
-        token: "fcm-device-token-1234567890",
-        platform: "web",
-        updatedAt: serverTimestamp(),
-      }),
-    );
-    await assertFails(
-      setDoc(doc(ownerDb, "users", "push-user", "devices", "ios_primary"), {
-        token: "apns-device-token-1234567890",
-        platform: "ios",
-        role: "super_admin",
-        updatedAt: serverTimestamp(),
-      }),
-    );
-  });
+        }),
+      );
+      await assertFails(
+        setDoc(doc(ownerDb, "users", "push-user", "devices", "web_primary"), {
+          token: "fcm-device-token-1234567890",
+          platform: "web",
+          updatedAt: serverTimestamp(),
+        }),
+      );
+      await assertFails(
+        setDoc(doc(ownerDb, "users", "push-user", "devices", "ios_primary"), {
+          token: "apns-device-token-1234567890",
+          platform: "ios",
+          role: "super_admin",
+          updatedAt: serverTimestamp(),
+        }),
+      );
+      await assertSucceeds(
+        setDoc(doc(ownerDb, "users", "push-user", "devices", "android_guest"), {
+          token: "fcm-guest-token-1234567890",
+          platform: "android",
+          appRole: "guest",
+          updatedAt: serverTimestamp(),
+        }),
+      );
+      await assertSucceeds(
+        setDoc(doc(ownerDb, "users", "push-user", "devices", "android_host"), {
+          token: "fcm-host-token-1234567890",
+          platform: "android",
+          appRole: "host",
+          updatedAt: serverTimestamp(),
+        }),
+      );
+      await assertFails(
+        setDoc(doc(ownerDb, "users", "push-user", "devices", "ios_admin"), {
+          token: "apns-admin-token-1234567890",
+          platform: "ios",
+          appRole: "admin",
+          updatedAt: serverTimestamp(),
+        }),
+      );
+    },
+  );
 
   emulatorTest("restricts bookingMessages to participants and prevents spoofing", async () => {
     await testEnv.withSecurityRulesDisabled(async (context) => {
@@ -504,35 +530,76 @@ describe("Firestore access rules", () => {
     );
   });
 
-  emulatorTest("blocks owner tampering with commissionPercent, pending reviews privacy, and active checkout holds", async () => {
-    await testEnv.withSecurityRulesDisabled(async (context) => {
-      await setDoc(doc(context.firestore(), "properties", "tamper-prop"), {
-        ownerId: "tamper-owner",
-        status: "draft",
+  emulatorTest(
+    "blocks owner tampering with commissionPercent, pending reviews privacy, and active checkout holds",
+    async () => {
+      await testEnv.withSecurityRulesDisabled(async (context) => {
+        await setDoc(doc(context.firestore(), "properties", "tamper-prop"), {
+          ownerId: "tamper-owner",
+          status: "draft",
+        });
+        await setDoc(doc(context.firestore(), "availabilityDays", "held-checkout-day"), {
+          propertyId: "tamper-prop",
+          status: "held",
+          bookingId: "active-booking-1",
+        });
+        await setDoc(doc(context.firestore(), "reviews", "pending-rev"), {
+          authorId: "rev-author",
+          propertyId: "tamper-prop",
+          bookingId: "b1",
+          status: "pending",
+          body: "Nice",
+        });
       });
-      await setDoc(doc(context.firestore(), "availabilityDays", "held-checkout-day"), {
-        propertyId: "tamper-prop",
-        status: "held",
-        bookingId: "active-booking-1",
-      });
-      await setDoc(doc(context.firestore(), "reviews", "pending-rev"), {
-        authorId: "rev-author",
-        propertyId: "tamper-prop",
-        bookingId: "b1",
-        status: "pending",
-        body: "Nice",
-      });
-    });
 
-    const ownerDb = testEnv.authenticatedContext("tamper-owner", { role: "owner" }).firestore();
-    const outsiderDb = testEnv.authenticatedContext("other-guest", { role: "guest" }).firestore();
-    const authorDb = testEnv.authenticatedContext("rev-author", { role: "guest" }).firestore();
+      const ownerDb = testEnv.authenticatedContext("tamper-owner", { role: "owner" }).firestore();
+      const outsiderDb = testEnv.authenticatedContext("other-guest", { role: "guest" }).firestore();
+      const authorDb = testEnv.authenticatedContext("rev-author", { role: "guest" }).firestore();
 
-    await assertFails(updateDoc(doc(ownerDb, "properties", "tamper-prop"), { commissionPercent: 0 }));
-    await assertFails(
-      updateDoc(doc(ownerDb, "availabilityDays", "held-checkout-day"), { status: "available" }),
-    );
-    await assertFails(getDoc(doc(outsiderDb, "reviews", "pending-rev")));
-    await assertSucceeds(getDoc(doc(authorDb, "reviews", "pending-rev")));
-  });
+      await assertFails(
+        updateDoc(doc(ownerDb, "properties", "tamper-prop"), { commissionPercent: 0 }),
+      );
+      await assertFails(
+        updateDoc(doc(ownerDb, "availabilityDays", "held-checkout-day"), { status: "available" }),
+      );
+      await assertFails(getDoc(doc(outsiderDb, "reviews", "pending-rev")));
+      await assertSucceeds(getDoc(doc(authorDb, "reviews", "pending-rev")));
+    },
+  );
+
+  emulatorTest(
+    "supports multi-role custom claims arrays while keeping authHandoffs server-only",
+    async () => {
+      await testEnv.withSecurityRulesDisabled(async (context) => {
+        await setDoc(doc(context.firestore(), "properties", "multi-role-prop"), {
+          ownerId: "multi-owner",
+          status: "draft",
+        });
+        await setDoc(doc(context.firestore(), "authHandoffs", "handoff-hash-1"), {
+          uid: "multi-owner",
+          consumed: false,
+        });
+      });
+
+      const multiOwnerDb = testEnv
+        .authenticatedContext("multi-owner", {
+          role: "owner",
+          roles: ["owner", "supervisor", "guest"],
+        })
+        .firestore();
+      const superAdminDb = testEnv
+        .authenticatedContext("multi-admin", {
+          role: "super_admin",
+          roles: ["super_admin"],
+        })
+        .firestore();
+
+      await assertSucceeds(getDoc(doc(multiOwnerDb, "properties", "multi-role-prop")));
+      await assertFails(getDoc(doc(multiOwnerDb, "authHandoffs", "handoff-hash-1")));
+      await assertFails(getDoc(doc(superAdminDb, "authHandoffs", "handoff-hash-1")));
+      await assertFails(
+        setDoc(doc(multiOwnerDb, "authHandoffs", "forged"), { uid: "multi-owner" }),
+      );
+    },
+  );
 });

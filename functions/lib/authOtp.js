@@ -7,8 +7,12 @@ const params_1 = require("firebase-functions/params");
 const https_1 = require("firebase-functions/https");
 const node_crypto_1 = require("node:crypto");
 const zod_1 = require("zod");
+const sessionHandoff_js_1 = require("./auth/sessionHandoff.js");
+const rolePolicy_js_1 = require("./auth/rolePolicy.js");
 const brevoApiKey = (0, params_1.defineSecret)("BREVO_API_KEY");
-const superAdminEmail = "superadmin@stayco.app";
+const superAdminEmail = (process.env.SUPER_ADMIN_BOOTSTRAP_EMAIL ?? "superadmin@stayco.app")
+    .trim()
+    .toLowerCase();
 const emailSchema = zod_1.z.object({ email: zod_1.z.string().trim().email().max(254) }).strict();
 const verifySchema = emailSchema.extend({ code: zod_1.z.string().trim().regex(/^\d{6}$/) }).strict();
 const challengeLifetimeMs = 10 * 60000;
@@ -181,7 +185,9 @@ exports.verifyEmailOtp = (0, https_1.onCall)({ region: "asia-south1", timeoutSec
     // The configured bootstrap account must be promoted even if another
     // Super Admin record already exists (for example from an earlier setup).
     // This keeps the production recovery account deterministic and idempotent.
-    const shouldBootstrapSuperAdmin = Boolean(superAdminEmail) && email === superAdminEmail;
+    const shouldBootstrapSuperAdmin = process.env.ALLOW_SUPER_ADMIN_BOOTSTRAP !== "false" &&
+        Boolean(superAdminEmail) &&
+        email === superAdminEmail;
     const staffRecordId = shouldBootstrapSuperAdmin ? await ensureStaffRecordId(account.uid) : undefined;
     console.info("OTP role bootstrap decision", {
         configured: Boolean(superAdminEmail),
@@ -189,10 +195,7 @@ exports.verifyEmailOtp = (0, https_1.onCall)({ region: "asia-south1", timeoutSec
         accountExists: profile.exists,
     });
     if (shouldBootstrapSuperAdmin) {
-        await auth.setCustomUserClaims(account.uid, {
-            role: "super_admin",
-            roles: ["super_admin"],
-        });
+        await (0, sessionHandoff_js_1.syncUserClaims)(account.uid, { replaceStaffRole: "super_admin" });
         console.info("OTP role bootstrap applied", { uid: account.uid });
     }
     await userRef.set({
@@ -213,15 +216,30 @@ exports.verifyEmailOtp = (0, https_1.onCall)({ region: "asia-south1", timeoutSec
                 ? { role: "super_admin", accountCategory: "staff", staffRecordId, profileComplete: true }
                 : {}),
     }, { merge: true });
-    const userRole = shouldBootstrapSuperAdmin
-        ? "super_admin"
-        : account.customClaims?.role ?? profile.data()?.role ?? "guest";
-    const userRoles = shouldBootstrapSuperAdmin
+    const staffSnap = await db
+        .collection("propertyStaff")
+        .where("userId", "==", account.uid)
+        .where("status", "==", "active")
+        .limit(1)
+        .get();
+    const rawUserRoles = shouldBootstrapSuperAdmin
         ? ["super_admin"]
-        : account.customClaims?.roles ?? [userRole];
+        : [
+            ...(Array.isArray(account.customClaims?.roles) ? account.customClaims.roles : []),
+            account.customClaims?.role,
+            profile.data()?.role === "owner" || profile.data()?.role === "guest"
+                ? profile.data()?.role
+                : undefined,
+        ];
+    const userRoles = (0, rolePolicy_js_1.normalizeRoleSet)(rawUserRoles, {
+        hasActiveSupervisor: !staffSnap.empty,
+        includeGuest: !shouldBootstrapSuperAdmin,
+    });
+    const userRole = (0, rolePolicy_js_1.resolvePrimaryRole)(userRoles);
     return {
         token: await auth.createCustomToken(account.uid, { role: userRole, roles: userRoles }),
         isNewUser,
         role: userRole,
+        roles: userRoles,
     };
 });

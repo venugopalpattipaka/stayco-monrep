@@ -6,14 +6,18 @@ import {
   resolveNotificationTargetUrl,
 } from "../src/notifications/pushProvider";
 
-function createDeviceDbStub(initialDocs: Array<{ id: string; token: string }>): {
+function createDeviceDbStub(initialDocs: Array<{ id: string; token: string; appRole?: string }>): {
   db: Firestore;
   deletedIds: string[];
 } {
   const deletedIds: string[] = [];
   const docs = initialDocs.map((entry) => ({
     id: entry.id,
-    data: () => ({ token: entry.token, platform: "android" }),
+    data: () => ({
+      token: entry.token,
+      platform: "android",
+      ...(entry.appRole ? { appRole: entry.appRole } : {}),
+    }),
     ref: {
       delete: vi.fn(async () => {
         deletedIds.push(entry.id);
@@ -147,5 +151,56 @@ describe("dispatchMobilePushForNotification", () => {
       cleaned: 1,
     });
     expect(deletedIds).toEqual(["ios_primary"]);
+  });
+
+  it("isolates push delivery between guest and host app device tokens while keeping legacy tokens compatible", async () => {
+    const { db } = createDeviceDbStub([
+      { id: "android_guest", token: "token-guest-app", appRole: "guest" },
+      { id: "android_host", token: "token-host-app", appRole: "host" },
+      { id: "ios_primary", token: "token-legacy-app" },
+    ]);
+
+    const sendEachForMulticast = vi.fn(async ({ tokens }: { tokens: string[] }) => ({
+      successCount: tokens.length,
+      failureCount: 0,
+      responses: tokens.map(() => ({ success: true })),
+    }));
+    const messaging = { sendEachForMulticast } as unknown as Messaging;
+
+    await dispatchMobilePushForNotification(
+      db,
+      "notif-host",
+      {
+        recipientId: "multi-role-user",
+        title: "New booking request",
+        body: "Tap to approve booking",
+        url: "/host/bookings",
+      },
+      messaging,
+    );
+
+    expect(sendEachForMulticast).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        tokens: ["token-host-app", "token-legacy-app"],
+      }),
+    );
+
+    await dispatchMobilePushForNotification(
+      db,
+      "notif-guest",
+      {
+        recipientId: "multi-role-user",
+        title: "Trip confirmed",
+        body: "View your check-in pass",
+        url: "/booking/bk-99",
+      },
+      messaging,
+    );
+
+    expect(sendEachForMulticast).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        tokens: ["token-guest-app", "token-legacy-app"],
+      }),
+    );
   });
 });

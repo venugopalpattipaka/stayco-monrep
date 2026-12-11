@@ -8,6 +8,7 @@ exports.bookingEmailTypes = bookingEmailTypes;
 const auth_1 = require("firebase-admin/auth");
 const firestore_1 = require("firebase-admin/firestore");
 const firestore_2 = require("firebase-functions/firestore");
+const staffDirectory_js_1 = require("./auth/staffDirectory.js");
 const notifications_js_1 = require("./notifications.js");
 const index_js_1 = require("./notifications/index.js");
 const scheduler_1 = require("firebase-functions/scheduler");
@@ -51,19 +52,18 @@ async function queueAdminAlert(source, id, eventId, before, after, time) {
     const type = adminAlertType(source, before?.status, String(after.status ?? ""));
     if (!type || !(await active(time)))
         return;
-    let pageToken;
-    do {
-        const page = await (0, auth_1.getAuth)().listUsers(1000, pageToken);
-        for (const user of page.users) {
-            if (user.email && adminCanReceive(type, user.customClaims?.role, user.disabled))
-                await enqueue(type, user.uid, eventId, source === "bookings" ? id : "", {
-                    source,
-                    recordId: id,
-                    expectedStatus: after.status,
-                });
+    const staffMembers = await (0, staffDirectory_js_1.listActiveStaffUsers)((0, firestore_1.getFirestore)());
+    for (const user of staffMembers) {
+        const canReceive = user.roles.some((r) => adminCanReceive(type, r, user.disabled)) ||
+            adminCanReceive(type, user.role, user.disabled);
+        if (user.email && canReceive) {
+            await enqueue(type, user.uid, eventId, source === "bookings" ? id : "", {
+                source,
+                recordId: id,
+                expectedStatus: after.status,
+            });
         }
-        pageToken = page.pageToken;
-    } while (pageToken);
+    }
 }
 exports.queueAdminPropertyEmails = (0, firestore_2.onDocumentWritten)({ document: "properties/{id}", region, retry: true }, async (event) => {
     if (event.data?.after.exists)
@@ -77,17 +77,13 @@ exports.notifyPendingPropertyChanges = (0, firestore_2.onDocumentWritten)({ docu
     if (after.pendingChangeStatus !== "submitted" || before?.pendingChangeStatus === "submitted")
         return;
     const propertyName = String(after.name ?? after.title ?? "A property");
-    let pageToken;
-    do {
-        const page = await (0, auth_1.getAuth)().listUsers(1000, pageToken);
-        for (const user of page.users) {
-            const role = String(user.customClaims?.role ?? "");
-            const canReview = ["super_admin", "operations_admin", "property_reviewer", "content_manager"].includes(role) || role.startsWith("custom_");
-            if (!user.disabled && canReview)
-                await notifyIndividualPropertyChange(user.uid, propertyName, event.params.id);
+    const staffMembers = await (0, staffDirectory_js_1.listActiveStaffUsers)((0, firestore_1.getFirestore)());
+    for (const user of staffMembers) {
+        const canReview = user.roles.some((role) => ["super_admin", "operations_admin", "property_reviewer", "content_manager"].includes(role) || role.startsWith("custom_"));
+        if (!user.disabled && canReview) {
+            await notifyIndividualPropertyChange(user.uid, propertyName, event.params.id);
         }
-        pageToken = page.pageToken;
-    } while (pageToken);
+    }
 });
 async function notifyIndividualPropertyChange(uid, propertyName, propertyId) {
     await (0, firestore_1.getFirestore)()
@@ -196,8 +192,18 @@ exports.queueBookingEmails = (0, firestore_2.onDocumentWritten)({ document: "boo
         await (0, index_js_1.enqueueBookingNotifications)((0, firestore_1.getFirestore)(), event.params.id, event.id, true, "booking_confirmed");
     }
     // Multi-channel cancellation notifications: Email & WhatsApp triggered when booking transitions to cancelled
-    const isCancelledStatus = ["cancelled", "refund_pending", "cancelled_by_guest", "cancelled_by_owner"].includes(booking.status);
-    const wasCancelledStatus = ["cancelled", "refund_pending", "cancelled_by_guest", "cancelled_by_owner"].includes(before?.status ?? "");
+    const isCancelledStatus = [
+        "cancelled",
+        "refund_pending",
+        "cancelled_by_guest",
+        "cancelled_by_owner",
+    ].includes(booking.status);
+    const wasCancelledStatus = [
+        "cancelled",
+        "refund_pending",
+        "cancelled_by_guest",
+        "cancelled_by_owner",
+    ].includes(before?.status ?? "");
     if (isCancelledStatus && !wasCancelledStatus) {
         await (0, index_js_1.enqueueBookingCancellationNotifications)((0, firestore_1.getFirestore)(), event.params.id, event.id);
     }

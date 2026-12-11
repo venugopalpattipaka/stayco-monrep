@@ -3,6 +3,7 @@ import {
   browserLocalPersistence,
   onIdTokenChanged,
   setPersistence,
+  signOut,
   type Unsubscribe,
   type User,
 } from "firebase/auth";
@@ -15,13 +16,26 @@ import {
   staffRoles,
   type StaffPermission,
 } from "@/lib/roles";
-import { collection, doc, getDoc, getDocs, limit, query, where } from "firebase/firestore";
+import { authorizedAppsForRoles, type AppKey } from "@/lib/domainConfig";
+import { isNativePlatform } from "@/platform";
+import { App as CapacitorApp } from "@capacitor/app";
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  query,
+  Timestamp,
+  where,
+} from "firebase/firestore";
 
 type AuthState = {
   user: User | null;
   role: UserRole | null;
   roles: UserRole[];
   permissions: StaffPermission[];
+  authorizedApps: AppKey[];
   profileComplete: boolean;
   refreshProfileCompletion: () => Promise<void>;
   isLoading: boolean;
@@ -33,6 +47,7 @@ const AuthContext = createContext<AuthState>({
   role: null,
   roles: [],
   permissions: [],
+  authorizedApps: ["guest"],
   profileComplete: true,
   refreshProfileCompletion: async () => undefined,
   isLoading: true,
@@ -45,6 +60,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     role: null,
     roles: [],
     permissions: [],
+    authorizedApps: ["guest"],
     profileComplete: true,
     isLoading: true,
     isConfigured: isFirebaseConfigured,
@@ -65,6 +81,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         role: null,
         roles: [],
         permissions: [],
+        authorizedApps: ["guest"],
         profileComplete: true,
         isLoading: false,
         isConfigured: false,
@@ -74,7 +91,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const auth = firebaseAuth;
     let disposed = false;
     let authEventSeq = 0;
+    let lastRevocationCheckMs = 0;
     let unsubscribe: Unsubscribe = () => undefined;
+
+    const checkRevocationOnFocus = () => {
+      const currentUser = auth.currentUser;
+      if (!currentUser || Date.now() - lastRevocationCheckMs < 60_000) return;
+      lastRevocationCheckMs = Date.now();
+      void currentUser.getIdTokenResult(true).catch(() => {
+        void signOut(auth).catch(() => undefined);
+      });
+    };
+
+    let appStateHandle: { remove: () => Promise<void> } | null = null;
+    if (typeof window !== "undefined") {
+      window.addEventListener("focus", checkRevocationOnFocus);
+    }
+    if (isNativePlatform()) {
+      void CapacitorApp.addListener("appStateChange", ({ isActive }) => {
+        if (isActive && !disposed) {
+          checkRevocationOnFocus();
+        }
+      })
+        .then((handle) => {
+          if (disposed) void handle.remove();
+          else appStateHandle = handle;
+        })
+        .catch(() => undefined);
+    }
+
     void setPersistence(auth, browserLocalPersistence).finally(() => {
       if (disposed) return;
       unsubscribe = onIdTokenChanged(auth, async (user) => {
@@ -86,6 +131,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             role: null,
             roles: [],
             permissions: [],
+            authorizedApps: ["guest"],
             profileComplete: true,
             isLoading: false,
             isConfigured: true,
@@ -119,7 +165,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
         // Fetch user profile, staff role definitions, and active property staff assignments in parallel
         const [profile, definition, staffSnapshot] = await Promise.all([
-          firestore ? getDoc(doc(firestore, "users", user.uid)).catch(() => null) : Promise.resolve(null),
+          firestore
+            ? getDoc(doc(firestore, "users", user.uid)).catch(() => null)
+            : Promise.resolve(null),
           staffRole && firestore
             ? getDoc(doc(firestore, "roleDefinitions", staffRole)).catch(() => null)
             : Promise.resolve(null),
@@ -136,6 +184,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         ]);
         if (disposed || eventSeq !== authEventSeq) return;
 
+        const profileData = profile?.data();
+        const profileStatus = String(profileData?.status ?? "active");
+        const sessionRevokedAt = profileData?.sessionRevokedAt;
+        const tokenAuthTimeMs = claims?.authTime ? Date.parse(claims.authTime) : 0;
+        const revokedAtMs = sessionRevokedAt instanceof Timestamp ? sessionRevokedAt.toMillis() : 0;
+
+        if (
+          profileStatus === "suspended" ||
+          profileStatus === "disabled" ||
+          (revokedAtMs > 0 && tokenAuthTimeMs > 0 && revokedAtMs > tokenAuthTimeMs + 1000)
+        ) {
+          await signOut(auth).catch(() => undefined);
+          return;
+        }
+
         let configuredPermissions: StaffPermission[] =
           staffRole && staffRoles.includes(staffRole as (typeof staffRoles)[number])
             ? [...defaultPermissions[staffRole as (typeof staffRoles)[number]]]
@@ -150,16 +213,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           );
         }
 
-        const profileData = profile?.data();
         const profileRole = profileData?.role as UserRole | undefined;
         const profileRoles = Array.isArray(profileData?.roles)
           ? (profileData!.roles as UserRole[])
           : [];
+        const safeProfileRoles = [profileRole, ...profileRoles].filter(
+          (r): r is UserRole => r === "guest" || r === "owner",
+        );
 
         const hasStaffAssignment = Boolean(staffSnapshot && !staffSnapshot.empty);
         const supervisorRoles: UserRole[] = hasStaffAssignment ? ["supervisor"] : [];
 
-        const allRawRoles = [...roles, profileRole, ...profileRoles, ...supervisorRoles].filter(Boolean) as UserRole[];
+        // Staff roles must come exclusively from verified Firebase Custom Claims, never Firestore profile docs.
+        const allRawRoles = [...roles, ...safeProfileRoles, ...supervisorRoles].filter(
+          Boolean,
+        ) as UserRole[];
         const resolvedRoles = Array.from(new Set(allRawRoles)).filter(
           (r): r is UserRole =>
             r === "guest" ||
@@ -174,12 +242,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           activeRoles.find((r) => r === "supervisor") ??
           activeRoles[0] ??
           "guest";
+        const authorizedApps = authorizedAppsForRoles(activeRoles, configuredPermissions);
 
         setState({
           user,
           roles: activeRoles,
           role: activeRole,
           permissions: configuredPermissions,
+          authorizedApps,
           // Older accounts predate onboarding; only explicitly incomplete profiles are gated.
           profileComplete: profile?.data()?.profileComplete !== false,
           isLoading: false,
@@ -189,6 +259,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     return () => {
       disposed = true;
+      if (typeof window !== "undefined") {
+        window.removeEventListener("focus", checkRevocationOnFocus);
+      }
+      if (appStateHandle) {
+        void appStateHandle.remove().catch(() => undefined);
+      }
       unsubscribe();
     };
   }, []);

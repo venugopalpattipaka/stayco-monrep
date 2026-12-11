@@ -53,7 +53,10 @@ const gateway: UnitPaymentGateway = {
         description,
       });
       if (statusCode === 401 || statusCode === 403) {
-        throw new HttpsError("failed-precondition", `Razorpay authentication failed: ${description}`);
+        throw new HttpsError(
+          "failed-precondition",
+          `Razorpay authentication failed: ${description}`,
+        );
       }
       if (statusCode >= 400 && statusCode < 500) {
         throw new HttpsError("invalid-argument", `Razorpay rejected order: ${description}`);
@@ -64,11 +67,19 @@ const gateway: UnitPaymentGateway = {
   async findOrderByReceipt(bookingId) {
     const response = await client().orders.all({ receipt: bookingId, count: 10 });
     const items = Array.isArray((response as { items?: unknown[] })?.items)
-      ? ((response as { items: Array<{ id?: string; amount?: number; currency?: string; receipt?: string }> }).items)
+      ? (
+          response as {
+            items: Array<{ id?: string; amount?: number; currency?: string; receipt?: string }>;
+          }
+        ).items
       : [];
     const match = items.find((item) => item?.receipt === bookingId && typeof item?.id === "string");
     return match
-      ? { id: String(match.id), amount: Number(match.amount), currency: String(match.currency || "INR") }
+      ? {
+          id: String(match.id),
+          amount: Number(match.amount),
+          currency: String(match.currency || "INR"),
+        }
       : null;
   },
   async fetchPayment(id) {
@@ -101,9 +112,15 @@ export function unitBookingWorker() {
   return unitBookingService({ uid: "individual-booking-worker", role: "super_admin" });
 }
 
-const propertyAvailabilityCache = new Map<string, { expiresAt: number; data: Record<string, any> }>();
+const propertyAvailabilityCache = new Map<
+  string,
+  { expiresAt: number; data: Record<string, any> }
+>();
 const availabilityListCache = new Map<string, { expiresAt: number; data: { units: unknown[] } }>();
-const availabilitySearchCache = new Map<string, { expiresAt: number; data: { propertyIds: string[] } }>();
+const availabilitySearchCache = new Map<
+  string,
+  { expiresAt: number; data: { propertyIds: string[] } }
+>();
 async function getCachedProperty(propertyId: string): Promise<Record<string, any>> {
   const cached = propertyAvailabilityCache.get(propertyId);
   if (cached && cached.expiresAt > Date.now()) return cached.data;
@@ -120,7 +137,9 @@ async function getCachedProperty(propertyId: string): Promise<Record<string, any
       resolvedId = snapshot.id;
     }
   }
-  const data: Record<string, any> = snapshot.exists ? { ...snapshot.data(), _resolvedId: resolvedId } : {};
+  const data: Record<string, any> = snapshot.exists
+    ? { ...snapshot.data(), _resolvedId: resolvedId }
+    : {};
   propertyAvailabilityCache.set(propertyId, { data, expiresAt: Date.now() + 30_000 });
   return data;
 }
@@ -134,15 +153,15 @@ export const individualBooking = onCall(
     timeoutSeconds: 30,
   },
   async (request) => {
-      let command: {
-        action:
-          | "list"
-          | "search"
-          | "availability"
-          | "create"
-          | "startPayment"
-          | "cancelPreview"
-          | "cancel";
+    let command: {
+      action:
+        | "list"
+        | "search"
+        | "availability"
+        | "create"
+        | "startPayment"
+        | "cancelPreview"
+        | "cancel";
       input: unknown;
     };
     try {
@@ -239,7 +258,8 @@ export const individualBooking = onCall(
         try {
           const result = await service.create(command.input);
           info("individualBooking.hold", { durationMs: Date.now() - startedAt, success: true });
-          let paymentStart: Awaited<ReturnType<IndividualBookingService["startPayment"]>> | null = null;
+          let paymentStart: Awaited<ReturnType<IndividualBookingService["startPayment"]>> | null =
+            null;
           if (result.mode === "instant") {
             try {
               paymentStart = await service.startPayment(result.bookingId);
@@ -349,7 +369,9 @@ export const individualBooking = onCall(
         info("individualBooking.validationError", {
           issues: error.issues,
         });
-        const details = error.issues.map((i) => `${i.path.join(".") || "field"}: ${i.message}`).join("; ");
+        const details = error.issues
+          .map((i) => `${i.path.join(".") || "field"}: ${i.message}`)
+          .join("; ");
         throw new HttpsError(
           "invalid-argument",
           `Check the unit booking details and property configuration: ${details}`,
@@ -368,16 +390,29 @@ export const processIndividualRefunds = onSchedule(
   async () => {
     const db = getFirestore();
     const health = db.doc("systemJobHealth/processIndividualRefunds");
-    await health.set({ lastStartedAt: new Date().toISOString(), status: "running" }, { merge: true });
+    await health.set(
+      { lastStartedAt: new Date().toISOString(), status: "running" },
+      { merge: true },
+    );
     try {
       const refunds = await db
         .collection("unitRefunds")
         .where("status", "in", ["pending", "submitted"])
         .limit(50)
         .get();
+      if (refunds.size >= 40) {
+        warn("High pending unitRefunds backlog detected", {
+          alertType: "unit_refunds_high_backlog",
+          pendingCount: refunds.size,
+        });
+      }
       for (const refund of refunds.docs) await unitBookingWorker().processRefund(refund.id);
       await health.set(
-        { lastCompletedAt: new Date().toISOString(), status: "completed", processedCount: refunds.size },
+        {
+          lastCompletedAt: new Date().toISOString(),
+          status: "completed",
+          processedCount: refunds.size,
+        },
         { merge: true },
       );
     } catch (err) {

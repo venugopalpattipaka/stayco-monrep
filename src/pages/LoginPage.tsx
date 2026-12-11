@@ -1,8 +1,16 @@
 import { useAuth } from "@/features/auth/AuthProvider";
 import { isGoogleAuthEnabled, isPhoneAuthEnabled } from "@/lib/firebase";
 import { isStaffRole, staffRoles, isCustomStaffRole } from "@/lib/roles";
-import { loginDestination } from "@/lib/loginDestination";
+import {
+  getCurrentAppKey,
+  isMultiDomainRoutingEnabled,
+  sanitizeRedirectPath,
+  type AppKey,
+} from "@/lib/domainConfig";
+import { resolvePostLoginTarget } from "@/lib/postLoginRouting";
+import { navigateToApplication, resolveServerAuthorizedSession } from "@/services/sessionService";
 import { isNativePlatform } from "@/platform";
+import type { UserRole } from "@/types/firestore";
 import {
   confirmPhoneSignUp,
   readableAuthError,
@@ -69,7 +77,7 @@ function GoogleIcon({ className = "h-4 w-4" }: { className?: string }) {
 }
 
 export function LoginPage() {
-  const { isConfigured, isLoading, roles, user } = useAuth();
+  const { isConfigured, isLoading, roles, permissions, authorizedApps, user } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const isSignup = location.pathname.includes("/signup");
@@ -85,16 +93,100 @@ export function LoginPage() {
   const planParam = params.get("plan");
   const cycleParam = params.get("cycle") || "monthly";
   const selectedPlanConfig = planParam && (SUBSCRIPTION_PLANS as any)[planParam];
-  const destination = loginDestination(
-    params.get("redirect"),
-    roles.some(isStaffRole),
-    roles.includes("owner"),
-    roles.includes("supervisor"),
-  );
+  const requestedRedirect = params.get("redirect");
+  const requestedAppParam = params.get("app") as AppKey | null;
+  const fallbackTarget = resolvePostLoginTarget({
+    requestedRedirect,
+    requestedApp: requestedAppParam,
+    roles,
+    permissions,
+    authorizedApps,
+  });
+
+  const currentApp = getCurrentAppKey();
+  const safeRequestedRedirect = sanitizeRedirectPath(requestedRedirect);
+
+  const resolveNativeAppPath = (
+    effectiveRoles: readonly UserRole[],
+    effectiveAuthorizedApps?: readonly AppKey[],
+  ): string => {
+    if (currentApp === "host") {
+      if (
+        safeRequestedRedirect &&
+        (safeRequestedRedirect === "/" ||
+          safeRequestedRedirect.startsWith("/host/") ||
+          safeRequestedRedirect.startsWith("/invitation/"))
+      ) {
+        return safeRequestedRedirect;
+      }
+      const isHostCapable =
+        effectiveAuthorizedApps?.includes("host") ||
+        effectiveRoles.includes("owner") ||
+        effectiveRoles.includes("supervisor");
+      return isHostCapable ? "/host/dashboard" : "/";
+    }
+
+    if (
+      safeRequestedRedirect &&
+      !safeRequestedRedirect.startsWith("/admin") &&
+      (!safeRequestedRedirect.startsWith("/host/") ||
+        safeRequestedRedirect.startsWith("/host/onboarding") ||
+        safeRequestedRedirect.startsWith("/host/pricing"))
+    ) {
+      return safeRequestedRedirect;
+    }
+    return "/";
+  };
+
+  const completeNavigation = async (hintRoles?: readonly UserRole[]) => {
+    const effectiveRoles = hintRoles && hintRoles.length ? hintRoles : roles;
+    if (isNativePlatform()) {
+      const nativePath = resolveNativeAppPath(
+        effectiveRoles,
+        hintRoles ? undefined : authorizedApps,
+      );
+      navigate(nativePath, { replace: true });
+      return;
+    }
+    if (isMultiDomainRoutingEnabled()) {
+      try {
+        const serverSession = await resolveServerAuthorizedSession({
+          requestedApp: requestedAppParam,
+          redirectPath: requestedRedirect,
+        });
+        if (serverSession?.defaultDestination) {
+          await navigateToApplication(
+            serverSession.defaultDestination.app,
+            serverSession.defaultDestination.path,
+            (to) => navigate(to, { replace: true }),
+          );
+          return;
+        }
+      } catch {
+        // Fall back to claims-derived routing if session helper is unavailable
+      }
+    }
+    const target = resolvePostLoginTarget({
+      requestedRedirect,
+      requestedApp: requestedAppParam,
+      roles: effectiveRoles,
+      permissions: hintRoles ? undefined : permissions,
+      authorizedApps: hintRoles ? undefined : authorizedApps,
+    });
+    await navigateToApplication(target.app, target.path, (to) => navigate(to, { replace: true }));
+  };
 
   useEffect(() => {
-    if (user && !isLoading) navigate(destination, { replace: true });
-  }, [destination, isLoading, navigate, user]);
+    if (user && !isLoading) {
+      if (isNativePlatform()) {
+        navigate(resolveNativeAppPath(roles, authorizedApps), { replace: true });
+      } else if (isMultiDomainRoutingEnabled()) {
+        void completeNavigation();
+      } else {
+        navigate(fallbackTarget.path, { replace: true });
+      }
+    }
+  }, [fallbackTarget.path, isLoading, navigate, user]);
 
   useEffect(() => {
     const unsubscribe = subscribePhoneVerificationPrompt?.(setNeedsCaptchaCheck);
@@ -144,15 +236,7 @@ export function LoginPage() {
           );
           if (phoneOutcome === "auto_signed_in") {
             toast.success("Welcome back! Signed in successfully.");
-            navigate(
-              loginDestination(
-                params.get("redirect"),
-                roles.some(isStaffRole),
-                roles.includes("owner"),
-                roles.includes("supervisor"),
-              ),
-              { replace: true },
-            );
+            await completeNavigation();
             return;
           }
           setPhoneMode(true);
@@ -169,20 +253,16 @@ export function LoginPage() {
       } else if (usingPhone) {
         await confirmPhoneSignUp(code);
         toast.success("Welcome back! Signed in successfully.");
-        const isStaff = roles.some(isStaffRole);
-        const isHost = roles.includes("owner");
-        const isSupervisor = roles.includes("supervisor");
-        navigate(loginDestination(params.get("redirect"), isStaff, isHost, isSupervisor), { replace: true });
+        await completeNavigation();
       } else {
         const res = await verifyEmailOtp(value, code);
         toast.success("Welcome back! Signed in successfully.");
-        const role = res?.role;
-        const isStaff = role
-          ? staffRoles.includes(role as never) || isCustomStaffRole(role)
-          : roles.some(isStaffRole);
-        const isHost = role === "owner" || roles.includes("owner");
-        const isSupervisor = role === "supervisor" || roles.includes("supervisor");
-        navigate(loginDestination(params.get("redirect"), isStaff, isHost, isSupervisor), { replace: true });
+        const resRoles = Array.isArray((res as { roles?: unknown }).roles)
+          ? (res as { roles: UserRole[] }).roles
+          : res?.role
+            ? [res.role as UserRole]
+            : undefined;
+        await completeNavigation(resRoles);
       }
     } catch (reason) {
       if (reason instanceof Error && reason.message === "Verification was cancelled.") {
@@ -237,7 +317,13 @@ export function LoginPage() {
       <div className="pointer-events-none absolute -right-20 top-1/4 h-[350px] w-[350px] rounded-full bg-[radial-gradient(circle,rgba(232,162,74,0.1)_0%,transparent_70%)] blur-3xl" />
       <div className="pointer-events-none absolute -bottom-20 -left-20 h-[350px] w-[350px] rounded-full bg-[radial-gradient(circle,rgba(59,130,246,0.06)_0%,transparent_70%)] blur-3xl" />
 
-      <div className={isNative ? "relative z-10 m-auto w-full max-w-[390px] sm:max-w-[420px]" : "relative z-10 w-full max-w-[390px] sm:max-w-[420px]"}>
+      <div
+        className={
+          isNative
+            ? "relative z-10 m-auto w-full max-w-[390px] sm:max-w-[420px]"
+            : "relative z-10 w-full max-w-[390px] sm:max-w-[420px]"
+        }
+      >
         {/* Compact, Scroll-Free Login Card */}
         <div className="relative overflow-hidden rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xl shadow-slate-900/5 sm:p-6">
           {/* Subtle top brand hairline accent */}
@@ -280,7 +366,8 @@ export function LoginPage() {
                 </div>
                 <div>
                   <p className="font-bold text-emerald-950">
-                    {selectedPlanConfig.name} Plan ({cycleParam === "annual" ? "Annual" : "Monthly"})
+                    {selectedPlanConfig.name} Plan ({cycleParam === "annual" ? "Annual" : "Monthly"}
+                    )
                   </p>
                   <p className="text-[11px] text-emerald-700">60-Day Free Trial · ₹0 due today</p>
                 </div>
@@ -494,7 +581,8 @@ export function LoginPage() {
                 role="status"
                 className="rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-2 text-xs text-amber-950"
               >
-                Complete the <span className="font-semibold">I'm not a robot</span> check below to send your SMS code.
+                Complete the <span className="font-semibold">I'm not a robot</span> check below to
+                send your SMS code.
               </div>
             ) : null}
             <div id="phone-recaptcha" className="my-0.5 flex justify-center" />
@@ -591,8 +679,6 @@ export function LoginPage() {
             </div>
           ) : null}
 
-
-
           {!isConfigured ? <FirebaseNotice /> : null}
 
           {/* Footer Links */}
@@ -640,7 +726,13 @@ export function AuthShell({
       <div className="pointer-events-none absolute -right-20 top-1/4 h-[350px] w-[350px] rounded-full bg-[radial-gradient(circle,rgba(232,162,74,0.1)_0%,transparent_70%)] blur-3xl" />
       <div className="pointer-events-none absolute -bottom-20 -left-20 h-[350px] w-[350px] rounded-full bg-[radial-gradient(circle,rgba(59,130,246,0.06)_0%,transparent_70%)] blur-3xl" />
 
-      <div className={isNative ? "relative z-10 m-auto w-full max-w-[390px] sm:max-w-[420px]" : "relative z-10 w-full max-w-[390px] sm:max-w-[420px]"}>
+      <div
+        className={
+          isNative
+            ? "relative z-10 m-auto w-full max-w-[390px] sm:max-w-[420px]"
+            : "relative z-10 w-full max-w-[390px] sm:max-w-[420px]"
+        }
+      >
         <div className="relative overflow-hidden rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xl shadow-slate-900/5 sm:p-6">
           <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-amber-400 via-[#1b2e4b] to-amber-400 opacity-90" />
 

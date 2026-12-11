@@ -7,6 +7,7 @@ const auth_1 = require("firebase-admin/auth");
 const firestore_1 = require("firebase-admin/firestore");
 const params_1 = require("firebase-functions/params");
 const https_1 = require("firebase-functions/https");
+const environmentSafety_js_1 = require("./environmentSafety.js");
 const r2AccountId = (0, params_1.defineSecret)("R2_ACCOUNT_ID");
 const r2AccessKeyId = (0, params_1.defineSecret)("R2_ACCESS_KEY_ID");
 const r2SecretAccessKey = (0, params_1.defineSecret)("R2_SECRET_ACCESS_KEY");
@@ -21,10 +22,18 @@ const defaultOrigins = [
     "capacitor://localhost",
 ];
 function allowedOrigins() {
-    return new Set((process.env.MEDIA_ALLOWED_ORIGINS ?? defaultOrigins.join(","))
+    const configured = (process.env.MEDIA_ALLOWED_ORIGINS ?? defaultOrigins.join(","))
         .split(",")
         .map((origin) => origin.trim().replace(/\/$/, ""))
-        .filter(Boolean));
+        .filter(Boolean);
+    let dynamicAppOrigins = [];
+    try {
+        dynamicAppOrigins = [...(0, environmentSafety_js_1.allowedAppOrigins)()];
+    }
+    catch {
+        dynamicAppOrigins = [];
+    }
+    return new Set([...configured, ...dynamicAppOrigins]);
 }
 function setCors(response, origin) {
     const requestOrigin = typeof origin === "string" ? origin.replace(/\/$/, "") : "";

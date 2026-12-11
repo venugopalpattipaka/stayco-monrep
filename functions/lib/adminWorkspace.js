@@ -7,6 +7,7 @@ const auth_1 = require("firebase-admin/auth");
 const firestore_1 = require("firebase-admin/firestore");
 const https_1 = require("firebase-functions/https");
 const zod_1 = require("zod");
+const staffDirectory_js_1 = require("./auth/staffDirectory.js");
 const id = zod_1.z
     .string()
     .min(1)
@@ -24,7 +25,11 @@ const schema = zod_1.z.discriminatedUnion("action", [
     zod_1.z.object({ action: zod_1.z.literal("bookings"), after: id.optional() }),
     zod_1.z.object({ action: zod_1.z.literal("payments"), after: id.optional() }),
     zod_1.z.object({ action: zod_1.z.literal("refunds") }),
-    zod_1.z.object({ action: zod_1.z.literal("payouts") }),
+    zod_1.z.object({
+        action: zod_1.z.literal("payouts"),
+        after: id.optional(),
+        pageSize: zod_1.z.number().int().min(10).max(500).optional(),
+    }),
     zod_1.z.object({
         action: zod_1.z.literal("payout_settle"),
         id,
@@ -131,8 +136,10 @@ exports.adminWorkspace = (0, https_1.onCall)({ region: "asia-south1", timeoutSec
         throw new https_1.HttpsError("invalid-argument", "Check the required fields.");
     const p = input.data;
     const db = (0, firestore_1.getFirestore)();
-    const role = String(user.customClaims?.role ?? "guest");
-    if (![
+    const claimedRoles = Array.isArray(user.customClaims?.roles)
+        ? user.customClaims.roles.map(String)
+        : [];
+    const staffRoleList = [
         "super_admin",
         "operations_admin",
         "support_agent",
@@ -140,8 +147,10 @@ exports.adminWorkspace = (0, https_1.onCall)({ region: "asia-south1", timeoutSec
         "finance_admin",
         "content_manager",
         "analyst",
-    ].includes(role) &&
-        !/^custom_[a-z0-9_]{3,40}$/.test(role))
+    ];
+    const role = claimedRoles.find((r) => staffRoleList.includes(r) || /^custom_[a-z0-9_]{3,40}$/.test(r)) ??
+        String(user.customClaims?.role ?? "guest");
+    if (!staffRoleList.includes(role) && !/^custom_[a-z0-9_]{3,40}$/.test(role))
         throw new https_1.HttpsError("permission-denied", "A staff account is required.");
     const configured = (await db.doc(`roleDefinitions/${role}`).get()).data()?.permissions;
     const can = (permission) => role === "super_admin" ||
@@ -312,7 +321,9 @@ exports.adminWorkspace = (0, https_1.onCall)({ region: "asia-south1", timeoutSec
             const propertyId = typeof bookingData.propertyId === "string" && bookingData.propertyId
                 ? bookingData.propertyId
                 : null;
-            const property = propertyId ? propertyMap.get(`properties/${propertyId}`)?.data() ?? null : null;
+            const property = propertyId
+                ? (propertyMap.get(`properties/${propertyId}`)?.data() ?? null)
+                : null;
             const settlement = settlementMap.get(`payoutSettlements/${bookingId}`)?.data() ?? null;
             const ownerId = typeof bookingData.ownerId === "string" && bookingData.ownerId
                 ? bookingData.ownerId
@@ -365,7 +376,9 @@ exports.adminWorkspace = (0, https_1.onCall)({ region: "asia-south1", timeoutSec
                 property?.commissionPercent === 0;
             const commissionPercent = isZeroCommission
                 ? 0
-                : Number(bookingData.commissionPercent ?? property?.commissionPercent ?? defaultCommissionPercent);
+                : Number(bookingData.commissionPercent ??
+                    property?.commissionPercent ??
+                    defaultCommissionPercent);
             const commissionAmount = Math.round((amountRupees * commissionPercent) / 100);
             const hostNetAmount = Math.max(0, amountRupees - commissionAmount);
             const quoteBreakdown = bookingData.quote &&
@@ -379,8 +392,7 @@ exports.adminWorkspace = (0, https_1.onCall)({ region: "asia-south1", timeoutSec
                     .map((u) => u?.unitName)
                     .filter(Boolean)
                 : [];
-            const unitName = bookingData.unitName ??
-                (unitNamesList.length ? unitNamesList.join(", ") : null);
+            const unitName = bookingData.unitName ?? (unitNamesList.length ? unitNamesList.join(", ") : null);
             return {
                 id: doc.id,
                 ...serial(value),
@@ -412,7 +424,8 @@ exports.adminWorkspace = (0, https_1.onCall)({ region: "asia-south1", timeoutSec
                 settlementStatus: settlement?.status ?? null,
                 quoteBreakdown: {
                     baseSubtotal: Number(quoteBreakdown.baseSubtotal ?? bookingData.baseSubtotal ?? 0) || 0,
-                    taxes: Number(quoteBreakdown.taxes ?? bookingData.taxes ?? bookingData.gstOutAmount ?? 0) || 0,
+                    taxes: Number(quoteBreakdown.taxes ?? bookingData.taxes ?? bookingData.gstOutAmount ?? 0) ||
+                        0,
                     serviceFee: Number(quoteBreakdown.serviceFee ?? bookingData.serviceFee ?? 0) || 0,
                     addOnsTotal: Number(bookingData.addOnsTotal ?? quoteBreakdown.addOnsTotal ?? 0) || 0,
                     discountAmount: Number(bookingData.discountAmount ?? quoteBreakdown.discountAmount ?? 0) || 0,
@@ -462,7 +475,21 @@ exports.adminWorkspace = (0, https_1.onCall)({ region: "asia-south1", timeoutSec
     if (p.action === "payouts") {
         const commissionSetting = (await db.doc("settings/commission").get()).data();
         const defaultCommissionPercent = Number(commissionSetting?.defaultCommissionPercent ?? 8);
-        const snapshot = await db.collection("bookings").limit(500).get();
+        const pageSize = p.pageSize ?? 200;
+        let payoutsQuery = db
+            .collection("bookings")
+            .orderBy("createdAt", "desc")
+            .limit(pageSize + 1);
+        if (p.after) {
+            const cursor = await db.doc(`bookings/${p.after}`).get();
+            if (cursor.exists)
+                payoutsQuery = payoutsQuery.startAfter(cursor);
+        }
+        const rawSnapshot = await payoutsQuery.get();
+        const hasMore = rawSnapshot.docs.length > pageSize;
+        const pageDocs = hasMore ? rawSnapshot.docs.slice(0, pageSize) : rawSnapshot.docs;
+        const nextCursor = hasMore && pageDocs.length > 0 ? pageDocs[pageDocs.length - 1].id : null;
+        const snapshot = { docs: pageDocs };
         const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
         const propPaths = [];
         const settlementPaths = [];
@@ -493,7 +520,9 @@ exports.adminWorkspace = (0, https_1.onCall)({ region: "asia-south1", timeoutSec
         const rows = snapshot.docs.map((doc) => {
             const booking = doc.data();
             const propertyId = typeof booking.propertyId === "string" && booking.propertyId ? booking.propertyId : null;
-            const property = propertyId ? propertyMap.get(`properties/${propertyId}`)?.data() ?? null : null;
+            const property = propertyId
+                ? (propertyMap.get(`properties/${propertyId}`)?.data() ?? null)
+                : null;
             const settlement = settlementMap.get(`payoutSettlements/${doc.id}`)?.data() ?? {};
             const ownerId = typeof booking.ownerId === "string" && booking.ownerId
                 ? booking.ownerId
@@ -534,9 +563,7 @@ exports.adminWorkspace = (0, https_1.onCall)({ region: "asia-south1", timeoutSec
                 guestAuth?.phoneNumber ||
                 null;
             const unitNamesList = Array.isArray(booking.unitSelections)
-                ? booking.unitSelections
-                    .map((u) => u?.unitName)
-                    .filter(Boolean)
+                ? booking.unitSelections.map((u) => u?.unitName).filter(Boolean)
                 : [];
             const unitName = booking.unitName ?? (unitNamesList.length ? unitNamesList.join(", ") : null);
             const gross = Number(booking.totalAmount) || 0;
@@ -606,6 +633,7 @@ exports.adminWorkspace = (0, https_1.onCall)({ region: "asia-south1", timeoutSec
         rows.sort((a, b) => String(b.checkOut).localeCompare(String(a.checkOut)));
         return {
             rows,
+            next: nextCursor,
             defaultCommissionPercent,
             counts: rows.reduce((result, row) => {
                 result[row.payoutStatus] = (result[row.payoutStatus] ?? 0) + 1;
@@ -738,17 +766,13 @@ exports.adminWorkspace = (0, https_1.onCall)({ region: "asia-south1", timeoutSec
             .orderBy("createdAt", "desc")
             .limit(100)
             .get();
-        const assignees = [];
-        let pageToken;
-        do {
-            const page = await (0, auth_1.getAuth)().listUsers(1000, pageToken);
-            for (const staff of page.users) {
-                if (!staff.disabled &&
-                    ["super_admin", "operations_admin", "support_agent"].includes(String(staff.customClaims?.role)))
-                    assignees.push({ id: staff.uid, name: staff.displayName || staff.email || staff.uid });
-            }
-            pageToken = page.pageToken;
-        } while (pageToken);
+        const staffMembers = await (0, staffDirectory_js_1.listActiveStaffUsers)(db, {
+            roles: ["super_admin", "operations_admin", "support_agent"],
+        });
+        const assignees = staffMembers.map((staff) => ({
+            id: staff.uid,
+            name: staff.displayName || staff.email || staff.uid,
+        }));
         return {
             ticket: { id: item.id, ...serial(item.data()) },
             assignees,
@@ -917,10 +941,24 @@ exports.adminWorkspace = (0, https_1.onCall)({ region: "asia-south1", timeoutSec
     const started = Date.now();
     await db.doc("emailConfiguration/workflows").get();
     const firestoreMs = Date.now() - started;
-    const queues = await Promise.all(["queued", "sending", "failed", "unknown", "accepted"].map(async (s) => [
-        s,
-        (await db.collection("emailOutbox").where("status", "==", s).count().get()).data().count,
-    ]));
+    const [queues, notificationOutboxCounts, unitRefundsPendingCount] = await Promise.all([
+        Promise.all(["queued", "sending", "failed", "unknown", "accepted"].map(async (s) => [
+            s,
+            (await db.collection("emailOutbox").where("status", "==", s).count().get()).data().count,
+        ])),
+        Promise.all(["PENDING", "RETRY_PENDING", "FAILED"].map(async (s) => [
+            s,
+            (await db.collection("notificationOutbox").where("status", "==", s).count().get()).data()
+                .count,
+        ])),
+        db
+            .collection("unitRefunds")
+            .where("status", "in", ["pending", "submitted"])
+            .count()
+            .get()
+            .then((res) => res.data().count)
+            .catch(() => 0),
+    ]);
     const config = (await db.doc("emailConfiguration/workflows").get()).data();
     const jobs = await db.collection("systemJobHealth").get();
     return {
@@ -929,6 +967,8 @@ exports.adminWorkspace = (0, https_1.onCall)({ region: "asia-south1", timeoutSec
         auth: "Current staff account verified",
         automaticEmails: config?.enabled === true,
         emailQueue: Object.fromEntries(queues),
+        notificationOutbox: Object.fromEntries(notificationOutboxCounts),
+        unitRefundsPending: unitRefundsPendingCount,
         jobs: jobs.docs.map((d) => {
             const job = d.data();
             const age = Date.now() - (job.lastStartedAt?.toMillis() ?? 0);

@@ -5,8 +5,9 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Property } from "@/types/property";
 
-const { isNativeMock } = vi.hoisted(() => ({
+const { isNativeMock, openExternalMock } = vi.hoisted(() => ({
   isNativeMock: vi.fn(() => false),
+  openExternalMock: vi.fn(),
 }));
 
 vi.mock("@/platform", async () => {
@@ -14,6 +15,7 @@ vi.mock("@/platform", async () => {
   return {
     ...actual,
     isNativePlatform: isNativeMock,
+    openExternalUrl: openExternalMock,
   };
 });
 
@@ -125,6 +127,7 @@ vi.mock("@/services/serviceCityService", () => ({
 import { HomePage } from "@/pages/HomePage";
 import { PropertyGrid } from "@/features/discovery/components/PropertyGrid";
 import { MobileAppShell } from "../MobileAppShell";
+import { MobileAccountSheet } from "../MobileAccountSheet";
 import { MobilePropertyDetail } from "../MobilePropertyDetail";
 import { MobileBookingPass } from "../MobileBookingPass";
 
@@ -325,5 +328,15 @@ describe("Native Mobile UI vs Web Isolation", () => {
 
     fireEvent.click(screen.getByRole("tab", { name: "Price & Invoice" }));
     expect(screen.getByText("View GST Tax Invoice")).toBeTruthy();
+  });
+
+  it("renders external StayCo Host portal trigger instead of dead /host links on Guest mobile sheet", () => {
+    isNativeMock.mockReturnValue(true);
+    openExternalMock.mockClear();
+
+    renderWithProviders(<MobileAccountSheet open onClose={vi.fn()} />);
+
+    expect(screen.queryByText("Host Dashboard")).toBeNull();
+    expect(screen.getByText("List your Farmhouse or Villa")).toBeTruthy();
   });
 });

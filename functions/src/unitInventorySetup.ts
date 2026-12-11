@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
-import { getApp } from "firebase-admin/app";
 import { FieldValue, type Firestore } from "firebase-admin/firestore";
 import { HttpsError } from "firebase-functions/https";
 import { z } from "zod";
 import { submittedUnitsSchema } from "./domain/submittedUnits.js";
 import { documentIdSchema } from "./domain/validation.js";
+import { isUnitInventoryEnabled } from "./environmentSafety.js";
 import { validateUnitBookingActivation } from "./unitBookingControl.js";
 
 export function planUnitInventory(
@@ -69,8 +69,8 @@ export async function setupUnitInventory(
   cancellationPolicy: string,
 ) {
   documentIdSchema.parse(propertyId);
-  if ((getApp().options.projectId ?? process.env.GCLOUD_PROJECT) !== "stayo-staging")
-    throw new HttpsError("failed-precondition", "Inventory setup is restricted to staging.");
+  if (!isUnitInventoryEnabled())
+    throw new HttpsError("failed-precondition", "Inventory setup is disabled in this environment.");
   return db.runTransaction(async (tx) => {
     const ref = db.doc(`properties/${propertyId}`);
     const property = await tx.get(ref);

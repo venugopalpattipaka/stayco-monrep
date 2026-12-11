@@ -28,25 +28,33 @@ exports.templateIds = [
 function emailActionUrl(type, bookingId, owner = false) {
     const record = bookingId ? encodeURIComponent(bookingId) : "";
     const adminPaths = {
-        admin_property_submission: `/admin/properties${record ? `/${record}` : ""}`,
-        admin_host_application: `/admin/property-submissions${record ? `/${record}` : ""}`,
-        admin_booking_issue: `/admin/bookings${record ? `?record=${record}` : ""}`,
-        admin_payment_failed: `/admin/bookings${record ? `?record=${record}` : ""}`,
-        admin_refund_request: `/admin/bookings${record ? `?record=${record}` : ""}`,
-        admin_support_query: `/admin/support${record ? `?record=${record}` : ""}`,
-        support_update: "/contact",
+        admin_property_submission: { app: "admin", path: `/admin/properties${record ? `/${record}` : ""}` },
+        admin_host_application: {
+            app: "admin",
+            path: `/admin/property-submissions${record ? `/${record}` : ""}`,
+        },
+        admin_booking_issue: { app: "admin", path: `/admin/bookings${record ? `?record=${record}` : ""}` },
+        admin_payment_failed: { app: "admin", path: `/admin/bookings${record ? `?record=${record}` : ""}` },
+        admin_refund_request: { app: "admin", path: `/admin/bookings${record ? `?record=${record}` : ""}` },
+        admin_support_query: { app: "support", path: `/admin/support${record ? `?record=${record}` : ""}` },
+        support_update: { app: "guest", path: "/contact" },
     };
-    const destination = adminPaths[type] ??
-        (type === "welcome_guest"
-            ? "/account/profile"
-            : type === "welcome_host"
-                ? "/host/dashboard"
-                : owner || type === "booking_request"
-                    ? "/host/bookings"
-                    : bookingId
-                        ? `/booking/${encodeURIComponent(bookingId)}`
-                        : "/account/bookings");
-    return `${(0, environmentSafety_js_1.emailSite)()}/login?redirect=${encodeURIComponent(destination)}`;
+    const adminTarget = adminPaths[type];
+    if (adminTarget) {
+        return `${(0, environmentSafety_js_1.appSite)(adminTarget.app)}/login?redirect=${encodeURIComponent(adminTarget.path)}`;
+    }
+    const isHostTarget = type === "welcome_host" || owner || type === "booking_request";
+    const targetOrigin = isHostTarget ? (0, environmentSafety_js_1.appSite)("host") : (0, environmentSafety_js_1.appSite)("guest");
+    const destination = type === "welcome_guest"
+        ? "/account/profile"
+        : type === "welcome_host"
+            ? "/host/dashboard"
+            : owner || type === "booking_request"
+                ? "/host/bookings"
+                : bookingId
+                    ? `/booking/${encodeURIComponent(bookingId)}`
+                    : "/account/bookings";
+    return `${targetOrigin}/login?redirect=${encodeURIComponent(destination)}`;
 }
 exports.variables = [
     "name",
@@ -100,7 +108,9 @@ function escapeHtml(value) {
     return value.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 }
 function renderTemplate(template, data, url) {
-    if (new URL(url).origin !== (0, environmentSafety_js_1.emailSite)())
+    const allowedOrigins = (0, environmentSafety_js_1.allowedAppOrigins)();
+    allowedOrigins.add((0, environmentSafety_js_1.emailSite)());
+    if (!allowedOrigins.has(new URL(url).origin))
         throw new Error("Invalid email destination");
     const fill = (s) => s.replace(/{{\s*(\w+)\s*}}/g, (_, key) => data[key] ?? "");
     const subject = fill(template.subject).replace(/[\r\n]/g, " ");

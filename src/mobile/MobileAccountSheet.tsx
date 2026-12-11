@@ -1,7 +1,9 @@
 import { useAuth } from "@/features/auth/AuthProvider";
 import { useHostWorkspace } from "@/features/auth/useHostWorkspace";
+import { getConfiguredAppOrigins, getCurrentAppKey } from "@/lib/domainConfig";
 import { isStaffRole } from "@/lib/roles";
-import { signOutUser } from "@/services/authService";
+import { isNativePlatform, openExternalUrl } from "@/platform";
+import { navigateToApplication, signOutAcrossApplications } from "@/services/sessionService";
 import {
   Building2,
   Calendar,
@@ -35,7 +37,19 @@ export function MobileAccountSheet({ open, onClose }: MobileAccountSheetProps) {
   const isSupervisor = roles.includes("supervisor") && !isHost && !roles.some(isStaffRole);
   const hasAdminAccess = roles.some(isStaffRole) && permissions.length > 0;
   const showHostWorkspace = hasHostWorkspace && !hasAdminAccess;
+  const currentApp = getCurrentAppKey();
+  const isIsolatedGuestApp = currentApp === "guest" && isNativePlatform();
   const navigate = useNavigate();
+
+  const openPortalApp = (targetApp: "host" | "admin", fallbackPath: string) => {
+    onClose();
+    if (isNativePlatform()) {
+      const targetUrl = `${getConfiguredAppOrigins()[targetApp]}${fallbackPath}`;
+      void openExternalUrl(targetUrl);
+      return;
+    }
+    void navigateToApplication(targetApp, fallbackPath, navigate);
+  };
 
   useEffect(() => {
     if (!open) return;
@@ -120,48 +134,65 @@ export function MobileAccountSheet({ open, onClose }: MobileAccountSheetProps) {
 
         {/* Host / Supervisor / Admin shortcuts */}
         {isHost || showHostWorkspace ? (
-          <div className="mb-4 rounded-2xl border border-slate-200/80 bg-white p-3 shadow-xs">
-            <p className="px-2 pb-2 text-[11px] font-bold uppercase tracking-wider text-[var(--color-amber)]">
-              Host & Operations
-            </p>
-            <div className="space-y-1">
+          isIsolatedGuestApp ? (
+            <div className="mb-4 rounded-2xl border border-slate-200/80 bg-white p-3 shadow-xs">
+              <p className="px-2 pb-2 text-[11px] font-bold uppercase tracking-wider text-[var(--color-amber)]">
+                Host & Operations
+              </p>
               <SheetRow
                 icon={LayoutDashboard}
-                label="Host Dashboard"
-                onClick={() => go("/host/dashboard")}
+                label="Open StayCo Host Portal"
+                onClick={() => openPortalApp("host", "/host/dashboard")}
               />
-              <SheetRow
-                icon={Calendar}
-                label="Calendar & Block Dates"
-                onClick={() => go("/host/calendar")}
-              />
-              <SheetRow
-                icon={Building2}
-                label="My Properties"
-                onClick={() => go("/host/properties")}
-              />
-              {isHost ? (
-                <>
-                  <SheetRow
-                    icon={Coins}
-                    label="Earnings & Payouts"
-                    onClick={() => go("/host/earnings")}
-                  />
-                  <SheetRow
-                    icon={FileCheck2}
-                    label="Approval Requests"
-                    onClick={() => go("/host/approvals")}
-                  />
-                </>
-              ) : null}
             </div>
-          </div>
+          ) : (
+            <div className="mb-4 rounded-2xl border border-slate-200/80 bg-white p-3 shadow-xs">
+              <p className="px-2 pb-2 text-[11px] font-bold uppercase tracking-wider text-[var(--color-amber)]">
+                Host & Operations
+              </p>
+              <div className="space-y-1">
+                <SheetRow
+                  icon={LayoutDashboard}
+                  label="Host Dashboard"
+                  onClick={() => openPortalApp("host", "/host/dashboard")}
+                />
+                <SheetRow
+                  icon={Calendar}
+                  label="Calendar & Block Dates"
+                  onClick={() => openPortalApp("host", "/host/calendar")}
+                />
+                <SheetRow
+                  icon={Building2}
+                  label="My Properties"
+                  onClick={() => openPortalApp("host", "/host/properties")}
+                />
+                {isHost ? (
+                  <>
+                    <SheetRow
+                      icon={Coins}
+                      label="Earnings & Payouts"
+                      onClick={() => openPortalApp("host", "/host/earnings")}
+                    />
+                    <SheetRow
+                      icon={FileCheck2}
+                      label="Approval Requests"
+                      onClick={() => openPortalApp("host", "/host/approvals")}
+                    />
+                  </>
+                ) : null}
+              </div>
+            </div>
+          )
         ) : hasAdminAccess ? (
           <div className="mb-4 rounded-2xl border border-slate-200/80 bg-white p-3 shadow-xs">
             <p className="px-2 pb-2 text-[11px] font-bold uppercase tracking-wider text-[var(--color-amber)]">
               Administration
             </p>
-            <SheetRow icon={ShieldCheck} label="Admin Console" onClick={() => go("/admin")} />
+            <SheetRow
+              icon={ShieldCheck}
+              label="Admin Console"
+              onClick={() => openPortalApp("admin", "/admin")}
+            />
           </div>
         ) : (
           <button
@@ -190,7 +221,7 @@ export function MobileAccountSheet({ open, onClose }: MobileAccountSheetProps) {
             <SheetRow
               icon={ShieldCheck}
               label="Supervisor Operations Portal"
-              onClick={() => go("/host/dashboard")}
+              onClick={() => openPortalApp("host", "/host/dashboard")}
             />
           </div>
         ) : null}
@@ -198,10 +229,26 @@ export function MobileAccountSheet({ open, onClose }: MobileAccountSheetProps) {
         {/* Support & Info */}
         <div className="rounded-2xl border border-slate-200/80 bg-white p-2 shadow-xs">
           <SheetRow icon={HelpCircle} label="Help & FAQs" onClick={() => go("/help")} />
-          <SheetRow icon={PhoneCall} label="Contact StayCo Support" onClick={() => go("/contact")} />
-          <SheetRow icon={FileCheck2} label="Terms & Conditions" onClick={() => go("/terms-and-conditions")} />
-          <SheetRow icon={ShieldCheck} label="Privacy Policy" onClick={() => go("/privacy-policies")} />
-          <SheetRow icon={CalendarCheck2} label="Cancellation Policy" onClick={() => go("/cancellation-policy")} />
+          <SheetRow
+            icon={PhoneCall}
+            label="Contact StayCo Support"
+            onClick={() => go("/contact")}
+          />
+          <SheetRow
+            icon={FileCheck2}
+            label="Terms & Conditions"
+            onClick={() => go("/terms-and-conditions")}
+          />
+          <SheetRow
+            icon={ShieldCheck}
+            label="Privacy Policy"
+            onClick={() => go("/privacy-policies")}
+          />
+          <SheetRow
+            icon={CalendarCheck2}
+            label="Cancellation Policy"
+            onClick={() => go("/cancellation-policy")}
+          />
           {user ? (
             <SheetRow
               icon={User}
@@ -214,12 +261,10 @@ export function MobileAccountSheet({ open, onClose }: MobileAccountSheetProps) {
         {user ? (
           <button
             type="button"
-            onClick={() =>
-              void signOutUser().then(() => {
-                onClose();
-                navigate("/");
-              })
-            }
+            onClick={() => {
+              onClose();
+              void signOutAcrossApplications((to) => navigate(to));
+            }}
             className="mt-4 flex w-full items-center justify-center gap-2 rounded-2xl border border-red-200 bg-red-50/80 py-3 text-sm font-bold text-red-700 active:scale-[0.99]"
           >
             <LogOut className="h-4 w-4" />

@@ -1,0 +1,17 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": [
+          "REPLACE_WITH_APPLE_TEAM_ID.app.stayco.host",
+          "REPLACE_WITH_APPLE_TEAM_ID.app.stayco.host.staging"
+        ],
+        "components": [
+          { "/": "/host/*" },
+          { "/": "/invitation/*" },
+          { "/": "/supervisor/*" }
+        ]
+      }
+    ]
+  }
+}

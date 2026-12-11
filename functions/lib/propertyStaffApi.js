@@ -8,6 +8,8 @@ const https_1 = require("firebase-functions/https");
 const zod_1 = require("zod");
 const propertyStaff_js_1 = require("./types/propertyStaff.js");
 const secrets_js_1 = require("./notifications/secrets.js");
+const environmentSafety_js_1 = require("./environmentSafety.js");
+const sessionHandoff_js_1 = require("./auth/sessionHandoff.js");
 const REGION = "asia-south1";
 function hashToken(token) {
     return (0, node_crypto_1.createHash)("sha256").update(token).digest("hex");
@@ -255,7 +257,14 @@ exports.invitePropertyStaff = (0, https_1.onCall)({ region: REGION, secrets: [se
         updatedAt: firestore_1.FieldValue.serverTimestamp(),
     };
     await invRef.set(invitationData);
-    const appBaseUrl = process.env.APP_BASE_URL || "https://stayo-staging.web.app";
+    const appBaseUrl = (() => {
+        try {
+            return (0, environmentSafety_js_1.appSite)("host");
+        }
+        catch {
+            return process.env.APP_BASE_URL || "https://stayo-staging.web.app";
+        }
+    })();
     const inviteUrl = `${appBaseUrl}/invitation/accept?id=${invRef.id}&token=${rawToken}`;
     // Deliver Email if provided
     let emailDelivered = false;
@@ -436,21 +445,7 @@ exports.acceptPropertyStaffInvitation = (0, https_1.onCall)({ region: REGION }, 
         };
     });
     try {
-        const existingClaims = callerUser.customClaims || {};
-        const existingRoles = Array.isArray(existingClaims.roles) ? existingClaims.roles : [];
-        if (!existingRoles.includes("supervisor")) {
-            const baseRoles = existingRoles.length
-                ? existingRoles
-                : existingClaims.role
-                    ? [String(existingClaims.role)]
-                    : [];
-            const updatedRoles = Array.from(new Set([...baseRoles, "supervisor"]));
-            await (0, auth_1.getAuth)().setCustomUserClaims(callerUid, {
-                ...existingClaims,
-                role: existingClaims.role === "owner" ? "owner" : "supervisor",
-                roles: updatedRoles,
-            });
-        }
+        await (0, sessionHandoff_js_1.syncUserClaims)(callerUid, { addRoles: ["supervisor", "guest"] });
     }
     catch (claimErr) {
         console.warn("[acceptPropertyStaffInvitation] Failed to update claims:", claimErr);
@@ -535,17 +530,7 @@ exports.updatePropertyStaffStatus = (0, https_1.onCall)({ region: REGION }, asyn
                 }
                 const authUser = await (0, auth_1.getAuth)().getUser(userId).catch(() => null);
                 if (authUser) {
-                    const claims = authUser.customClaims || {};
-                    const existingRoles = (Array.isArray(claims.roles) ? claims.roles : []).filter((r) => r !== "supervisor");
-                    await (0, auth_1.getAuth)().setCustomUserClaims(userId, {
-                        ...claims,
-                        role: claims.role === "supervisor"
-                            ? existingRoles.includes("owner")
-                                ? "owner"
-                                : "guest"
-                            : claims.role,
-                        roles: existingRoles,
-                    });
+                    await (0, sessionHandoff_js_1.syncUserClaims)(userId, { removeRoles: ["supervisor"] });
                 }
             }
             catch (cleanupErr) {
@@ -1294,12 +1279,7 @@ exports.getSupervisorAssignedProperties = (0, https_1.onCall)({ region: REGION }
             const existingClaims = callerUser.customClaims || {};
             const existingRoles = Array.isArray(existingClaims.roles) ? existingClaims.roles : [];
             if (!existingRoles.includes("supervisor")) {
-                const updatedRoles = Array.from(new Set([...existingRoles, "supervisor"]));
-                await (0, auth_1.getAuth)().setCustomUserClaims(callerUid, {
-                    ...existingClaims,
-                    role: existingClaims.role === "owner" ? "owner" : "supervisor",
-                    roles: updatedRoles,
-                });
+                await (0, sessionHandoff_js_1.syncUserClaims)(callerUid, { addRoles: ["supervisor", "guest"] });
             }
         }
         catch (e) {

@@ -1,8 +1,12 @@
 import { isNativePlatform } from "@/platform";
 import { hasStaffPermission, roleLabel } from "@/lib/roles";
-import { adminNavigation, type AdminNavigationItem, type AdminSection } from "@/lib/adminNavigation";
+import {
+  adminNavigation,
+  type AdminNavigationItem,
+  type AdminSection,
+} from "@/lib/adminNavigation";
 import { useAuth } from "@/features/auth/AuthProvider";
-import { signOutUser } from "@/services/authService";
+import { navigateToApplication, signOutAcrossApplications } from "@/services/sessionService";
 import { NotificationCenter } from "@/components/NotificationCenter";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
@@ -95,8 +99,9 @@ export function AdminLayout({ children }: { children: ReactNode }) {
   const searchResults = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     if (!query) return [];
-    return visibleNavigation.filter((item) =>
-      item.label.toLowerCase().includes(query) || item.section.toLowerCase().includes(query),
+    return visibleNavigation.filter(
+      (item) =>
+        item.label.toLowerCase().includes(query) || item.section.toLowerCase().includes(query),
     );
   }, [searchQuery, visibleNavigation]);
 
@@ -212,13 +217,14 @@ export function AdminLayout({ children }: { children: ReactNode }) {
         {/* Right Actions */}
         <div className="flex items-center gap-2 sm:gap-3">
           {/* Storefront Link */}
-          <Link
-            to="/"
+          <button
+            type="button"
+            onClick={() => void navigateToApplication("guest", "/", (to) => navigate(to))}
             className="hidden items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-xs transition hover:bg-slate-50 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] sm:inline-flex"
           >
             <span>Storefront</span>
             <ExternalLink className="h-3.5 w-3.5 text-slate-400" />
-          </Link>
+          </button>
 
           {/* Environment Status Badge */}
           <div className="hidden items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 sm:flex">
@@ -269,22 +275,40 @@ export function AdminLayout({ children }: { children: ReactNode }) {
                   </p>
                 </div>
                 {[
-                  { label: "Public Storefront", to: "/", icon: ExternalLink },
-                  { label: "My Profile", to: "/account/profile", icon: User },
-                  { label: "Roles & Permissions", to: "/admin/roles", icon: ShieldCheck },
+                  {
+                    label: "Public Storefront",
+                    to: "/",
+                    app: "guest" as const,
+                    icon: ExternalLink,
+                  },
+                  {
+                    label: "My Profile",
+                    to: "/account/profile",
+                    app: "guest" as const,
+                    icon: User,
+                  },
+                  {
+                    label: "Roles & Permissions",
+                    to: "/admin/roles",
+                    app: "admin" as const,
+                    icon: ShieldCheck,
+                  },
                 ].map((item) => {
                   const Icon = item.icon;
                   return (
-                    <Link
+                    <button
                       key={item.to}
-                      to={item.to}
+                      type="button"
                       role="menuitem"
-                      onClick={() => setAccountMenuOpen(false)}
-                      className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-100 hover:text-slate-900"
+                      onClick={() => {
+                        setAccountMenuOpen(false);
+                        void navigateToApplication(item.app, item.to, (to) => navigate(to));
+                      }}
+                      className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-slate-700 transition hover:bg-slate-100 hover:text-slate-900"
                     >
                       <Icon className="h-4 w-4 text-slate-400" />
                       <span>{item.label}</span>
-                    </Link>
+                    </button>
                   );
                 })}
                 <div className="my-1 border-t border-slate-100" />
@@ -292,9 +316,9 @@ export function AdminLayout({ children }: { children: ReactNode }) {
                   type="button"
                   role="menuitem"
                   onClick={() =>
-                    void signOutUser().then(() => {
+                    void signOutAcrossApplications((to) => {
                       setAccountMenuOpen(false);
-                      navigate("/");
+                      navigate(to);
                     })
                   }
                   className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold text-red-600 transition hover:bg-red-50"
@@ -314,7 +338,8 @@ export function AdminLayout({ children }: { children: ReactNode }) {
           role="status"
           className="shrink-0 border-b border-amber-200 bg-amber-50 px-4 py-2.5 text-center text-xs font-medium text-amber-900"
         >
-          Your admin session has been inactive. Move cursor or press a key to keep it active, or sign out when finished.
+          Your admin session has been inactive. Move cursor or press a key to keep it active, or
+          sign out when finished.
         </div>
       )}
 
@@ -331,10 +356,11 @@ export function AdminLayout({ children }: { children: ReactNode }) {
 
         {/* Sidebar */}
         <aside
-          className={`${open
-            ? "fixed inset-y-0 left-0 z-50 w-72 transform transition-transform duration-200 ease-in-out"
-            : "hidden"
-            } flex flex-col border-r border-slate-200 bg-white shadow-xl lg:flex lg:h-full lg:w-64 lg:shrink-0 lg:shadow-none overflow-y-auto overscroll-contain`}
+          className={`${
+            open
+              ? "fixed inset-y-0 left-0 z-50 w-72 transform transition-transform duration-200 ease-in-out"
+              : "hidden"
+          } flex flex-col border-r border-slate-200 bg-white shadow-xl lg:flex lg:h-full lg:w-64 lg:shrink-0 lg:shadow-none overflow-y-auto overscroll-contain`}
         >
           {/* Mobile drawer header */}
           <div className="sticky top-0 z-10 flex h-16 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-4 lg:hidden">
@@ -371,19 +397,21 @@ export function AdminLayout({ children }: { children: ReactNode }) {
                           onClick={() => setOpen(false)}
                           end={item.to === "/admin"}
                           className={({ isActive }) =>
-                            `group flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium transition ${isActive
-                              ? "bg-[#1b2e4b] font-semibold text-white shadow-xs"
-                              : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                            `group flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium transition ${
+                              isActive
+                                ? "bg-[#1b2e4b] font-semibold text-white shadow-xs"
+                                : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
                             }`
                           }
                         >
                           {({ isActive }) => (
                             <>
                               <Icon
-                                className={`h-4 w-4 shrink-0 transition ${isActive
-                                  ? "text-white"
-                                  : "text-slate-400 group-hover:text-slate-600"
-                                  }`}
+                                className={`h-4 w-4 shrink-0 transition ${
+                                  isActive
+                                    ? "text-white"
+                                    : "text-slate-400 group-hover:text-slate-600"
+                                }`}
                               />
                               <span className="truncate">{item.label}</span>
                               {item.badge && (
@@ -420,7 +448,10 @@ export function AdminLayout({ children }: { children: ReactNode }) {
         <main className="flex-1 h-full min-w-0 overflow-y-auto overscroll-contain">
           {/* Breadcrumbs Header */}
           <div className="sticky top-0 z-20 border-b border-slate-200/80 bg-white/95 px-4 py-2.5 backdrop-blur-md lg:px-8">
-            <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs text-slate-500">
+            <nav
+              aria-label="Breadcrumb"
+              className="flex items-center gap-1.5 text-xs text-slate-500"
+            >
               <Link
                 to="/admin"
                 className="font-medium hover:text-[#1b2e4b] transition focus:outline-none focus-visible:ring-1 focus-visible:ring-[#1b2e4b] rounded"

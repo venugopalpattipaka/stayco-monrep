@@ -2,6 +2,7 @@ import { getAuth } from "firebase-admin/auth";
 import { FieldValue, Timestamp, getFirestore } from "firebase-admin/firestore";
 import { HttpsError, onCall } from "firebase-functions/https";
 import { z } from "zod";
+import { listActiveStaffUsers } from "./auth/staffDirectory.js";
 
 const id = z
   .string()
@@ -20,7 +21,11 @@ const schema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("bookings"), after: id.optional() }),
   z.object({ action: z.literal("payments"), after: id.optional() }),
   z.object({ action: z.literal("refunds") }),
-  z.object({ action: z.literal("payouts") }),
+  z.object({
+    action: z.literal("payouts"),
+    after: id.optional(),
+    pageSize: z.number().int().min(10).max(500).optional(),
+  }),
   z.object({
     action: z.literal("payout_settle"),
     id,
@@ -132,19 +137,22 @@ export const adminWorkspace = onCall(
     if (!input.success) throw new HttpsError("invalid-argument", "Check the required fields.");
     const p = input.data;
     const db = getFirestore();
-    const role = String(user.customClaims?.role ?? "guest");
-    if (
-      ![
-        "super_admin",
-        "operations_admin",
-        "support_agent",
-        "property_reviewer",
-        "finance_admin",
-        "content_manager",
-        "analyst",
-      ].includes(role) &&
-      !/^custom_[a-z0-9_]{3,40}$/.test(role)
-    )
+    const claimedRoles = Array.isArray(user.customClaims?.roles)
+      ? (user.customClaims!.roles as unknown[]).map(String)
+      : [];
+    const staffRoleList = [
+      "super_admin",
+      "operations_admin",
+      "support_agent",
+      "property_reviewer",
+      "finance_admin",
+      "content_manager",
+      "analyst",
+    ];
+    const role =
+      claimedRoles.find((r) => staffRoleList.includes(r) || /^custom_[a-z0-9_]{3,40}$/.test(r)) ??
+      String(user.customClaims?.role ?? "guest");
+    if (!staffRoleList.includes(role) && !/^custom_[a-z0-9_]{3,40}$/.test(role))
       throw new HttpsError("permission-denied", "A staff account is required.");
     const configured = (await db.doc(`roleDefinitions/${role}`).get()).data()?.permissions;
     const can = (permission: string) =>
@@ -279,7 +287,8 @@ export const adminWorkspace = onCall(
       const settlementPaths: string[] = [];
       docs.forEach((doc) => {
         const value = doc.data() ?? {};
-        const bId = typeof value.bookingId === "string" && value.bookingId ? value.bookingId : doc.id;
+        const bId =
+          typeof value.bookingId === "string" && value.bookingId ? value.bookingId : doc.id;
         bookingPaths.push(`bookings/${bId}`);
         settlementPaths.push(`payoutSettlements/${bId}`);
       });
@@ -295,7 +304,8 @@ export const adminWorkspace = onCall(
       bookingMap.forEach((snap) => {
         if (!snap.exists) return;
         const b = snap.data() ?? {};
-        if (typeof b.propertyId === "string" && b.propertyId) propertyPaths.push(`properties/${b.propertyId}`);
+        if (typeof b.propertyId === "string" && b.propertyId)
+          propertyPaths.push(`properties/${b.propertyId}`);
         if (typeof b.ownerId === "string" && b.ownerId) userIds.push(b.ownerId);
         if (typeof b.guestId === "string" && b.guestId) userIds.push(b.guestId);
       });
@@ -323,7 +333,9 @@ export const adminWorkspace = onCall(
           typeof bookingData.propertyId === "string" && bookingData.propertyId
             ? bookingData.propertyId
             : null;
-        const property = propertyId ? propertyMap.get(`properties/${propertyId}`)?.data() ?? null : null;
+        const property = propertyId
+          ? (propertyMap.get(`properties/${propertyId}`)?.data() ?? null)
+          : null;
         const settlement = settlementMap.get(`payoutSettlements/${bookingId}`)?.data() ?? null;
 
         const ownerId =
@@ -357,7 +369,8 @@ export const adminWorkspace = onCall(
           ownerAuth?.email ||
           (ownerId ? `Host (${ownerId.slice(0, 6)})` : "Host unavailable");
         const ownerEmail = ownerProfile?.email || ownerAuth?.email || null;
-        const ownerPhone = ownerProfile?.phone || ownerProfile?.phoneNumber || ownerAuth?.phoneNumber || null;
+        const ownerPhone =
+          ownerProfile?.phone || ownerProfile?.phoneNumber || ownerAuth?.phoneNumber || null;
 
         const guestName =
           (typeof guestDetails.fullName === "string" && guestDetails.fullName) ||
@@ -392,7 +405,9 @@ export const adminWorkspace = onCall(
         const commissionPercent = isZeroCommission
           ? 0
           : Number(
-              bookingData.commissionPercent ?? property?.commissionPercent ?? defaultCommissionPercent,
+              bookingData.commissionPercent ??
+                property?.commissionPercent ??
+                defaultCommissionPercent,
             );
         const commissionAmount = Math.round((amountRupees * commissionPercent) / 100);
         const hostNetAmount = Math.max(0, amountRupees - commissionAmount);
@@ -411,8 +426,7 @@ export const adminWorkspace = onCall(
               .filter(Boolean)
           : [];
         const unitName =
-          bookingData.unitName ??
-          (unitNamesList.length ? unitNamesList.join(", ") : null);
+          bookingData.unitName ?? (unitNamesList.length ? unitNamesList.join(", ") : null);
 
         return {
           id: doc.id,
@@ -427,8 +441,7 @@ export const adminWorkspace = onCall(
           propertyId,
           propertyName:
             property?.name || property?.title || bookingData.propertyName || "Property unavailable",
-          propertyCity:
-            [property?.city, property?.state].filter(Boolean).join(", ") || null,
+          propertyCity: [property?.city, property?.state].filter(Boolean).join(", ") || null,
           unitName,
           ownerId,
           ownerName,
@@ -448,7 +461,9 @@ export const adminWorkspace = onCall(
           settlementStatus: settlement?.status ?? null,
           quoteBreakdown: {
             baseSubtotal: Number(quoteBreakdown.baseSubtotal ?? bookingData.baseSubtotal ?? 0) || 0,
-            taxes: Number(quoteBreakdown.taxes ?? bookingData.taxes ?? bookingData.gstOutAmount ?? 0) || 0,
+            taxes:
+              Number(quoteBreakdown.taxes ?? bookingData.taxes ?? bookingData.gstOutAmount ?? 0) ||
+              0,
             serviceFee: Number(quoteBreakdown.serviceFee ?? bookingData.serviceFee ?? 0) || 0,
             addOnsTotal: Number(bookingData.addOnsTotal ?? quoteBreakdown.addOnsTotal ?? 0) || 0,
             discountAmount:
@@ -479,13 +494,21 @@ export const adminWorkspace = onCall(
     if (p.action === "payments") {
       const snapshot = await db.collection("payments").limit(200).get();
       const rows = await enrichFinanceDocs(snapshot.docs, "payment");
-      rows.sort((a, b) => String((b as Record<string, unknown>).createdAt ?? "").localeCompare(String((a as Record<string, unknown>).createdAt ?? "")));
+      rows.sort((a, b) =>
+        String((b as Record<string, unknown>).createdAt ?? "").localeCompare(
+          String((a as Record<string, unknown>).createdAt ?? ""),
+        ),
+      );
       return { rows, next: null };
     }
     if (p.action === "refunds") {
       const snapshot = await db.collection("unitRefunds").limit(200).get();
       const rows = await enrichFinanceDocs(snapshot.docs, "refund");
-      rows.sort((a, b) => String((b as Record<string, unknown>).createdAt ?? "").localeCompare(String((a as Record<string, unknown>).createdAt ?? "")));
+      rows.sort((a, b) =>
+        String((b as Record<string, unknown>).createdAt ?? "").localeCompare(
+          String((a as Record<string, unknown>).createdAt ?? ""),
+        ),
+      );
       return {
         rows,
         counts: rows.reduce(
@@ -501,7 +524,20 @@ export const adminWorkspace = onCall(
     if (p.action === "payouts") {
       const commissionSetting = (await db.doc("settings/commission").get()).data();
       const defaultCommissionPercent = Number(commissionSetting?.defaultCommissionPercent ?? 8);
-      const snapshot = await db.collection("bookings").limit(500).get();
+      const pageSize = p.pageSize ?? 200;
+      let payoutsQuery = db
+        .collection("bookings")
+        .orderBy("createdAt", "desc")
+        .limit(pageSize + 1);
+      if (p.after) {
+        const cursor = await db.doc(`bookings/${p.after}`).get();
+        if (cursor.exists) payoutsQuery = payoutsQuery.startAfter(cursor);
+      }
+      const rawSnapshot = await payoutsQuery.get();
+      const hasMore = rawSnapshot.docs.length > pageSize;
+      const pageDocs = hasMore ? rawSnapshot.docs.slice(0, pageSize) : rawSnapshot.docs;
+      const nextCursor = hasMore && pageDocs.length > 0 ? pageDocs[pageDocs.length - 1]!.id : null;
+      const snapshot = { docs: pageDocs };
       const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(
         new Date(),
       );
@@ -512,7 +548,8 @@ export const adminWorkspace = onCall(
       snapshot.docs.forEach((doc) => {
         const b = doc.data();
         settlementPaths.push(`payoutSettlements/${doc.id}`);
-        if (typeof b.propertyId === "string" && b.propertyId) propPaths.push(`properties/${b.propertyId}`);
+        if (typeof b.propertyId === "string" && b.propertyId)
+          propPaths.push(`properties/${b.propertyId}`);
         if (typeof b.ownerId === "string" && b.ownerId) userIds.push(b.ownerId);
         if (typeof b.guestId === "string" && b.guestId) userIds.push(b.guestId);
       });
@@ -533,7 +570,9 @@ export const adminWorkspace = onCall(
         const booking = doc.data();
         const propertyId =
           typeof booking.propertyId === "string" && booking.propertyId ? booking.propertyId : null;
-        const property = propertyId ? propertyMap.get(`properties/${propertyId}`)?.data() ?? null : null;
+        const property = propertyId
+          ? (propertyMap.get(`properties/${propertyId}`)?.data() ?? null)
+          : null;
         const settlement = settlementMap.get(`payoutSettlements/${doc.id}`)?.data() ?? {};
         const ownerId =
           typeof booking.ownerId === "string" && booking.ownerId
@@ -586,9 +625,7 @@ export const adminWorkspace = onCall(
           null;
 
         const unitNamesList = Array.isArray(booking.unitSelections)
-          ? booking.unitSelections
-              .map((u: Record<string, unknown>) => u?.unitName)
-              .filter(Boolean)
+          ? booking.unitSelections.map((u: Record<string, unknown>) => u?.unitName).filter(Boolean)
           : [];
         const unitName =
           booking.unitName ?? (unitNamesList.length ? unitNamesList.join(", ") : null);
@@ -668,6 +705,7 @@ export const adminWorkspace = onCall(
       rows.sort((a, b) => String(b.checkOut).localeCompare(String(a.checkOut)));
       return {
         rows,
+        next: nextCursor,
         defaultCommissionPercent,
         counts: rows.reduce(
           (result, row) => {
@@ -813,21 +851,13 @@ export const adminWorkspace = onCall(
         .orderBy("createdAt", "desc")
         .limit(100)
         .get();
-      const assignees: { id: string; name: string }[] = [];
-      let pageToken: string | undefined;
-      do {
-        const page = await getAuth().listUsers(1000, pageToken);
-        for (const staff of page.users) {
-          if (
-            !staff.disabled &&
-            ["super_admin", "operations_admin", "support_agent"].includes(
-              String(staff.customClaims?.role),
-            )
-          )
-            assignees.push({ id: staff.uid, name: staff.displayName || staff.email || staff.uid });
-        }
-        pageToken = page.pageToken;
-      } while (pageToken);
+      const staffMembers = await listActiveStaffUsers(db, {
+        roles: ["super_admin", "operations_admin", "support_agent"],
+      });
+      const assignees = staffMembers.map((staff) => ({
+        id: staff.uid,
+        name: staff.displayName || staff.email || staff.uid,
+      }));
       return {
         ticket: { id: item.id, ...serial(item.data()) },
         assignees,
@@ -1012,12 +1042,28 @@ export const adminWorkspace = onCall(
     const started = Date.now();
     await db.doc("emailConfiguration/workflows").get();
     const firestoreMs = Date.now() - started;
-    const queues = await Promise.all(
-      ["queued", "sending", "failed", "unknown", "accepted"].map(async (s) => [
-        s,
-        (await db.collection("emailOutbox").where("status", "==", s).count().get()).data().count,
-      ]),
-    );
+    const [queues, notificationOutboxCounts, unitRefundsPendingCount] = await Promise.all([
+      Promise.all(
+        ["queued", "sending", "failed", "unknown", "accepted"].map(async (s) => [
+          s,
+          (await db.collection("emailOutbox").where("status", "==", s).count().get()).data().count,
+        ]),
+      ),
+      Promise.all(
+        ["PENDING", "RETRY_PENDING", "FAILED"].map(async (s) => [
+          s,
+          (await db.collection("notificationOutbox").where("status", "==", s).count().get()).data()
+            .count,
+        ]),
+      ),
+      db
+        .collection("unitRefunds")
+        .where("status", "in", ["pending", "submitted"])
+        .count()
+        .get()
+        .then((res) => res.data().count)
+        .catch(() => 0),
+    ]);
     const config = (await db.doc("emailConfiguration/workflows").get()).data();
     const jobs = await db.collection("systemJobHealth").get();
     return {
@@ -1026,6 +1072,8 @@ export const adminWorkspace = onCall(
       auth: "Current staff account verified",
       automaticEmails: config?.enabled === true,
       emailQueue: Object.fromEntries(queues),
+      notificationOutbox: Object.fromEntries(notificationOutboxCounts),
+      unitRefundsPending: unitRefundsPendingCount,
       jobs: jobs.docs.map((d) => {
         const job = d.data();
         const age = Date.now() - (job.lastStartedAt?.toMillis() ?? 0);

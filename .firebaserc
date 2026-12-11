@@ -8,26 +8,34 @@
   "targets": {
     "stayo-staging": {
       "hosting": {
-        "staging": [
-          "stayo-staging"
-        ]
+        "staging": ["stayo-staging"],
+        "guest-staging": ["stayo-staging"],
+        "host-staging": ["stayo-staging-host"],
+        "admin-staging": ["stayo-staging-admin"],
+        "support-staging": ["stayo-staging-support"]
       }
     },
     "stayco-37344": {
       "hosting": {
-        "production": [
-          "stayco-37344"
-        ]
+        "production": ["stayco-37344"],
+        "guest-production": ["stayco-37344"],
+        "host-production": ["stayco-host"],
+        "admin-production": ["stayco-admin"],
+        "support-production": ["stayco-support"]
       }
     },
     "demo-stayco-local": {
       "hosting": {
-        "staging": [
-          "demo-stayco-local"
-        ],
-        "production": [
-          "demo-stayco-local"
-        ]
+        "staging": ["demo-stayco-local"],
+        "production": ["demo-stayco-local"],
+        "guest-staging": ["demo-stayco-local"],
+        "host-staging": ["demo-stayco-local"],
+        "admin-staging": ["demo-stayco-local"],
+        "support-staging": ["demo-stayco-local"],
+        "guest-production": ["demo-stayco-local"],
+        "host-production": ["demo-stayco-local"],
+        "admin-production": ["demo-stayco-local"],
+        "support-production": ["demo-stayco-local"]
       }
     }
   },

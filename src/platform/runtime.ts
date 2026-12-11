@@ -31,7 +31,9 @@ export function getPlatform(): "ios" | "android" | "web" {
  * so we prefer VITE_PUBLIC_SITE_URL (defaulting to https://stayco.app).
  */
 export function getPublicSiteOrigin(): string {
-  const configured = String(import.meta.env.VITE_PUBLIC_SITE_URL ?? "").trim().replace(/\/$/, "");
+  const configured = String(import.meta.env.VITE_PUBLIC_SITE_URL ?? "")
+    .trim()
+    .replace(/\/$/, "");
   if (isNativePlatform()) {
     return configured && /^https?:\/\//i.test(configured) ? configured : "https://stayco.app";
   }

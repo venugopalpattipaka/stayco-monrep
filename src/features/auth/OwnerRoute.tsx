@@ -1,9 +1,12 @@
 import { ProtectedRoute } from "@/features/auth/ProtectedRoute";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { useEffect, useState, type ReactNode } from "react";
-import { Link } from "react-router-dom";
-import { ArrowRight, Clock, Loader2, ShieldAlert } from "lucide-react";
+import { Link, useNavigate } from "react-router-dom";
+import { ArrowRight, Clock, Loader2, LogOut, ShieldAlert } from "lucide-react";
+import { getConfiguredAppOrigins, getCurrentAppKey } from "@/lib/domainConfig";
+import { isNativePlatform, openExternalUrl } from "@/platform";
 import { getSupervisorAssignedProperties } from "@/services/propertyStaffService";
+import { navigateToApplication, signOutAcrossApplications } from "@/services/sessionService";
 
 export function OwnerRoute({
   children,
@@ -13,6 +16,7 @@ export function OwnerRoute({
   allowSupervisor?: boolean;
 }) {
   const { user, roles, isLoading } = useAuth();
+  const navigate = useNavigate();
   const isOwner = roles.includes("owner");
   const isSupervisorRole = roles.includes("supervisor");
   const needsCheck = Boolean(user && !isOwner && !isSupervisorRole && allowSupervisor);
@@ -58,14 +62,16 @@ export function OwnerRoute({
       <div className="flex min-h-[60vh] items-center justify-center">
         <div className="flex flex-col items-center gap-3">
           <Loader2 className="h-8 w-8 animate-spin text-[#1b2e4b]" />
-          <p className="text-xs font-semibold text-slate-500">Verifying supervisor operations access...</p>
+          <p className="text-xs font-semibold text-slate-500">
+            Verifying supervisor operations access...
+          </p>
         </div>
       </div>
     );
   }
 
   return (
-    <ProtectedRoute>
+    <ProtectedRoute requiredApp="host">
       {isAllowed ? (
         <>{children}</>
       ) : (
@@ -86,8 +92,8 @@ export function OwnerRoute({
                 </h1>
 
                 <p className="mt-3 text-xs leading-relaxed text-slate-600 sm:text-sm">
-                  This section (financials, earnings, reports, coupons, subscription, or staff administration)
-                  is strictly reserved for property owners.
+                  This section (financials, earnings, reports, coupons, subscription, or staff
+                  administration) is strictly reserved for property owners.
                 </p>
 
                 <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
@@ -98,12 +104,27 @@ export function OwnerRoute({
                     <span>Back to Dashboard</span>
                     <ArrowRight className="h-4 w-4" />
                   </Link>
-                  <Link
-                    to="/"
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isNativePlatform() && getCurrentAppKey() === "host") {
+                        void openExternalUrl(getConfiguredAppOrigins().guest);
+                      } else {
+                        void navigateToApplication("guest", "/", (to) => navigate(to));
+                      }
+                    }}
                     className="inline-flex items-center rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm font-semibold text-slate-700 shadow-xs transition hover:bg-slate-50"
                   >
                     Return to Storefront
-                  </Link>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void signOutAcrossApplications((to) => navigate(to))}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-5 py-3 text-sm font-semibold text-red-700 transition hover:bg-red-100"
+                  >
+                    <LogOut className="h-4 w-4" />
+                    <span>Sign out</span>
+                  </button>
                 </div>
               </>
             ) : (
@@ -121,8 +142,9 @@ export function OwnerRoute({
                 </h1>
 
                 <p className="mt-3 text-xs leading-relaxed text-slate-600 sm:text-sm">
-                  Your partner portal opens once your listing application is reviewed and approved by
-                  the StayCo operations team. You can submit or resume your property listing below.
+                  Your partner portal opens once your listing application is reviewed and approved
+                  by the StayCo operations team. You can submit or resume your property listing
+                  below.
                 </p>
 
                 <div className="mt-4 rounded-xl border border-blue-100 bg-blue-50/60 p-3 text-left">
@@ -130,7 +152,8 @@ export function OwnerRoute({
                     Are you an invited Property Supervisor?
                   </p>
                   <p className="mt-1 text-xs text-blue-700">
-                    Ensure you sign in using the exact phone number or email address your host used when sending your invitation.
+                    Ensure you sign in using the exact phone number or email address your host used
+                    when sending your invitation.
                   </p>
                 </div>
 
@@ -161,12 +184,27 @@ export function OwnerRoute({
                     <span>Complete Property Application</span>
                     <ArrowRight className="h-4 w-4" />
                   </Link>
-                  <Link
-                    to="/"
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isNativePlatform() && getCurrentAppKey() === "host") {
+                        void openExternalUrl(getConfiguredAppOrigins().guest);
+                      } else {
+                        void navigateToApplication("guest", "/", (to) => navigate(to));
+                      }
+                    }}
                     className="inline-flex items-center rounded-xl border border-slate-200 bg-white px-5 py-3 text-sm font-semibold text-slate-700 shadow-xs transition hover:bg-slate-50"
                   >
                     Return to Storefront
-                  </Link>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void signOutAcrossApplications((to) => navigate(to))}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-5 py-3 text-sm font-semibold text-red-700 transition hover:bg-red-100"
+                  >
+                    <LogOut className="h-4 w-4" />
+                    <span>Sign out</span>
+                  </button>
                 </div>
               </>
             )}

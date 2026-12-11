@@ -100,6 +100,7 @@ import {
   initMobileLifecycle,
   isNativePlatform,
   launchRazorpayCheckout,
+  resolveNativeDeepLinkPath,
   shareLinkOrCopy,
   exportTextFile,
   signInWithGoogleNative,
@@ -310,5 +311,19 @@ describe("Capacitor platform adapters", () => {
     expect(onNetworkChange.mock.calls.map((c) => c[0])).toEqual([true, false, true]);
 
     cleanup();
+  });
+
+  it("sanitizes HTTPS App Links and custom scheme deep links while blocking external hosts", () => {
+    expect(resolveNativeDeepLinkPath("https://stayco.app/properties/neem-grove?guests=2")).toBe(
+      "/properties/neem-grove?guests=2",
+    );
+    expect(resolveNativeDeepLinkPath("https://host.stayco.app/host/bookings?tab=upcoming")).toBe(
+      "/host/bookings?tab=upcoming",
+    );
+    expect(resolveNativeDeepLinkPath("app.stayco.mobile://booking/bk-123")).toBe("/booking/bk-123");
+    expect(resolveNativeDeepLinkPath("app.stayco.host://host/calendar")).toBe("/host/calendar");
+    expect(resolveNativeDeepLinkPath("https://evil.example.com/host/dashboard")).toBeNull();
+    expect(resolveNativeDeepLinkPath("javascript:alert(1)")).toBeNull();
+    expect(resolveNativeDeepLinkPath("https://stayco.app//evil.com")).toBeNull();
   });
 });

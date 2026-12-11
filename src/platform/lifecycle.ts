@@ -6,6 +6,64 @@ import { getPlatform, isNativePlatform } from "./runtime";
 
 export type LifecycleCleanup = () => void;
 
+const ALLOWED_DEEP_LINK_HOSTS = new Set([
+  "stayco.app",
+  "www.stayco.app",
+  "host.stayco.app",
+  "localhost",
+  "127.0.0.1",
+]);
+
+const CUSTOM_URL_SCHEMES = new Set([
+  "app.stayco.mobile:",
+  "app.stayco.mobile.staging:",
+  "app.stayco.host:",
+  "app.stayco.host.staging:",
+]);
+
+/**
+ * Resolves an incoming Android App Link, iOS Universal Link, or custom scheme URI
+ * into a safe relative React Router path starting with '/' (or null if disallowed).
+ */
+export function resolveNativeDeepLinkPath(rawUrl: string): string | null {
+  if (!rawUrl || typeof rawUrl !== "string") return null;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    let candidatePath = "";
+    if (CUSTOM_URL_SCHEMES.has(parsed.protocol.toLowerCase())) {
+      const hostSegment = parsed.hostname ? `/${parsed.hostname}` : "";
+      const pathSegment = parsed.pathname === "/" && hostSegment ? "" : parsed.pathname;
+      candidatePath = `${hostSegment}${pathSegment}${parsed.search}${parsed.hash}` || "/";
+    } else if (
+      parsed.protocol === "https:" ||
+      (parsed.protocol === "http:" &&
+        (parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1"))
+    ) {
+      const host = parsed.hostname.toLowerCase();
+      const isAllowedHost =
+        ALLOWED_DEEP_LINK_HOSTS.has(host) ||
+        host.endsWith(".stayco.app") ||
+        host.endsWith(".web.app") ||
+        host.endsWith(".firebaseapp.com");
+      if (!isAllowedHost) return null;
+      candidatePath = `${parsed.pathname}${parsed.search}${parsed.hash}` || "/";
+    } else {
+      return null;
+    }
+
+    if (
+      !candidatePath.startsWith("/") ||
+      candidatePath.startsWith("//") ||
+      /[\\\u0000-\u001f]/.test(candidatePath)
+    ) {
+      return null;
+    }
+    return candidatePath;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Configures native mobile UI chrome (SplashScreen, StatusBar),
  * Android hardware back button handling, and Universal/App Link deep linking.
@@ -15,6 +73,7 @@ export function initMobileLifecycle(options: {
   navigate: (to: string | number) => void;
   canGoBack: () => boolean;
   onNetworkChange?: (connected: boolean) => void;
+  onAppResume?: () => void;
 }): LifecycleCleanup {
   if (!isNativePlatform()) {
     return () => undefined;
@@ -66,21 +125,28 @@ export function initMobileLifecycle(options: {
     });
   }
 
-  // 3. Deep Links (Android App Links / iOS Universal Links -> internal React Router path)
+  // 3. Deep Links (Android App Links / iOS Universal Links / Custom Scheme -> React Router path)
   void App.addListener("appUrlOpen", (event) => {
-    try {
-      const parsed = new URL(event.url);
-      const internalPath = `${parsed.pathname}${parsed.search}${parsed.hash}`;
-      if (internalPath && internalPath.startsWith("/")) {
-        options.navigate(internalPath);
-      }
-    } catch {
-      // Ignore malformed deep links
+    const internalPath = resolveNativeDeepLinkPath(event.url);
+    if (internalPath) {
+      options.navigate(internalPath);
     }
   }).then((handle) => {
     if (disposed) void handle.remove();
     else handles.push(handle);
   });
+
+  // 4. App Foreground Resume hook (refreshes token / checks role revocation on mobile resume)
+  if (options.onAppResume) {
+    void App.addListener("appStateChange", (state) => {
+      if (!disposed && state.isActive) {
+        options.onAppResume?.();
+      }
+    }).then((handle) => {
+      if (disposed) void handle.remove();
+      else handles.push(handle);
+    });
+  }
 
   // 4. Network connectivity monitoring (deduplicated so Android capability changes don't spam online toasts)
   if (options.onNetworkChange) {

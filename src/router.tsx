@@ -15,30 +15,83 @@ const AdminRoute = lazyNamed(() => import("@/features/auth/AdminRoute"), "AdminR
 const AboutPage = lazyNamed(() => import("@/pages/AboutPage"), "AboutPage");
 const AdminMailTemplatesPage = lazy(() => import("@/pages/AdminMailTemplatesPage"));
 const AdminStayTypesPage = lazy(() => import("@/pages/AdminStayTypesPage"));
-const AdminServiceCitiesPage = lazyNamed(() => import("@/pages/AdminServiceCitiesPage"), "AdminServiceCitiesPage");
-const AdminBookingsPage = lazyNamed(() => import("@/pages/AdminOperationsPages"), "AdminBookingsPage");
-const AdminBookingDetailPage = lazyNamed(() => import("@/pages/AdminOperationsPages"), "AdminBookingDetailPage");
-const AdminPaymentsPage = lazyNamed(() => import("@/pages/AdminOperationsPages"), "AdminPaymentsPage");
-const AdminRefundsPage = lazyNamed(() => import("@/pages/AdminOperationsPages"), "AdminRefundsPage");
-const AdminPayoutsPage = lazyNamed(() => import("@/pages/AdminOperationsPages"), "AdminPayoutsPage");
-const AdminReconciliationPage = lazyNamed(() => import("@/pages/AdminOperationsPages"), "AdminReconciliationPage");
-const AdminSupportPage = lazyNamed(() => import("@/pages/AdminOperationsPages"), "AdminSupportPage");
-const AdminSupportDetailPage = lazyNamed(() => import("@/pages/AdminOperationsPages"), "AdminSupportDetailPage");
-const AdminReportsPage = lazyNamed(() => import("@/pages/AdminOperationsPages"), "AdminReportsPage");
+const AdminServiceCitiesPage = lazyNamed(
+  () => import("@/pages/AdminServiceCitiesPage"),
+  "AdminServiceCitiesPage",
+);
+const AdminBookingsPage = lazyNamed(
+  () => import("@/pages/AdminOperationsPages"),
+  "AdminBookingsPage",
+);
+const AdminBookingDetailPage = lazyNamed(
+  () => import("@/pages/AdminOperationsPages"),
+  "AdminBookingDetailPage",
+);
+const AdminPaymentsPage = lazyNamed(
+  () => import("@/pages/AdminOperationsPages"),
+  "AdminPaymentsPage",
+);
+const AdminRefundsPage = lazyNamed(
+  () => import("@/pages/AdminOperationsPages"),
+  "AdminRefundsPage",
+);
+const AdminPayoutsPage = lazyNamed(
+  () => import("@/pages/AdminOperationsPages"),
+  "AdminPayoutsPage",
+);
+const AdminReconciliationPage = lazyNamed(
+  () => import("@/pages/AdminOperationsPages"),
+  "AdminReconciliationPage",
+);
+const AdminSupportPage = lazyNamed(
+  () => import("@/pages/AdminOperationsPages"),
+  "AdminSupportPage",
+);
+const AdminSupportDetailPage = lazyNamed(
+  () => import("@/pages/AdminOperationsPages"),
+  "AdminSupportDetailPage",
+);
+const AdminReportsPage = lazyNamed(
+  () => import("@/pages/AdminOperationsPages"),
+  "AdminReportsPage",
+);
 const AdminAuditPage = lazyNamed(() => import("@/pages/AdminOperationsPages"), "AdminAuditPage");
-const AdminSystemHealthPage = lazyNamed(() => import("@/pages/AdminOperationsPages"), "AdminSystemHealthPage");
-const AccountBookingsPage = lazyNamed(() => import("@/pages/AccountBookingsPage"), "AccountBookingsPage");
-const AccountPropertiesPage = lazyNamed(() => import("@/pages/AccountPropertiesPage"), "AccountPropertiesPage");
-const AccountProfilePage = lazyNamed(() => import("@/pages/AccountProfilePage"), "AccountProfilePage");
-const AccountWishlistPage = lazyNamed(() => import("@/pages/AccountWishlistPage"), "AccountWishlistPage");
+const AdminSystemHealthPage = lazyNamed(
+  () => import("@/pages/AdminOperationsPages"),
+  "AdminSystemHealthPage",
+);
+const AccountBookingsPage = lazyNamed(
+  () => import("@/pages/AccountBookingsPage"),
+  "AccountBookingsPage",
+);
+const AccountPropertiesPage = lazyNamed(
+  () => import("@/pages/AccountPropertiesPage"),
+  "AccountPropertiesPage",
+);
+const AccountProfilePage = lazyNamed(
+  () => import("@/pages/AccountProfilePage"),
+  "AccountProfilePage",
+);
+const AccountWishlistPage = lazyNamed(
+  () => import("@/pages/AccountWishlistPage"),
+  "AccountWishlistPage",
+);
 const ContactPage = lazyNamed(() => import("@/pages/ContactPage"), "ContactPage");
-const CancellationPolicyPage = lazyNamed(() => import("@/pages/CancellationPolicyPage"), "CancellationPolicyPage");
+const CancellationPolicyPage = lazyNamed(
+  () => import("@/pages/CancellationPolicyPage"),
+  "CancellationPolicyPage",
+);
 const HelpPage = lazyNamed(() => import("@/pages/HelpPage"), "HelpPage");
 const HomePage = lazyNamed(() => import("@/pages/HomePage"), "HomePage");
 const LoginPage = lazyNamed(() => import("@/pages/LoginPage"), "LoginPage");
 const SignupPage = lazyNamed(() => import("@/pages/SignupPage"), "SignupPage");
+const AuthCallbackPage = lazyNamed(() => import("@/pages/AuthCallbackPage"), "AuthCallbackPage");
+const LogoutPage = lazyNamed(() => import("@/pages/LogoutPage"), "LogoutPage");
 const TermsPage = lazyNamed(() => import("@/pages/TermsPage"), "TermsPage");
-const ForgotPasswordPage = lazyNamed(() => import("@/pages/ForgotPasswordPage"), "ForgotPasswordPage");
+const ForgotPasswordPage = lazyNamed(
+  () => import("@/pages/ForgotPasswordPage"),
+  "ForgotPasswordPage",
+);
 const HostPage = lazyNamed(() => import("@/pages/HostPage"), "HostPage");
 const NotFoundPage = lazyNamed(() => import("@/pages/NotFoundPage"), "NotFoundPage");
 const PropertyPage = lazyNamed(() => import("@/pages/PropertyPage"), "PropertyPage");
@@ -46,35 +99,89 @@ const PrivacyPage = lazyNamed(() => import("@/pages/PrivacyPage"), "PrivacyPage"
 const RouteErrorPage = lazyNamed(() => import("@/pages/RouteErrorPage"), "RouteErrorPage");
 const SearchPage = lazyNamed(() => import("@/pages/SearchPage"), "SearchPage");
 const OwnerCalendarPage = lazyNamed(() => import("@/pages/OwnerCalendarPage"), "OwnerCalendarPage");
-const OwnerDashboardPage = lazyNamed(() => import("@/pages/OwnerDashboardPage"), "OwnerDashboardPage");
-const OwnerOnboardingPage = lazyNamed(() => import("@/pages/OwnerOnboardingPage"), "OwnerOnboardingPage");
-const OwnerPropertiesPage = lazyNamed(() => import("@/pages/OwnerPropertiesPage"), "OwnerPropertiesPage");
-const OwnerPropertyEditorPage = lazyNamed(() => import("@/pages/OwnerPropertyEditorPage"), "OwnerPropertyEditorPage");
+const OwnerDashboardPage = lazyNamed(
+  () => import("@/pages/OwnerDashboardPage"),
+  "OwnerDashboardPage",
+);
+const OwnerOnboardingPage = lazyNamed(
+  () => import("@/pages/OwnerOnboardingPage"),
+  "OwnerOnboardingPage",
+);
+const OwnerPropertiesPage = lazyNamed(
+  () => import("@/pages/OwnerPropertiesPage"),
+  "OwnerPropertiesPage",
+);
+const OwnerPropertyEditorPage = lazyNamed(
+  () => import("@/pages/OwnerPropertyEditorPage"),
+  "OwnerPropertyEditorPage",
+);
 const CheckoutPage = lazyNamed(() => import("@/pages/CheckoutPage"), "CheckoutPage");
-const BookingDetailsPage = lazyNamed(() => import("@/pages/BookingDetailsPage"), "BookingDetailsPage");
+const BookingDetailsPage = lazyNamed(
+  () => import("@/pages/BookingDetailsPage"),
+  "BookingDetailsPage",
+);
 const BookingResultPage = lazyNamed(() => import("@/pages/BookingResultPage"), "BookingResultPage");
 const OwnerBookingsPage = lazyNamed(() => import("@/pages/OwnerBookingsPage"), "OwnerBookingsPage");
 const OwnerEarningsPage = lazy(() => import("@/pages/OwnerEarningsPage"));
 const HostReports = lazy(() => import("@/HostReports"));
 const AdminPage = lazyNamed(() => import("@/pages/AdminPage"), "AdminPage");
-const RoleManagementPage = lazyNamed(() => import("@/pages/RoleManagementPage"), "RoleManagementPage");
-const AdminUnavailablePage = lazyNamed(() => import("@/pages/AdminUnavailablePage"), "AdminUnavailablePage");
-const AdminDashboardPage = lazyNamed(() => import("@/pages/AdminDashboardPage"), "AdminDashboardPage");
-const AdminStaffProfilePage = lazyNamed(() => import("@/pages/AdminStaffProfilePage"), "AdminStaffProfilePage");
-const AdminOwnerDetailPage = lazyNamed(() => import("@/pages/AdminOwnerDetailPage"), "AdminOwnerDetailPage");
-const AdminGuestDetailPage = lazyNamed(() => import("@/pages/AdminGuestDetailPage"), "AdminGuestDetailPage");
-const AdminPropertyDetailPage = lazyNamed(() => import("@/pages/AdminPropertyDetailPage"), "AdminPropertyDetailPage");
+const RoleManagementPage = lazyNamed(
+  () => import("@/pages/RoleManagementPage"),
+  "RoleManagementPage",
+);
+const AdminUnavailablePage = lazyNamed(
+  () => import("@/pages/AdminUnavailablePage"),
+  "AdminUnavailablePage",
+);
+const AdminDashboardPage = lazyNamed(
+  () => import("@/pages/AdminDashboardPage"),
+  "AdminDashboardPage",
+);
+const AdminStaffProfilePage = lazyNamed(
+  () => import("@/pages/AdminStaffProfilePage"),
+  "AdminStaffProfilePage",
+);
+const AdminOwnerDetailPage = lazyNamed(
+  () => import("@/pages/AdminOwnerDetailPage"),
+  "AdminOwnerDetailPage",
+);
+const AdminGuestDetailPage = lazyNamed(
+  () => import("@/pages/AdminGuestDetailPage"),
+  "AdminGuestDetailPage",
+);
+const AdminPropertyDetailPage = lazyNamed(
+  () => import("@/pages/AdminPropertyDetailPage"),
+  "AdminPropertyDetailPage",
+);
 const CouponManagementPage = lazy(() => import("@/pages/CouponManagementPage"));
 const GuestBookingInvoice = lazy(() => import("@/GuestBookingInvoice"));
 const PricingPage = lazyNamed(() => import("@/pages/PricingPage"), "PricingPage");
-const HostSubscriptionPage = lazyNamed(() => import("@/pages/HostSubscriptionPage"), "HostSubscriptionPage");
-const AdminSubscriptionsPage = lazyNamed(() => import("@/pages/AdminSubscriptionsPage"), "AdminSubscriptionsPage");
+const HostSubscriptionPage = lazyNamed(
+  () => import("@/pages/HostSubscriptionPage"),
+  "HostSubscriptionPage",
+);
+const AdminSubscriptionsPage = lazyNamed(
+  () => import("@/pages/AdminSubscriptionsPage"),
+  "AdminSubscriptionsPage",
+);
 const AdminTrialsPage = lazyNamed(() => import("@/pages/AdminTrialsPage"), "AdminTrialsPage");
-const HostStaffManagementPage = lazyNamed(() => import("@/pages/HostStaffManagementPage"), "HostStaffManagementPage");
+const HostStaffManagementPage = lazyNamed(
+  () => import("@/pages/HostStaffManagementPage"),
+  "HostStaffManagementPage",
+);
 const PropertyStaffPage = lazyNamed(() => import("@/pages/PropertyStaffPage"), "PropertyStaffPage");
-const OwnerApprovalCenterPage = lazyNamed(() => import("@/pages/OwnerApprovalCenterPage"), "OwnerApprovalCenterPage");
-const SupervisorOperationsPage = lazyNamed(() => import("@/pages/SupervisorOperationsPage"), "SupervisorOperationsPage");
-const StaffInvitationAcceptPage = lazyNamed(() => import("@/pages/StaffInvitationAcceptPage"), "StaffInvitationAcceptPage");
+const OwnerApprovalCenterPage = lazyNamed(
+  () => import("@/pages/OwnerApprovalCenterPage"),
+  "OwnerApprovalCenterPage",
+);
+const SupervisorOperationsPage = lazyNamed(
+  () => import("@/pages/SupervisorOperationsPage"),
+  "SupervisorOperationsPage",
+);
+const StaffInvitationAcceptPage = lazyNamed(
+  () => import("@/pages/StaffInvitationAcceptPage"),
+  "StaffInvitationAcceptPage",
+);
 
 export const router = createBrowserRouter([
   {
@@ -494,6 +601,8 @@ export const router = createBrowserRouter([
       { path: "login", element: <LoginPage /> },
       { path: "signup", element: <SignupPage /> },
       { path: "forgot-password", element: <ForgotPasswordPage /> },
+      { path: "auth/callback", element: <AuthCallbackPage /> },
+      { path: "logout", element: <LogoutPage /> },
       {
         path: "account/profile",
         element: (

@@ -6,10 +6,13 @@ exports.enqueueBookingCancellationNotifications = enqueueBookingCancellationNoti
 exports.enqueueBookingPendingNotifications = enqueueBookingPendingNotifications;
 exports.enqueuePaymentFailedNotifications = enqueuePaymentFailedNotifications;
 exports.processNotificationRecord = processNotificationRecord;
+exports.shouldUseCloudTasksDispatch = shouldUseCloudTasksDispatch;
+exports.dispatchOutboxItemsViaTaskOrInline = dispatchOutboxItemsViaTaskOrInline;
 exports.processNotificationOutboxItems = processNotificationOutboxItems;
 exports.deliverAllPendingNotifications = deliverAllPendingNotifications;
 const node_crypto_1 = require("node:crypto");
 const auth_1 = require("firebase-admin/auth");
+const functions_1 = require("firebase-admin/functions");
 const firestore_1 = require("firebase-admin/firestore");
 const logger_1 = require("firebase-functions/logger");
 const environmentSafety_js_1 = require("../environmentSafety.js");
@@ -17,9 +20,7 @@ const emailProvider_js_1 = require("./emailProvider.js");
 const whatsappProvider_js_1 = require("./whatsappProvider.js");
 const smsProvider_js_1 = require("./smsProvider.js");
 function generateNotificationRecordId(channel, bookingId, eventType, role) {
-    return (0, node_crypto_1.createHash)("sha256")
-        .update(`${channel}:${bookingId}:${eventType}:${role}`)
-        .digest("hex");
+    return (0, node_crypto_1.createHash)("sha256").update(`${channel}:${bookingId}:${eventType}:${role}`).digest("hex");
 }
 async function enqueueBookingNotifications(db, bookingId, eventId, autoDispatch = true, eventType = "booking_confirmed") {
     const bookingSnap = await db.doc(`bookings/${bookingId}`).get();
@@ -40,7 +41,12 @@ async function enqueueBookingNotifications(db, bookingId, eventId, autoDispatch 
         }
     }
     else if (eventType === "booking_cancelled") {
-        const isCancelled = ["cancelled", "refund_pending", "cancelled_by_guest", "cancelled_by_owner"].includes(booking.status);
+        const isCancelled = [
+            "cancelled",
+            "refund_pending",
+            "cancelled_by_guest",
+            "cancelled_by_owner",
+        ].includes(booking.status);
         if (!isCancelled) {
             (0, logger_1.info)("Skipping booking cancellation notifications: booking is not in a cancelled state", {
                 bookingId,
@@ -54,7 +60,8 @@ async function enqueueBookingNotifications(db, bookingId, eventId, autoDispatch 
         return [];
     }
     else if (eventType === "payment_failed") {
-        const isFailed = ["payment_failed", "failed", "expired"].includes(booking.status) || booking.paymentStatus === "failed";
+        const isFailed = ["payment_failed", "failed", "expired"].includes(booking.status) ||
+            booking.paymentStatus === "failed";
         if (!isFailed) {
             (0, logger_1.info)("Skipping payment failed notifications: booking is not in a failed state", {
                 bookingId,
@@ -117,7 +124,11 @@ async function enqueueBookingNotifications(db, bookingId, eventId, autoDispatch 
             // Ignored
         }
     }
-    const guestName = String(booking.guestDetails?.fullName || guestUser.displayName || guestAuthUser?.displayName || guestUser.name || "Guest").trim();
+    const guestName = String(booking.guestDetails?.fullName ||
+        guestUser.displayName ||
+        guestAuthUser?.displayName ||
+        guestUser.name ||
+        "Guest").trim();
     const guestEmail = String(booking.guestDetails?.email || guestUser.email || guestAuthUser?.email || "").trim();
     const guestPhone = String(booking.guestDetails?.phone ||
         guestUser.alternateMobileNumber ||
@@ -160,7 +171,7 @@ async function enqueueBookingNotifications(db, bookingId, eventId, autoDispatch 
                 return `${(0, environmentSafety_js_1.emailSite)()}/booking/${encodeURIComponent(bookingId)}`;
             }
             catch {
-                return `https://stayo-staging.web.app/booking/${encodeURIComponent(bookingId)}`;
+                return `https://stayco.app/booking/${encodeURIComponent(bookingId)}`;
             }
         })(),
         supportEmail: "support@staycationinfra.com",
@@ -234,7 +245,11 @@ async function enqueueBookingNotifications(db, bookingId, eventId, autoDispatch 
                 attemptCount: 0,
                 maxAttempts: 3,
                 nextAttemptMs: 0,
-                provider: task.channel === "email" ? "brevo" : task.channel === "whatsapp" ? "aisensy" : "sms_gateway",
+                provider: task.channel === "email"
+                    ? "brevo"
+                    : task.channel === "whatsapp"
+                        ? "aisensy"
+                        : "sms_gateway",
                 createdAt: firestore_1.FieldValue.serverTimestamp(),
                 updatedAt: firestore_1.FieldValue.serverTimestamp(),
             };
@@ -242,10 +257,13 @@ async function enqueueBookingNotifications(db, bookingId, eventId, autoDispatch 
             queuedIds.push(recordId);
         });
     }
-    // Trigger non-blocking background dispatch
+    // Trigger non-blocking background dispatch (Cloud Tasks in deployed GCP, inline fallback in tests/emulator)
     if (autoDispatch && queuedIds.length > 0) {
-        void processNotificationOutboxItems(db, queuedIds).catch((err) => {
-            (0, logger_1.warn)("Async dispatch warning for queued notification items", { queuedIds, error: String(err) });
+        void dispatchOutboxItemsViaTaskOrInline(db, queuedIds).catch((err) => {
+            (0, logger_1.warn)("Async dispatch warning for queued notification items", {
+                queuedIds,
+                error: String(err),
+            });
         });
     }
     return queuedIds;
@@ -343,6 +361,34 @@ async function processNotificationRecord(db, recordId) {
     }
     return result;
 }
+function shouldUseCloudTasksDispatch() {
+    if (process.env.USE_CLOUD_TASKS === "false")
+        return false;
+    if (process.env.USE_CLOUD_TASKS === "true")
+        return true;
+    return Boolean(process.env.K_SERVICE) && process.env.FUNCTIONS_EMULATOR !== "true";
+}
+async function dispatchOutboxItemsViaTaskOrInline(db, queuedIds) {
+    if (queuedIds.length === 0)
+        return "inline";
+    if (shouldUseCloudTasksDispatch()) {
+        try {
+            const queue = (0, functions_1.getFunctions)().taskQueue("locations/asia-south1/functions/deliverNotificationTask");
+            await queue.enqueue({ recordIds: queuedIds });
+            (0, logger_1.info)("Enqueued notification outbox batch to Cloud Tasks", { count: queuedIds.length });
+            return "cloud_tasks";
+        }
+        catch (err) {
+            (0, logger_1.warn)("Cloud Tasks enqueue failed; falling back to inline outbox processing", {
+                queuedIds,
+                error: err instanceof Error ? err.message : String(err),
+            });
+        }
+    }
+    await processNotificationOutboxItems(db, queuedIds);
+    return "inline";
+}
+// In `enqueueBookingNotifications`: trigger durable Cloud Tasks dispatch or inline fallback
 async function processNotificationOutboxItems(db, recordIds) {
     for (const id of recordIds) {
         try {
@@ -376,7 +422,8 @@ async function deliverAllPendingNotifications(db, limit = 50) {
         }
         processed++;
         const result = await processNotificationRecord(db, doc.id);
-        if (result && (result.status === "ACCEPTED" || result.status === "SENT" || result.status === "DELIVERED")) {
+        if (result &&
+            (result.status === "ACCEPTED" || result.status === "SENT" || result.status === "DELIVERED")) {
             succeeded++;
         }
         else {

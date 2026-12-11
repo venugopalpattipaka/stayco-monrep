@@ -14,10 +14,11 @@ var __exportStar = (this && this.__exportStar) || function(m, exports) {
     for (var p in m) if (p !== "default" && !Object.prototype.hasOwnProperty.call(exports, p)) __createBinding(exports, m, p);
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.sendTestEmailNotification = exports.sendTestWhatsAppNotification = exports.deliverNotificationOutboxJob = exports.sendMobilePushOnNotificationCreate = void 0;
+exports.sendTestEmailNotification = exports.sendTestWhatsAppNotification = exports.deliverNotificationOutboxJob = exports.deliverNotificationTask = exports.sendMobilePushOnNotificationCreate = void 0;
 const scheduler_1 = require("firebase-functions/scheduler");
 const firestore_1 = require("firebase-functions/firestore");
 const https_1 = require("firebase-functions/https");
+const tasks_1 = require("firebase-functions/v2/tasks");
 const firestore_2 = require("firebase-admin/firestore");
 const logger_1 = require("firebase-functions/logger");
 const secrets_js_1 = require("./secrets.js");
@@ -25,6 +26,7 @@ const notificationService_js_1 = require("./notificationService.js");
 const pushProvider_js_1 = require("./pushProvider.js");
 const whatsappProvider_js_1 = require("./whatsappProvider.js");
 const emailProvider_js_1 = require("./emailProvider.js");
+const environmentSafety_js_1 = require("../environmentSafety.js");
 const region = "asia-south1";
 __exportStar(require("./types.js"), exports);
 __exportStar(require("./secrets.js"), exports);
@@ -52,6 +54,30 @@ exports.sendMobilePushOnNotificationCreate = (0, firestore_1.onDocumentCreated)(
         });
     }
 });
+/** Cloud Tasks worker processing enqueued notification outbox IDs with backoff and concurrency limits */
+exports.deliverNotificationTask = (0, tasks_1.onTaskDispatched)({
+    region,
+    secrets: secrets_js_1.allNotificationSecrets,
+    retryConfig: {
+        maxAttempts: 5,
+        minBackoffSeconds: 15,
+        maxBackoffSeconds: 300,
+    },
+    rateLimits: {
+        maxConcurrentDispatches: 10,
+        maxDispatchesPerSecond: 20,
+    },
+}, async (req) => {
+    const rawIds = Array.isArray(req.data?.recordIds)
+        ? req.data.recordIds
+        : [];
+    const recordIds = rawIds
+        .map((id) => String(id ?? "").trim())
+        .filter((id) => id.length > 0 && id.length <= 160);
+    if (recordIds.length === 0)
+        return;
+    await (0, notificationService_js_1.processNotificationOutboxItems)((0, firestore_2.getFirestore)(), recordIds);
+});
 /** Scheduled worker to process pending notification outbox items and retries */
 exports.deliverNotificationOutboxJob = (0, scheduler_1.onSchedule)({
     schedule: "every 5 minutes",
@@ -64,8 +90,22 @@ exports.deliverNotificationOutboxJob = (0, scheduler_1.onSchedule)({
     const health = db.doc("systemJobHealth/deliverNotificationOutboxJob");
     await health.set({ lastStartedAt: new Date().toISOString(), status: "running" }, { merge: true });
     try {
-        await (0, notificationService_js_1.deliverAllPendingNotifications)(db);
-        await health.set({ lastCompletedAt: new Date().toISOString(), status: "completed" }, { merge: true });
+        const summary = await (0, notificationService_js_1.deliverAllPendingNotifications)(db);
+        if (summary.failed > 0) {
+            (0, logger_1.warn)("Notification outbox job recorded failed dispatches", {
+                alertType: "notification_outbox_failures",
+                processedCount: summary.processed,
+                succeededCount: summary.succeeded,
+                failedCount: summary.failed,
+            });
+        }
+        await health.set({
+            lastCompletedAt: new Date().toISOString(),
+            status: "completed",
+            processedCount: summary.processed,
+            succeededCount: summary.succeeded,
+            failedCount: summary.failed,
+        }, { merge: true });
     }
     catch (err) {
         await health
@@ -107,8 +147,19 @@ exports.sendTestWhatsAppNotification = (0, https_1.onCall)({
         guestCount: Number(request.data?.guestCount || 2),
         totalAmountRupees: Number(request.data?.totalAmountRupees || 5000),
         refundAmountRupees: Number(request.data?.refundAmountRupees || 0),
-        paymentStatus: eventType === "booking_confirmed" ? "paid" : eventType === "payment_failed" ? "failed" : "pending",
-        bookingDetailsUrl: "https://stayo-staging.web.app",
+        paymentStatus: eventType === "booking_confirmed"
+            ? "paid"
+            : eventType === "payment_failed"
+                ? "failed"
+                : "pending",
+        bookingDetailsUrl: (() => {
+            try {
+                return (0, environmentSafety_js_1.appSite)("guest");
+            }
+            catch {
+                return "https://stayco.app";
+            }
+        })(),
         supportEmail: "support@staycationinfra.com",
     };
     return await (0, whatsappProvider_js_1.sendBookingWhatsApp)(recipient, context, eventType);
@@ -146,8 +197,19 @@ exports.sendTestEmailNotification = (0, https_1.onCall)({
         guestCount: Number(request.data?.guestCount || 2),
         totalAmountRupees: Number(request.data?.totalAmountRupees || 5000),
         refundAmountRupees: Number(request.data?.refundAmountRupees || 0),
-        paymentStatus: eventType === "booking_confirmed" ? "paid" : eventType === "payment_failed" ? "failed" : "pending",
-        bookingDetailsUrl: "https://stayo-staging.web.app",
+        paymentStatus: eventType === "booking_confirmed"
+            ? "paid"
+            : eventType === "payment_failed"
+                ? "failed"
+                : "pending",
+        bookingDetailsUrl: (() => {
+            try {
+                return (0, environmentSafety_js_1.appSite)("guest");
+            }
+            catch {
+                return "https://stayco.app";
+            }
+        })(),
         supportEmail: "support@staycationinfra.com",
     };
     return await (0, emailProvider_js_1.sendBookingEmail)(recipient, context, eventType);

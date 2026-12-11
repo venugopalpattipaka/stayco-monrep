@@ -133,7 +133,11 @@ export async function openExternalUrl(url: string): Promise<void> {
   }
 }
 
-async function webPathToFile(webPath: string, fileName: string, fallbackMime = "image/jpeg"): Promise<File> {
+async function webPathToFile(
+  webPath: string,
+  fileName: string,
+  fallbackMime = "image/jpeg",
+): Promise<File> {
   const response = await fetch(webPath);
   const blob = await response.blob();
   const type = blob.type || fallbackMime;
@@ -144,10 +148,7 @@ async function webPathToFile(webPath: string, fileName: string, fallbackMime = "
  * Captures or selects property photos via native Camera / Photo Library on Android & iOS.
  * Returns standard Web File instances compatible with imageUploadService.ts.
  */
-export async function pickNativePhotos(
-  source: "camera" | "gallery",
-  limit = 10,
-): Promise<File[]> {
+export async function pickNativePhotos(source: "camera" | "gallery", limit = 10): Promise<File[]> {
   if (!isNativePlatform()) return [];
 
   const permStatus = await Camera.checkPermissions();

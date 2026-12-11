@@ -6,6 +6,8 @@
  * Usage:
  *   pnpm run android:firebase:staging
  *   pnpm run android:firebase:production
+ *   pnpm run android:firebase:host:staging
+ *   pnpm run android:firebase:host:production
  */
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -13,27 +15,44 @@ import os from "node:os";
 import path from "node:path";
 
 const ENV_MAP = {
-  staging: {
+  "guest:staging": {
     projectId: "stayo-staging",
     packageName: "app.stayco.mobile.staging",
-    displayName: "StayCo Staging Android",
-    output: "android/app/src/staging/google-services.json",
+    displayName: "StayCo Guest Staging Android",
+    output: "android/app/src/guestStaging/google-services.json",
   },
-  production: {
+  "guest:production": {
     projectId: "stayco-37344",
     packageName: "app.stayco.mobile",
-    displayName: "StayCo Production Android",
-    output: "android/app/src/production/google-services.json",
+    displayName: "StayCo Guest Production Android",
+    output: "android/app/src/guestProduction/google-services.json",
+  },
+  "host:staging": {
+    projectId: "stayo-staging",
+    packageName: "app.stayco.host.staging",
+    displayName: "StayCo Host Staging Android",
+    output: "android/app/src/hostStaging/google-services.json",
+  },
+  "host:production": {
+    projectId: "stayco-37344",
+    packageName: "app.stayco.host",
+    displayName: "StayCo Host Production Android",
+    output: "android/app/src/hostProduction/google-services.json",
   },
 };
 
 function getEnvArg() {
-  const arg = process.argv.slice(2).find((item) => item.startsWith("--env="));
-  const value = arg ? arg.slice("--env=".length).trim() : "staging";
-  if (!(value in ENV_MAP)) {
-    throw new Error(`Unsupported environment '${value}'. Expected 'staging' or 'production'.`);
+  const envArg = process.argv.slice(2).find((item) => item.startsWith("--env="));
+  const appArg = process.argv.slice(2).find((item) => item.startsWith("--app="));
+  const envName = envArg ? envArg.slice("--env=".length).trim() : "staging";
+  const appName = appArg ? appArg.slice("--app=".length).trim() : "guest";
+  const key = `${appName}:${envName}`;
+  if (!(key in ENV_MAP)) {
+    throw new Error(
+      `Unsupported target '${key}'. Expected app in [guest, host] and env in [staging, production].`,
+    );
   }
-  return ENV_MAP[value];
+  return ENV_MAP[key];
 }
 
 function getFirebaseInvocation() {

@@ -1,0 +1,20 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "app.stayco.mobile",
+      "sha256_cert_fingerprints": ["REPLACE_WITH_PLAY_APP_SIGNING_SHA256_FINGERPRINT"]
+    }
+  },
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "app.stayco.mobile.staging",
+      "sha256_cert_fingerprints": [
+        "0A:23:96:F2:2E:98:41:E1:98:DF:72:66:DC:3F:B4:C4:20:B3:FD:29:52:D2:40:67:72:BC:98:30:F9:0C:AD:60"
+      ]
+    }
+  }
+]

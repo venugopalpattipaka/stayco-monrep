@@ -188,13 +188,18 @@ export async function verifyEmailOtp(email: string, code: string) {
   if (!firebaseFunctions) throw new Error("Firebase Functions are not configured.");
   const result = await httpsCallable<
     { email: string; code: string },
-    { token: string; isNewUser: boolean; role?: string }
+    { token: string; isNewUser: boolean; role?: string; roles?: string[] }
   >(
     firebaseFunctions,
     "verifyEmailOtp",
   )({ email: email.trim(), code: code.trim() });
   const user = (await signInWithCustomToken(firebaseAuth!, result.data.token)).user;
-  return { user, isNewUser: result.data.isNewUser, role: result.data.role };
+  return {
+    user,
+    isNewUser: result.data.isNewUser,
+    role: result.data.role,
+    roles: result.data.roles,
+  };
 }
 export async function signInWithGoogle() {
   required();
@@ -389,6 +394,14 @@ export async function sendVerification() {
 }
 export async function signOutUser() {
   required();
+  if (typeof window !== "undefined") {
+    try {
+      sessionStorage.removeItem("stayco_has_supervisor");
+      sessionStorage.removeItem("stayco_staff_name");
+    } catch {
+      // ignore storage errors
+    }
+  }
   await unregisterNativePushNotifications(firebaseAuth!.currentUser?.uid, firestore);
   await signOutNative();
   await signOut(firebaseAuth!);

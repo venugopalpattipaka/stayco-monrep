@@ -8,18 +8,26 @@ import type { CapacitorConfig } from "@capacitor/cli";
 // Optional local dev live-reload URL (e.g. CAPACITOR_SERVER_URL=http://192.168.1.10:8443)
 // Never set for Play Store / App Store releases.
 const liveReloadUrl = process.env.CAPACITOR_SERVER_URL?.trim();
+const mobileAppTarget = process.env.STAYCO_MOBILE_APP?.trim().toLowerCase();
+const isHostMobile = mobileAppTarget === "host";
+const webDir =
+  mobileAppTarget === "host"
+    ? "dist/host-web"
+    : mobileAppTarget === "guest"
+      ? "dist/guest-web"
+      : "dist";
 
 const config: CapacitorConfig = {
-  appId: "app.stayco.mobile",
-  appName: "StayCo",
-  webDir: "dist",
+  appId: isHostMobile ? "app.stayco.host" : "app.stayco.mobile",
+  appName: isHostMobile ? "StayCo Host" : "StayCo",
+  webDir,
   android: {
     allowMixedContent: false,
     backgroundColor: "#1b2e4b",
   },
   ios: {
     contentInset: "automatic",
-    backgroundColor: "#fffdf9",
+    backgroundColor: isHostMobile ? "#f8fafc" : "#fffdf9",
     scrollEnabled: true,
   },
   server: {

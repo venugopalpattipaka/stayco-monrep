@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { getAuth } from "firebase-admin/auth";
+import { getFunctions } from "firebase-admin/functions";
 import { FieldValue, type Firestore, type Transaction } from "firebase-admin/firestore";
 import { info, warn } from "firebase-functions/logger";
 import { emailSite } from "../environmentSafety.js";
@@ -21,9 +22,7 @@ export function generateNotificationRecordId(
   eventType: string,
   role: RecipientRole,
 ): string {
-  return createHash("sha256")
-    .update(`${channel}:${bookingId}:${eventType}:${role}`)
-    .digest("hex");
+  return createHash("sha256").update(`${channel}:${bookingId}:${eventType}:${role}`).digest("hex");
 }
 
 export async function enqueueBookingNotifications(
@@ -55,7 +54,12 @@ export async function enqueueBookingNotifications(
       return [];
     }
   } else if (eventType === "booking_cancelled") {
-    const isCancelled = ["cancelled", "refund_pending", "cancelled_by_guest", "cancelled_by_owner"].includes(booking.status);
+    const isCancelled = [
+      "cancelled",
+      "refund_pending",
+      "cancelled_by_guest",
+      "cancelled_by_owner",
+    ].includes(booking.status);
     if (!isCancelled) {
       info("Skipping booking cancellation notifications: booking is not in a cancelled state", {
         bookingId,
@@ -67,7 +71,9 @@ export async function enqueueBookingNotifications(
     // Pending messages are intentionally disabled to avoid sending confusing/slow notifications
     return [];
   } else if (eventType === "payment_failed") {
-    const isFailed = ["payment_failed", "failed", "expired"].includes(booking.status) || booking.paymentStatus === "failed";
+    const isFailed =
+      ["payment_failed", "failed", "expired"].includes(booking.status) ||
+      booking.paymentStatus === "failed";
     if (!isFailed) {
       info("Skipping payment failed notifications: booking is not in a failed state", {
         bookingId,
@@ -89,8 +95,12 @@ export async function enqueueBookingNotifications(
       const propData = propSnap.data() ?? {};
       propertyName = propData.name || propData.title || propertyName;
       propertyLocation = propData.location || propData.city || propData.address || "";
-      propertyContactEmail = String(propData.contactEmail || propData.email || propData.hostEmail || "").trim();
-      propertyContactPhone = String(propData.contactPhone || propData.phone || propData.hostPhone || propData.mobile || "").trim();
+      propertyContactEmail = String(
+        propData.contactEmail || propData.email || propData.hostEmail || "",
+      ).trim();
+      propertyContactPhone = String(
+        propData.contactPhone || propData.phone || propData.hostPhone || propData.mobile || "",
+      ).trim();
       propertyOwnerId = String(propData.ownerId || propData.userId || "").trim();
     }
   }
@@ -130,35 +140,39 @@ export async function enqueueBookingNotifications(
     }
   }
 
-  const guestName =
-    String(booking.guestDetails?.fullName || guestUser.displayName || guestAuthUser?.displayName || guestUser.name || "Guest").trim();
-  const guestEmail =
-    String(booking.guestDetails?.email || guestUser.email || guestAuthUser?.email || "").trim();
-  const guestPhone =
-    String(
-      booking.guestDetails?.phone ||
+  const guestName = String(
+    booking.guestDetails?.fullName ||
+      guestUser.displayName ||
+      guestAuthUser?.displayName ||
+      guestUser.name ||
+      "Guest",
+  ).trim();
+  const guestEmail = String(
+    booking.guestDetails?.email || guestUser.email || guestAuthUser?.email || "",
+  ).trim();
+  const guestPhone = String(
+    booking.guestDetails?.phone ||
       guestUser.alternateMobileNumber ||
       guestUser.mobileNumber ||
       guestAuthUser?.phoneNumber ||
       guestUser.phoneNumber ||
       guestUser.phone ||
-      ""
-    ).trim();
+      "",
+  ).trim();
 
-  const hostName =
-    String(hostUser.displayName || hostAuthUser?.displayName || hostUser.name || "Host").trim();
-  const hostEmail =
-    String(
-      hostUser.email ||
+  const hostName = String(
+    hostUser.displayName || hostAuthUser?.displayName || hostUser.name || "Host",
+  ).trim();
+  const hostEmail = String(
+    hostUser.email ||
       hostAuthUser?.email ||
       propertyContactEmail ||
       booking.ownerEmail ||
       process.env.SUPER_ADMIN_EMAIL ||
-      ""
-    ).trim();
-  const hostPhone =
-    String(
-      hostUser.alternateMobileNumber ||
+      "",
+  ).trim();
+  const hostPhone = String(
+    hostUser.alternateMobileNumber ||
       hostUser.mobileNumber ||
       hostAuthUser?.phoneNumber ||
       hostUser.phoneNumber ||
@@ -166,8 +180,8 @@ export async function enqueueBookingNotifications(
       hostUser.contactPhone ||
       propertyContactPhone ||
       booking.ownerPhone ||
-      ""
-    ).trim();
+      "",
+  ).trim();
 
   const context: BookingNotificationContext = {
     bookingId,
@@ -186,7 +200,7 @@ export async function enqueueBookingNotifications(
       try {
         return `${emailSite()}/booking/${encodeURIComponent(bookingId)}`;
       } catch {
-        return `https://stayo-staging.web.app/booking/${encodeURIComponent(bookingId)}`;
+        return `https://stayco.app/booking/${encodeURIComponent(bookingId)}`;
       }
     })(),
     supportEmail: "support@staycationinfra.com",
@@ -228,17 +242,22 @@ export async function enqueueBookingNotifications(
             { channel: "whatsapp", recipient: guestRecipient },
           ]
         : [
-              { channel: "email", recipient: guestRecipient },
-              { channel: "whatsapp", recipient: guestRecipient },
-              { channel: "sms", recipient: guestRecipient },
-              { channel: "email", recipient: hostRecipient },
-              { channel: "whatsapp", recipient: hostRecipient },
-            ];
+            { channel: "email", recipient: guestRecipient },
+            { channel: "whatsapp", recipient: guestRecipient },
+            { channel: "sms", recipient: guestRecipient },
+            { channel: "email", recipient: hostRecipient },
+            { channel: "whatsapp", recipient: hostRecipient },
+          ];
 
   const queuedIds: string[] = [];
 
   for (const task of tasks) {
-    const recordId = generateNotificationRecordId(task.channel, bookingId, eventType, task.recipient.role);
+    const recordId = generateNotificationRecordId(
+      task.channel,
+      bookingId,
+      eventType,
+      task.recipient.role,
+    );
     const docRef = db.doc(`notificationOutbox/${recordId}`);
 
     await db.runTransaction(async (tx: Transaction) => {
@@ -270,7 +289,12 @@ export async function enqueueBookingNotifications(
         attemptCount: 0,
         maxAttempts: 3,
         nextAttemptMs: 0,
-        provider: task.channel === "email" ? "brevo" : task.channel === "whatsapp" ? "aisensy" : "sms_gateway",
+        provider:
+          task.channel === "email"
+            ? "brevo"
+            : task.channel === "whatsapp"
+              ? "aisensy"
+              : "sms_gateway",
         createdAt: FieldValue.serverTimestamp(),
         updatedAt: FieldValue.serverTimestamp(),
       };
@@ -280,10 +304,13 @@ export async function enqueueBookingNotifications(
     });
   }
 
-  // Trigger non-blocking background dispatch
+  // Trigger non-blocking background dispatch (Cloud Tasks in deployed GCP, inline fallback in tests/emulator)
   if (autoDispatch && queuedIds.length > 0) {
-    void processNotificationOutboxItems(db, queuedIds).catch((err) => {
-      warn("Async dispatch warning for queued notification items", { queuedIds, error: String(err) });
+    void dispatchOutboxItemsViaTaskOrInline(db, queuedIds).catch((err) => {
+      warn("Async dispatch warning for queued notification items", {
+        queuedIds,
+        error: String(err),
+      });
     });
   }
 
@@ -409,6 +436,38 @@ export async function processNotificationRecord(
   return result;
 }
 
+export function shouldUseCloudTasksDispatch(): boolean {
+  if (process.env.USE_CLOUD_TASKS === "false") return false;
+  if (process.env.USE_CLOUD_TASKS === "true") return true;
+  return Boolean(process.env.K_SERVICE) && process.env.FUNCTIONS_EMULATOR !== "true";
+}
+
+export async function dispatchOutboxItemsViaTaskOrInline(
+  db: Firestore,
+  queuedIds: string[],
+): Promise<"cloud_tasks" | "inline"> {
+  if (queuedIds.length === 0) return "inline";
+  if (shouldUseCloudTasksDispatch()) {
+    try {
+      const queue = getFunctions().taskQueue(
+        "locations/asia-south1/functions/deliverNotificationTask",
+      );
+      await queue.enqueue({ recordIds: queuedIds });
+      info("Enqueued notification outbox batch to Cloud Tasks", { count: queuedIds.length });
+      return "cloud_tasks";
+    } catch (err) {
+      warn("Cloud Tasks enqueue failed; falling back to inline outbox processing", {
+        queuedIds,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
+  await processNotificationOutboxItems(db, queuedIds);
+  return "inline";
+}
+
+// In `enqueueBookingNotifications`: trigger durable Cloud Tasks dispatch or inline fallback
 export async function processNotificationOutboxItems(
   db: Firestore,
   recordIds: string[],
@@ -452,7 +511,10 @@ export async function deliverAllPendingNotifications(
     }
     processed++;
     const result = await processNotificationRecord(db, doc.id);
-    if (result && (result.status === "ACCEPTED" || result.status === "SENT" || result.status === "DELIVERED")) {
+    if (
+      result &&
+      (result.status === "ACCEPTED" || result.status === "SENT" || result.status === "DELIVERED")
+    ) {
       succeeded++;
     } else {
       failed++;

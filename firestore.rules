@@ -2,7 +2,12 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
-    function roleIs(role) { return signedIn() && request.auth.token.role == role; }
+    function roleIs(role) {
+      return signedIn() && (
+        request.auth.token.role == role
+        || ('roles' in request.auth.token && request.auth.token.roles is list && role in request.auth.token.roles)
+      );
+    }
     function isSuperAdmin() { return roleIs('super_admin'); }
     function isOperationsAdmin() { return roleIs('operations_admin'); }
     function isPropertyReviewer() { return roleIs('property_reviewer'); }
@@ -17,7 +22,13 @@ service cloud.firestore {
       let property = get(/databases/$(database)/documents/properties/$(propertyId)).data;
       return property.get('individualUnitBookingEnabled', false) != true && property.get('inventoryVersion', 1) != 2;
     }
-    function isStaff() { return request.auth.token.role in ['super_admin', 'operations_admin', 'property_reviewer', 'finance_admin', 'support_agent', 'content_manager', 'analyst'] || exists(/databases/$(database)/documents/roleDefinitions/$(request.auth.token.role)); }
+    function isStaff() {
+      return signedIn() && (
+        request.auth.token.role in ['super_admin', 'operations_admin', 'property_reviewer', 'finance_admin', 'support_agent', 'content_manager', 'analyst']
+        || (request.auth.token.role is string && exists(/databases/$(database)/documents/roleDefinitions/$(request.auth.token.role)))
+        || ('roles' in request.auth.token && request.auth.token.roles is list && request.auth.token.roles.hasAny(['super_admin', 'operations_admin', 'property_reviewer', 'finance_admin', 'support_agent', 'content_manager', 'analyst']))
+      );
+    }
     function canManagePlatform() { return isSuperAdmin(); }
     function canOperate() { return isSuperAdmin() || isOperationsAdmin(); }
     function canReviewProperties() { return canOperate() || isPropertyReviewer(); }
@@ -73,11 +84,12 @@ service cloud.firestore {
         allow read: if isSelf(userId);
         allow create, update: if isSelf(userId)
           && deviceId.matches('^(android|ios)_[a-zA-Z0-9_-]{1,40}$')
-          && request.resource.data.keys().hasOnly(['token', 'platform', 'updatedAt'])
+          && request.resource.data.keys().hasOnly(['token', 'platform', 'appRole', 'updatedAt'])
           && request.resource.data.token is string
           && request.resource.data.token.size() >= 10
           && request.resource.data.token.size() <= 4096
           && request.resource.data.platform in ['android', 'ios']
+          && (!('appRole' in request.resource.data) || request.resource.data.appRole in ['guest', 'host'])
           && request.resource.data.updatedAt == request.time;
         allow delete: if isSelf(userId);
       }
@@ -259,6 +271,7 @@ service cloud.firestore {
     match /settings/{id} { allow read: if canManagePlatform() || canViewFinance(); allow write: if false; }
     match /auditLogs/{id} { allow read: if canViewAudit(); allow write: if false; }
     match /paymentWebhooks/{id} { allow read, write: if false; }
+    match /authHandoffs/{id} { allow read, write: if false; }
     match /inventoryHolds/{id} { allow read, write: if false; }
     match /inventoryBlocks/{id} { allow read, write: if false; }
     match /inventoryAudit/{id} { allow read, write: if false; }

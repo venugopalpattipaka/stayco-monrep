@@ -24,7 +24,7 @@
 
         <activity
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode|navigation|density"
-            android:name=".MainActivity"
+            android:name="app.stayco.mobile.MainActivity"
             android:label="@string/title_activity_main"
             android:theme="@style/AppTheme.NoActionBarLaunch"
             android:launchMode="singleTask"
@@ -43,13 +43,13 @@
                 <data android:scheme="@string/custom_url_scheme" />
             </intent-filter>
 
-            <!-- HTTPS Android App Links for StayCo -->
+            <!-- HTTPS Android App Links for StayCo Guest / Host -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="stayco.app" />
-                <data android:scheme="https" android:host="www.stayco.app" />
+                <data android:scheme="https" android:host="${appLinkHost}" />
+                <data android:scheme="https" android:host="${appLinkHostWww}" />
             </intent-filter>
 
         </activity>

@@ -16,8 +16,19 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
-    flavorDimensions += "environment"
+    flavorDimensions += ["app", "environment"]
     productFlavors {
+        guest {
+            dimension "app"
+            applicationId "app.stayco.mobile"
+            manifestPlaceholders = [appLinkHost: "stayco.app", appLinkHostWww: "www.stayco.app"]
+            isDefault = true
+        }
+        host {
+            dimension "app"
+            applicationId "app.stayco.host"
+            manifestPlaceholders = [appLinkHost: "host.stayco.app", appLinkHostWww: "host.stayco.app"]
+        }
         staging {
             dimension "environment"
             applicationIdSuffix ".staging"
@@ -75,6 +86,10 @@ apply from: 'capacitor.build.gradle'
 
 try {
     if (file('google-services.json').exists()
+        || file('src/guestStaging/google-services.json').exists()
+        || file('src/guestProduction/google-services.json').exists()
+        || file('src/hostStaging/google-services.json').exists()
+        || file('src/hostProduction/google-services.json').exists()
         || file('src/staging/google-services.json').exists()
         || file('src/production/google-services.json').exists()) {
         apply plugin: 'com.google.gms.google-services'

@@ -63,9 +63,25 @@ async function dispatchMobilePushForNotification(db, notificationId, data, messa
     if (deviceSnap.empty) {
         return { attempted: 0, sent: 0, cleaned: 0, skippedReason: "no_registered_devices" };
     }
+    const targetUrl = resolveNotificationTargetUrl(data);
+    const explicitApp = readText(data.targetApp);
+    const inferredTargetApp = explicitApp === "host" || explicitApp === "guest"
+        ? explicitApp
+        : targetUrl.startsWith("/host") || targetUrl.startsWith("/invitation")
+            ? "host"
+            : targetUrl.startsWith("/booking") || targetUrl.startsWith("/account")
+                ? "guest"
+                : null;
     const tokenToRefs = new Map();
     for (const docSnap of deviceSnap.docs) {
-        const token = readText(docSnap.data()?.token);
+        const docData = docSnap.data();
+        const docAppRole = readText(docData?.appRole);
+        if (inferredTargetApp &&
+            (docAppRole === "guest" || docAppRole === "host") &&
+            docAppRole !== inferredTargetApp) {
+            continue;
+        }
+        const token = readText(docData?.token);
         if (!token)
             continue;
         const refs = tokenToRefs.get(token) ?? [];
@@ -76,7 +92,6 @@ async function dispatchMobilePushForNotification(db, notificationId, data, messa
     if (tokens.length === 0) {
         return { attempted: 0, sent: 0, cleaned: 0, skippedReason: "no_valid_tokens" };
     }
-    const targetUrl = resolveNotificationTargetUrl(data);
     const fcmData = {
         notificationId,
         url: targetUrl,

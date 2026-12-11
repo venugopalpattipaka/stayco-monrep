@@ -1,0 +1,18 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": [
+          "REPLACE_WITH_APPLE_TEAM_ID.app.stayco.mobile",
+          "REPLACE_WITH_APPLE_TEAM_ID.app.stayco.mobile.staging"
+        ],
+        "components": [
+          { "/": "/properties/*" },
+          { "/": "/booking/*" },
+          { "/": "/account/bookings" },
+          { "/": "/search*" }
+        ]
+      }
+    ]
+  }
+}

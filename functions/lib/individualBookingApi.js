@@ -62,11 +62,15 @@ const gateway = {
     async findOrderByReceipt(bookingId) {
         const response = await client().orders.all({ receipt: bookingId, count: 10 });
         const items = Array.isArray(response?.items)
-            ? (response.items)
+            ? response.items
             : [];
         const match = items.find((item) => item?.receipt === bookingId && typeof item?.id === "string");
         return match
-            ? { id: String(match.id), amount: Number(match.amount), currency: String(match.currency || "INR") }
+            ? {
+                id: String(match.id),
+                amount: Number(match.amount),
+                currency: String(match.currency || "INR"),
+            }
             : null;
     },
     async fetchPayment(id) {
@@ -118,7 +122,9 @@ async function getCachedProperty(propertyId) {
             resolvedId = snapshot.id;
         }
     }
-    const data = snapshot.exists ? { ...snapshot.data(), _resolvedId: resolvedId } : {};
+    const data = snapshot.exists
+        ? { ...snapshot.data(), _resolvedId: resolvedId }
+        : {};
     propertyAvailabilityCache.set(propertyId, { data, expiresAt: Date.now() + 30000 });
     return data;
 }
@@ -334,7 +340,9 @@ exports.individualBooking = (0, https_1.onCall)({
             (0, logger_1.info)("individualBooking.validationError", {
                 issues: error.issues,
             });
-            const details = error.issues.map((i) => `${i.path.join(".") || "field"}: ${i.message}`).join("; ");
+            const details = error.issues
+                .map((i) => `${i.path.join(".") || "field"}: ${i.message}`)
+                .join("; ");
             throw new https_1.HttpsError("invalid-argument", `Check the unit booking details and property configuration: ${details}`);
         }
         throw new https_1.HttpsError("internal", "The booking operation could not be completed. Retry with the same request.");
@@ -350,9 +358,19 @@ exports.processIndividualRefunds = (0, scheduler_1.onSchedule)({ region: "asia-s
             .where("status", "in", ["pending", "submitted"])
             .limit(50)
             .get();
+        if (refunds.size >= 40) {
+            (0, logger_1.warn)("High pending unitRefunds backlog detected", {
+                alertType: "unit_refunds_high_backlog",
+                pendingCount: refunds.size,
+            });
+        }
         for (const refund of refunds.docs)
             await unitBookingWorker().processRefund(refund.id);
-        await health.set({ lastCompletedAt: new Date().toISOString(), status: "completed", processedCount: refunds.size }, { merge: true });
+        await health.set({
+            lastCompletedAt: new Date().toISOString(),
+            status: "completed",
+            processedCount: refunds.size,
+        }, { merge: true });
     }
     catch (err) {
         await health

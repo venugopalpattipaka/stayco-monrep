@@ -1,6 +1,7 @@
 import { getAuth } from "firebase-admin/auth";
 import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { onDocumentWritten } from "firebase-functions/firestore";
+import { listActiveStaffUsers } from "./auth/staffDirectory.js";
 import { notifyIndividualConfirmation } from "./notifications.js";
 import {
   enqueueBookingNotifications,
@@ -64,19 +65,19 @@ async function queueAdminAlert(
 ) {
   const type = adminAlertType(source, before?.status, String(after.status ?? ""));
   if (!type || !(await active(time))) return;
-  let pageToken: string | undefined;
-  do {
-    const page = await getAuth().listUsers(1000, pageToken);
-    for (const user of page.users) {
-      if (user.email && adminCanReceive(type, user.customClaims?.role, user.disabled))
-        await enqueue(type, user.uid, eventId, source === "bookings" ? id : "", {
-          source,
-          recordId: id,
-          expectedStatus: after.status,
-        });
+  const staffMembers = await listActiveStaffUsers(getFirestore());
+  for (const user of staffMembers) {
+    const canReceive =
+      user.roles.some((r) => adminCanReceive(type, r, user.disabled)) ||
+      adminCanReceive(type, user.role, user.disabled);
+    if (user.email && canReceive) {
+      await enqueue(type, user.uid, eventId, source === "bookings" ? id : "", {
+        source,
+        recordId: id,
+        expectedStatus: after.status,
+      });
     }
-    pageToken = page.pageToken;
-  } while (pageToken);
+  }
 }
 export const queueAdminPropertyEmails = onDocumentWritten(
   { document: "properties/{id}", region, retry: true },
@@ -101,20 +102,18 @@ export const notifyPendingPropertyChanges = onDocumentWritten(
     if (after.pendingChangeStatus !== "submitted" || before?.pendingChangeStatus === "submitted")
       return;
     const propertyName = String(after.name ?? after.title ?? "A property");
-    let pageToken: string | undefined;
-    do {
-      const page = await getAuth().listUsers(1000, pageToken);
-      for (const user of page.users) {
-        const role = String(user.customClaims?.role ?? "");
-        const canReview =
+    const staffMembers = await listActiveStaffUsers(getFirestore());
+    for (const user of staffMembers) {
+      const canReview = user.roles.some(
+        (role) =>
           ["super_admin", "operations_admin", "property_reviewer", "content_manager"].includes(
             role,
-          ) || role.startsWith("custom_");
-        if (!user.disabled && canReview)
-          await notifyIndividualPropertyChange(user.uid, propertyName, event.params.id);
+          ) || role.startsWith("custom_"),
+      );
+      if (!user.disabled && canReview) {
+        await notifyIndividualPropertyChange(user.uid, propertyName, event.params.id);
       }
-      pageToken = page.pageToken;
-    } while (pageToken);
+    }
   },
 );
 async function notifyIndividualPropertyChange(
@@ -249,12 +248,28 @@ export const queueBookingEmails = onDocumentWritten(
       booking.status === "confirmed" &&
       booking.paymentStatus === "paid"
     ) {
-      await enqueueBookingNotifications(getFirestore(), event.params.id, event.id, true, "booking_confirmed");
+      await enqueueBookingNotifications(
+        getFirestore(),
+        event.params.id,
+        event.id,
+        true,
+        "booking_confirmed",
+      );
     }
 
     // Multi-channel cancellation notifications: Email & WhatsApp triggered when booking transitions to cancelled
-    const isCancelledStatus = ["cancelled", "refund_pending", "cancelled_by_guest", "cancelled_by_owner"].includes(booking.status);
-    const wasCancelledStatus = ["cancelled", "refund_pending", "cancelled_by_guest", "cancelled_by_owner"].includes(before?.status ?? "");
+    const isCancelledStatus = [
+      "cancelled",
+      "refund_pending",
+      "cancelled_by_guest",
+      "cancelled_by_owner",
+    ].includes(booking.status);
+    const wasCancelledStatus = [
+      "cancelled",
+      "refund_pending",
+      "cancelled_by_guest",
+      "cancelled_by_owner",
+    ].includes(before?.status ?? "");
     if (isCancelledStatus && !wasCancelledStatus) {
       await enqueueBookingCancellationNotifications(getFirestore(), event.params.id, event.id);
     }
@@ -263,8 +278,10 @@ export const queueBookingEmails = onDocumentWritten(
     // (Confirmed bookings will still receive confirmation notifications once payment completes)
 
     // Multi-channel failed notifications: Email & WhatsApp triggered on payment failure
-    const isFailedStatus = ["payment_failed"].includes(booking.status) || booking.paymentStatus === "failed";
-    const wasFailedStatus = ["payment_failed"].includes(before?.status ?? "") || before?.paymentStatus === "failed";
+    const isFailedStatus =
+      ["payment_failed"].includes(booking.status) || booking.paymentStatus === "failed";
+    const wasFailedStatus =
+      ["payment_failed"].includes(before?.status ?? "") || before?.paymentStatus === "failed";
     if (isFailedStatus && !wasFailedStatus) {
       await enqueuePaymentFailedNotifications(getFirestore(), event.params.id, event.id);
     }

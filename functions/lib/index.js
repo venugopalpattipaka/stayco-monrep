@@ -3,8 +3,8 @@ var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.queueAdminHostEmails = exports.notifyPendingPropertyChanges = exports.queueAdminPropertyEmails = exports.deliverWorkflowEmails = exports.scheduleStayEmails = exports.queuePaymentEmails = exports.queueBookingEmails = exports.queueWelcomeEmails = exports.manageEmailTemplates = exports.sendAdminTestEmail = exports.serviceCities = exports.adminWorkspace = exports.ownerAvailabilityBlock = exports.inventoryCommand = exports.manageUnitCatalogue = exports.mediaUpload = exports.unitDetails = exports.getSupervisorBookings = exports.getSupervisorAssignedProperties = exports.recordSupervisorCheckOut = exports.recordSupervisorCheckIn = exports.reviewBookingApprovalRequest = exports.submitBookingApprovalRequest = exports.getOwnerApprovalRequests = exports.getOwnerStaffMembers = exports.updatePropertyStaffPermissions = exports.updatePropertyStaffStatus = exports.acceptPropertyStaffInvitation = exports.getStaffInvitationDetails = exports.invitePropertyStaff = exports.subscriptionTrialRemindersJob = exports.razorpaySubscriptionWebhook = exports.subscriptionAdminOperation = exports.cancelHostSubscription = exports.verifySubscriptionPayment = exports.subscriptionCheckout = exports.sendTestEmailNotification = exports.sendTestWhatsAppNotification = exports.sendMobilePushOnNotificationCreate = exports.deliverNotificationOutboxJob = exports.hostPayouts = exports.verifyEmailOtp = exports.requestEmailOtp = exports.checkInBooking = exports.couponCommand = exports.processIndividualRefunds = exports.individualBooking = exports.ownerUnitBookingControl = exports.assignGuestRecordId = exports.assignBookingReference = void 0;
-exports.adminOperation = exports.healthz = exports.expireBookingHolds = exports.razorpayWebhook = exports.startBookingPayment = exports.verifyBookingPayment = exports.decideBookingRequest = exports.createBooking = exports.quoteStay = exports.setUserRole = exports.createSupportCase = exports.assignOwnerRecordId = exports.assignPropertyRecordId = exports.queueAdminSupportEmails = void 0;
+exports.queuePaymentEmails = exports.queueBookingEmails = exports.queueWelcomeEmails = exports.manageEmailTemplates = exports.sendAdminTestEmail = exports.serviceCities = exports.adminWorkspace = exports.ownerAvailabilityBlock = exports.inventoryCommand = exports.manageUnitCatalogue = exports.mediaUpload = exports.unitDetails = exports.getSupervisorBookings = exports.getSupervisorAssignedProperties = exports.recordSupervisorCheckOut = exports.recordSupervisorCheckIn = exports.reviewBookingApprovalRequest = exports.submitBookingApprovalRequest = exports.getOwnerApprovalRequests = exports.getOwnerStaffMembers = exports.updatePropertyStaffPermissions = exports.updatePropertyStaffStatus = exports.acceptPropertyStaffInvitation = exports.getStaffInvitationDetails = exports.invitePropertyStaff = exports.subscriptionTrialRemindersJob = exports.razorpaySubscriptionWebhook = exports.subscriptionAdminOperation = exports.cancelHostSubscription = exports.verifySubscriptionPayment = exports.subscriptionCheckout = exports.sendTestEmailNotification = exports.sendTestWhatsAppNotification = exports.sendMobilePushOnNotificationCreate = exports.deliverNotificationTask = exports.deliverNotificationOutboxJob = exports.hostPayouts = exports.signOutSession = exports.exchangeAuthHandoff = exports.createAuthHandoff = exports.resolveAuthorizedSession = exports.verifyEmailOtp = exports.requestEmailOtp = exports.checkInBooking = exports.couponCommand = exports.processIndividualRefunds = exports.individualBooking = exports.ownerUnitBookingControl = exports.assignGuestRecordId = exports.assignBookingReference = void 0;
+exports.adminOperation = exports.healthz = exports.expireBookingHolds = exports.razorpayWebhook = exports.startBookingPayment = exports.verifyBookingPayment = exports.decideBookingRequest = exports.createBooking = exports.quoteStay = exports.setUserRole = exports.createSupportCase = exports.assignOwnerRecordId = exports.assignPropertyRecordId = exports.queueAdminSupportEmails = exports.queueAdminHostEmails = exports.notifyPendingPropertyChanges = exports.queueAdminPropertyEmails = exports.deliverWorkflowEmails = exports.scheduleStayEmails = void 0;
 exports.propertyPrefix = propertyPrefix;
 const app_1 = require("firebase-admin/app");
 const auth_1 = require("firebase-admin/auth");
@@ -47,10 +47,17 @@ Object.defineProperty(exports, "checkInBooking", { enumerable: true, get: functi
 var authOtp_js_1 = require("./authOtp.js");
 Object.defineProperty(exports, "requestEmailOtp", { enumerable: true, get: function () { return authOtp_js_1.requestEmailOtp; } });
 Object.defineProperty(exports, "verifyEmailOtp", { enumerable: true, get: function () { return authOtp_js_1.verifyEmailOtp; } });
+var sessionHandoff_js_1 = require("./auth/sessionHandoff.js");
+Object.defineProperty(exports, "resolveAuthorizedSession", { enumerable: true, get: function () { return sessionHandoff_js_1.resolveAuthorizedSession; } });
+Object.defineProperty(exports, "createAuthHandoff", { enumerable: true, get: function () { return sessionHandoff_js_1.createAuthHandoff; } });
+Object.defineProperty(exports, "exchangeAuthHandoff", { enumerable: true, get: function () { return sessionHandoff_js_1.exchangeAuthHandoff; } });
+Object.defineProperty(exports, "signOutSession", { enumerable: true, get: function () { return sessionHandoff_js_1.signOutSession; } });
+const sessionHandoff_js_2 = require("./auth/sessionHandoff.js");
 var payouts_js_1 = require("./payouts.js");
 Object.defineProperty(exports, "hostPayouts", { enumerable: true, get: function () { return payouts_js_1.hostPayouts; } });
 var index_js_2 = require("./notifications/index.js");
 Object.defineProperty(exports, "deliverNotificationOutboxJob", { enumerable: true, get: function () { return index_js_2.deliverNotificationOutboxJob; } });
+Object.defineProperty(exports, "deliverNotificationTask", { enumerable: true, get: function () { return index_js_2.deliverNotificationTask; } });
 Object.defineProperty(exports, "sendMobilePushOnNotificationCreate", { enumerable: true, get: function () { return index_js_2.sendMobilePushOnNotificationCreate; } });
 Object.defineProperty(exports, "sendTestWhatsAppNotification", { enumerable: true, get: function () { return index_js_2.sendTestWhatsAppNotification; } });
 Object.defineProperty(exports, "sendTestEmailNotification", { enumerable: true, get: function () { return index_js_2.sendTestEmailNotification; } });
@@ -394,25 +401,44 @@ exports.setUserRole = (0, https_1.onCall)({ region: "asia-south1" }, async (requ
     if (!result.success)
         throw new https_1.HttpsError("invalid-argument", "Invalid role request.");
     const db = (0, firestore_1.getFirestore)();
-    const configuredBootstrapEmail = "superadmin@stayco.app";
+    const configuredBootstrapEmail = (process.env.SUPER_ADMIN_BOOTSTRAP_EMAIL ?? "superadmin@stayco.app")
+        .trim()
+        .toLowerCase();
     const existingSuperAdmin = await db
         .collection("users")
         .where("role", "==", "super_admin")
         .limit(1)
         .get();
-    const canBootstrap = result.data.role === "super_admin" &&
+    const canBootstrap = process.env.ALLOW_SUPER_ADMIN_BOOTSTRAP !== "false" &&
+        result.data.role === "super_admin" &&
         result.data.uid === request.auth?.uid &&
         request.auth?.token.email_verified === true &&
         Boolean(configuredBootstrapEmail) &&
         String(request.auth?.token.email ?? "").toLowerCase() === configuredBootstrapEmail &&
         existingSuperAdmin.empty;
-    if (request.auth?.token.role !== "super_admin" && !canBootstrap)
+    const callerRoles = Array.isArray(request.auth?.token.roles)
+        ? request.auth.token.roles
+        : [String(request.auth?.token.role ?? "")];
+    if (!callerRoles.includes("super_admin") && !canBootstrap)
         throw new https_1.HttpsError("permission-denied", "Super Admin access is required.");
-    await (0, auth_1.getAuth)().setCustomUserClaims(result.data.uid, {
-        role: result.data.role,
-    });
-    await db.collection("users").doc(result.data.uid).set({
-        role: result.data.role,
+    const synced = isStaffRoleName(result.data.role)
+        ? await (0, sessionHandoff_js_2.syncUserClaims)(result.data.uid, { replaceStaffRole: result.data.role })
+        : result.data.role === "owner"
+            ? await (0, sessionHandoff_js_2.syncUserClaims)(result.data.uid, {
+                replaceStaffRole: null,
+                addRoles: ["owner", "guest"],
+            })
+            : await (0, sessionHandoff_js_2.syncUserClaims)(result.data.uid, {
+                replaceStaffRole: null,
+                removeRoles: ["owner"],
+                addRoles: ["guest"],
+            });
+    await db
+        .collection("users")
+        .doc(result.data.uid)
+        .set({
+        role: synced.primaryRole,
+        roles: synced.roles,
         ...(result.data.role === "super_admin" ? { profileComplete: true } : {}),
         updatedAt: firestore_2.FieldValue.serverTimestamp(),
     }, { merge: true });
@@ -482,9 +508,7 @@ exports.quoteStay = (0, https_1.onCall)({ region: "asia-south1" }, async (reques
     const nightlyRates = includeServiceFee(baseNightlyRates, baseAccommodation, serviceFee);
     const accommodation = nightlyRates.reduce((sum, rate) => sum + rate, 0);
     const discount = asNumber(property.discountAmount);
-    const taxes = Math.round((Math.max(0, accommodation + extraGuestFee - discount) *
-        asNumber(property.taxPercent)) /
-        100);
+    const taxes = Math.round((Math.max(0, accommodation + extraGuestFee - discount) * asNumber(property.taxPercent)) / 100);
     return {
         checkIn: input.checkIn,
         checkOut: input.checkOut,
@@ -614,7 +638,12 @@ async function calculateBookingQuote(property, input, transaction, propertyId) {
     const taxes = Math.round((Math.max(0, accommodation + extraGuestFee + addOnResult.addOnsTotal - propertyDiscount) *
         asNumber(property.taxPercent)) /
         100);
-    const preCouponSubtotal = Math.max(0, accommodation + cleaningFee + extraGuestFee + addOnResult.addOnsTotal + taxes - propertyDiscount);
+    const preCouponSubtotal = Math.max(0, accommodation +
+        cleaningFee +
+        extraGuestFee +
+        addOnResult.addOnsTotal +
+        taxes -
+        propertyDiscount);
     let couponCode = "";
     let couponDiscount = 0;
     if (input.couponCode && transaction && propertyId) {
@@ -673,7 +702,8 @@ async function startPayment(bookingId) {
             throw new https_1.HttpsError("failed-precondition", "This booking cannot be paid for.");
         if (String(booking.paymentStatus) === "paid")
             throw new https_1.HttpsError("failed-precondition", "This booking is already paid.");
-        if (booking.holdExpiresAt instanceof firestore_2.Timestamp && booking.holdExpiresAt.toMillis() <= Date.now())
+        if (booking.holdExpiresAt instanceof firestore_2.Timestamp &&
+            booking.holdExpiresAt.toMillis() <= Date.now())
             throw new https_1.HttpsError("failed-precondition", "This payment window has expired.");
         if (typeof booking.razorpayOrderId === "string" && booking.razorpayOrderId) {
             return {
@@ -811,7 +841,7 @@ exports.createBooking = (0, https_1.onCall)({ region: "asia-south1", minInstance
             bookingMode,
             checkIn: input.checkIn,
             checkOut: input.checkOut,
-            checkOutTime: input.checkIn === input.checkOut ? "23:59" : property.checkOut ?? null,
+            checkOutTime: input.checkIn === input.checkOut ? "23:59" : (property.checkOut ?? null),
             guestCount: input.guests,
             guestDetails: input.guestDetails,
             ...(input.specialRequests ? { specialRequests: input.specialRequests } : {}),
@@ -884,7 +914,11 @@ exports.createBooking = (0, https_1.onCall)({ region: "asia-south1", minInstance
     return { ...(await startPayment(bookingRef.id)), mode: bookingMode };
 });
 exports.decideBookingRequest = (0, https_1.onCall)({ region: "asia-south1", secrets: paymentSecrets_js_1.paymentSecrets }, async (request) => {
-    const callerRole = String(request.auth?.token.role ?? "");
+    const callerClaimedRoles = Array.isArray(request.auth?.token.roles)
+        ? request.auth.token.roles.map(String)
+        : [String(request.auth?.token.role ?? "")];
+    const callerRole = callerClaimedRoles.find((r) => ["super_admin", "operations_admin", "owner"].includes(r)) ??
+        String(request.auth?.token.role ?? "");
     if (!request.auth || !["owner", "super_admin", "operations_admin"].includes(callerRole))
         throw new https_1.HttpsError("permission-denied", "Owner access is required.");
     const parsed = ownerDecisionSchema.safeParse(request.data);
@@ -968,8 +1002,7 @@ async function confirmPayment(bookingId, orderId, paymentId, source) {
             return { bookingId, status: "refund_pending" };
         if (booking.razorpayOrderId !== orderId)
             throw new https_1.HttpsError("permission-denied", "Payment order does not match this booking.");
-        const holdExpired = booking.holdExpiresAt instanceof firestore_2.Timestamp &&
-            booking.holdExpiresAt.toMillis() <= Date.now();
+        const holdExpired = booking.holdExpiresAt instanceof firestore_2.Timestamp && booking.holdExpiresAt.toMillis() <= Date.now();
         const dates = dateRange(String(booking.checkIn), String(booking.checkOut));
         const inventory = await Promise.all(dates.map((date) => transaction.get(inventoryReference(String(booking.propertyId), date))));
         const datesUnavailable = inventory.some((day) => String(day.data()?.bookingId) !== bookingId &&
@@ -1012,7 +1045,8 @@ async function confirmPayment(bookingId, orderId, paymentId, source) {
             });
             if (holdExpired || datesUnavailable) {
                 inventory.forEach((day) => {
-                    if (String(day.data()?.bookingId) === bookingId && String(day.data()?.status) === "held") {
+                    if (String(day.data()?.bookingId) === bookingId &&
+                        String(day.data()?.status) === "held") {
                         transaction.set(day.ref, { status: "available", bookingId: null, updatedAt: firestore_2.FieldValue.serverTimestamp() }, { merge: true });
                     }
                 });
@@ -1062,7 +1096,10 @@ async function confirmPayment(bookingId, orderId, paymentId, source) {
             await (0, index_js_1.enqueueBookingNotifications)(db, bookingId, `direct_${bookingId}_${Date.now()}`);
         }
         catch (err) {
-            (0, logger_1.warn)("Recoverable booking notification outbox enqueue failure", { bookingId, error: String(err) });
+            (0, logger_1.warn)("Recoverable booking notification outbox enqueue failure", {
+                bookingId,
+                error: String(err),
+            });
         }
     }
     else if (outcome.status === "refund_pending") {
@@ -1081,7 +1118,11 @@ async function assertCapturedPayment(bookingId, orderId, paymentId) {
         payment.status !== "captured")
         throw new https_1.HttpsError("failed-precondition", "Payment is not captured for this booking.");
 }
-exports.verifyBookingPayment = (0, https_1.onCall)({ region: "asia-south1", minInstances: 1, secrets: [...paymentSecrets_js_1.paymentSecrets, ...index_js_1.allNotificationSecrets] }, async (request) => {
+exports.verifyBookingPayment = (0, https_1.onCall)({
+    region: "asia-south1",
+    minInstances: 1,
+    secrets: [...paymentSecrets_js_1.paymentSecrets, ...index_js_1.allNotificationSecrets],
+}, async (request) => {
     if (!request.auth)
         throw new https_1.HttpsError("unauthenticated", "Please sign in to continue.");
     const parsed = paymentVerificationSchema.safeParse(request.data);
@@ -1128,7 +1169,11 @@ exports.startBookingPayment = (0, https_1.onCall)({ region: "asia-south1", minIn
     }
     return { ...(await startPayment(parsed.data.bookingId)), mode: "instant" };
 });
-exports.razorpayWebhook = (0, https_1.onRequest)({ region: "asia-south1", minInstances: 1, secrets: [...paymentSecrets_js_1.webhookSecrets, ...index_js_1.allNotificationSecrets] }, async (request, response) => {
+exports.razorpayWebhook = (0, https_1.onRequest)({
+    region: "asia-south1",
+    minInstances: 1,
+    secrets: [...paymentSecrets_js_1.webhookSecrets, ...index_js_1.allNotificationSecrets],
+}, async (request, response) => {
     if (request.method !== "POST" ||
         !webhookSignatureIsValid(request.rawBody, request.header("x-razorpay-signature"))) {
         response.status(400).send("Invalid webhook signature.");
@@ -1251,7 +1296,9 @@ exports.razorpayWebhook = (0, https_1.onRequest)({ region: "asia-south1", minIns
                 "cancelled",
                 "cancelled_by_owner",
             ]);
-            if (!bSnap.exists || protectedStatuses.has(String(bData.status)) || bData.paymentStatus === "paid") {
+            if (!bSnap.exists ||
+                protectedStatuses.has(String(bData.status)) ||
+                bData.paymentStatus === "paid") {
                 return;
             }
             transaction.update(bRef, {
@@ -1283,6 +1330,12 @@ exports.expireBookingHolds = (0, scheduler_1.onSchedule)({ region: "asia-south1"
             .where("expiresAt", "<=", firestore_2.Timestamp.now())
             .limit(100)
             .get();
+        if (expired.size >= 80) {
+            (0, logger_1.warn)("High expired bookingHolds backlog detected", {
+                alertType: "hold_expiry_high_backlog",
+                expiredCount: expired.size,
+            });
+        }
         await Promise.all(expired.docs.map(async (hold) => {
             const value = hold.data();
             if (value.inventoryVersion === 2) {
@@ -1459,13 +1512,19 @@ async function promotePendingPropertyImages(propertyId, ownerId, images) {
         }));
         copied.push({
             source: file,
-            target: { ...image, path: key, url: `${baseUrl}/${key.split("/").map(encodeURIComponent).join("/")}` },
+            target: {
+                ...image,
+                path: key,
+                url: `${baseUrl}/${key.split("/").map(encodeURIComponent).join("/")}`,
+            },
         });
     }
     await Promise.all(copied.map(({ source }) => source.delete()));
     const replacements = new Map(copied.map(({ source, target }) => [source.name, target]));
     return images.map((image) => {
-        const path = image && typeof image === "object" ? String(image.path ?? "") : "";
+        const path = image && typeof image === "object"
+            ? String(image.path ?? "")
+            : "";
         return replacements.get(sourceBucket.file(path).name) ?? image;
     });
 }
@@ -1482,7 +1541,10 @@ exports.adminOperation = (0, https_1.onCall)({
     if (!request.auth)
         throw new https_1.HttpsError("unauthenticated", "Sign in to continue.");
     const caller = await (0, auth_1.getAuth)().getUser(request.auth.uid);
-    const callerRole = String(caller.customClaims?.role ?? "");
+    const callerClaimRoles = Array.isArray(caller.customClaims?.roles)
+        ? caller.customClaims.roles.map(String)
+        : [];
+    const callerRole = callerClaimRoles.find((r) => isStaffRoleName(r)) ?? String(caller.customClaims?.role ?? "");
     if (caller.disabled ||
         !isStaffRoleName(callerRole) ||
         !Number.isFinite(Number(request.auth.token.auth_time)) ||
@@ -1642,7 +1704,8 @@ exports.adminOperation = (0, https_1.onCall)({
             const role = isKnownRole(claimedRole) ? claimedRole : storedRole;
             const staff = isStaffRoleName(role);
             const propertyCount = propertyCounts.get(account.uid) ?? 0;
-            const host = !staff && (role === "owner" || propertyCount > 0 || approvedApplicants.has(account.uid));
+            const host = !staff &&
+                (role === "owner" || propertyCount > 0 || approvedApplicants.has(account.uid));
             const included = input.directory === "staff" ? staff : input.directory === "hosts" ? host : !staff;
             const gSummary = guestBookingMap.get(account.uid);
             const recentBookings = gSummary
@@ -1929,7 +1992,10 @@ exports.adminOperation = (0, https_1.onCall)({
                 "Property sent for review",
                 `${propertyName} is now under review by the StayCo team.`,
             ],
-            approved: ["Property approved", `${propertyName} has been approved and is ready to publish.`],
+            approved: [
+                "Property approved",
+                `${propertyName} has been approved and is ready to publish.`,
+            ],
             published: ["Property published", `${propertyName} is now visible to guests.`],
             suspended: ["Property suspended", `${propertyName} is no longer visible to guests.`],
             rejected: [
@@ -1979,8 +2045,19 @@ exports.adminOperation = (0, https_1.onCall)({
     if (input.action === "role") {
         if (!input.targetId || !input.role)
             throw new https_1.HttpsError("invalid-argument", "User and role are required.");
-        await (0, auth_1.getAuth)().setCustomUserClaims(input.targetId, { role: input.role });
-        await db.collection("users").doc(input.targetId).set({ role: input.role, updatedAt: firestore_2.FieldValue.serverTimestamp() }, {
+        const synced = isStaffRoleName(input.role)
+            ? await (0, sessionHandoff_js_2.syncUserClaims)(input.targetId, { replaceStaffRole: input.role })
+            : input.role === "owner"
+                ? await (0, sessionHandoff_js_2.syncUserClaims)(input.targetId, {
+                    replaceStaffRole: null,
+                    addRoles: ["owner", "guest"],
+                })
+                : await (0, sessionHandoff_js_2.syncUserClaims)(input.targetId, {
+                    replaceStaffRole: null,
+                    removeRoles: ["owner"],
+                    addRoles: ["guest"],
+                });
+        await db.collection("users").doc(input.targetId).set({ role: synced.primaryRole, roles: synced.roles, updatedAt: firestore_2.FieldValue.serverTimestamp() }, {
             merge: true,
         });
     }
@@ -2019,7 +2096,7 @@ exports.adminOperation = (0, https_1.onCall)({
             ? "You can now access your Host workspace."
             : "Your application was not approved. Review any note from the StayCo team.");
         if (input.status === "approved") {
-            await (0, auth_1.getAuth)().setCustomUserClaims(userId, { ...applicant.customClaims, role: "owner" });
+            const synced = await (0, sessionHandoff_js_2.syncUserClaims)(userId, { addRoles: ["owner", "guest"] });
             const hostName = applicant.displayName?.trim() || "StayCo host";
             const ownerProperties = await db
                 .collection("properties")
@@ -2032,7 +2109,12 @@ exports.adminOperation = (0, https_1.onCall)({
                 hostPropertyCount,
                 updatedAt: firestore_2.FieldValue.serverTimestamp(),
             })));
-            await db.collection("users").doc(userId).set({ role: "owner", accountCategory: "host", updatedAt: firestore_2.FieldValue.serverTimestamp() }, {
+            await db.collection("users").doc(userId).set({
+                role: synced.primaryRole,
+                roles: synced.roles,
+                accountCategory: "host",
+                updatedAt: firestore_2.FieldValue.serverTimestamp(),
+            }, {
                 merge: true,
             });
             if (!applicationData.linkedPropertyId) {
@@ -2177,11 +2259,13 @@ exports.adminOperation = (0, https_1.onCall)({
         if (isStaffRoleName(ownerRole))
             throw new https_1.HttpsError("failed-precondition", "Staff accounts cannot be assigned as property hosts.");
         if (ownerRole !== "owner") {
-            await (0, auth_1.getAuth)().setCustomUserClaims(owner.uid, { ...owner.customClaims, role: "owner" });
-            await db
-                .collection("users")
-                .doc(owner.uid)
-                .set({ role: "owner", accountCategory: "host", updatedAt: firestore_2.FieldValue.serverTimestamp() }, { merge: true });
+            const synced = await (0, sessionHandoff_js_2.syncUserClaims)(owner.uid, { addRoles: ["owner", "guest"] });
+            await db.collection("users").doc(owner.uid).set({
+                role: synced.primaryRole,
+                roles: synced.roles,
+                accountCategory: "host",
+                updatedAt: firestore_2.FieldValue.serverTimestamp(),
+            }, { merge: true });
             await (0, auth_1.getAuth)().revokeRefreshTokens(owner.uid);
         }
         const propertyRef = db.collection("properties").doc();
@@ -2220,9 +2304,10 @@ exports.adminOperation = (0, https_1.onCall)({
         }
         if (isStaffRoleName(String(owner.customClaims?.role ?? "guest")))
             throw new https_1.HttpsError("failed-precondition", "Staff accounts cannot be assigned as property hosts.");
-        await (0, auth_1.getAuth)().setCustomUserClaims(owner.uid, { ...owner.customClaims, role: "owner" });
+        const synced = await (0, sessionHandoff_js_2.syncUserClaims)(owner.uid, { addRoles: ["owner", "guest"] });
         await db.collection("users").doc(owner.uid).set({
-            role: "owner",
+            role: synced.primaryRole,
+            roles: synced.roles,
             accountCategory: "host",
             status: "active",
             updatedAt: firestore_2.FieldValue.serverTimestamp(),
@@ -2266,13 +2351,14 @@ exports.adminOperation = (0, https_1.onCall)({
             });
             accountCreated = true;
         }
-        await (0, auth_1.getAuth)().setCustomUserClaims(staff.uid, { role: input.role });
+        const synced = await (0, sessionHandoff_js_2.syncUserClaims)(staff.uid, { replaceStaffRole: input.role });
         const staffRecordId = await ensureStaffRecordId(staff.uid);
         await db
             .collection("users")
             .doc(staff.uid)
             .set({
-            role: input.role,
+            role: synced.primaryRole,
+            roles: synced.roles,
             accountCategory: "staff",
             staffRecordId,
             staffProvisionedAt: firestore_2.FieldValue.serverTimestamp(),
@@ -2352,7 +2438,7 @@ exports.adminOperation = (0, https_1.onCall)({
             }, { merge: true }));
             if (account && isHost && role !== "owner") {
                 promotedHosts += 1;
-                updates.push((0, auth_1.getAuth)().setCustomUserClaims(userId, { ...account.customClaims, role: "owner" }));
+                updates.push((0, sessionHandoff_js_2.syncUserClaims)(userId, { addRoles: ["owner", "guest"] }));
             }
         }
         await Promise.all(updates);

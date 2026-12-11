@@ -29,15 +29,13 @@ describe("staging secret scopes", () => {
       count++;
       const endpoint = fn.__endpoint as { secretEnvironmentVariables?: { key: string }[] };
       const keys = (endpoint.secretEnvironmentVariables ?? []).map((s) => s.key).sort();
-      const notificationSecrets = [
-        "AISENSY_API_KEY",
-        "BREVO_API_KEY",
-      ];
+      const notificationSecrets = ["AISENSY_API_KEY", "BREVO_API_KEY"];
       const expectedSecrets: Record<string, string[]> = {
         requestEmailOtp: ["BREVO_API_KEY"],
         mediaUpload: ["R2_ACCESS_KEY_ID", "R2_ACCOUNT_ID", "R2_SECRET_ACCESS_KEY"],
         adminOperation: ["R2_ACCESS_KEY_ID", "R2_ACCOUNT_ID", "R2_SECRET_ACCESS_KEY"],
         deliverNotificationOutboxJob: notificationSecrets,
+        deliverNotificationTask: notificationSecrets,
         sendTestWhatsAppNotification: notificationSecrets,
         sendTestEmailNotification: notificationSecrets,
         queueBookingEmails: notificationSecrets,
@@ -48,8 +46,14 @@ describe("staging secret scopes", () => {
           ? [
               "RAZORPAY_KEY_ID",
               "RAZORPAY_KEY_SECRET",
-              ...(name === "razorpayWebhook" || name === "razorpaySubscriptionWebhook" ? ["RAZORPAY_WEBHOOK_SECRET"] : []),
-              ...(name === "individualBooking" || name === "verifyBookingPayment" || name === "razorpayWebhook" ? notificationSecrets : []),
+              ...(name === "razorpayWebhook" || name === "razorpaySubscriptionWebhook"
+                ? ["RAZORPAY_WEBHOOK_SECRET"]
+                : []),
+              ...(name === "individualBooking" ||
+              name === "verifyBookingPayment" ||
+              name === "razorpayWebhook"
+                ? notificationSecrets
+                : []),
             ].sort()
           : (expectedSecrets[name] ?? []).sort(),
       );
@@ -67,10 +71,15 @@ describe("staging secret scopes", () => {
       "subscriptionAdminOperation",
       "razorpaySubscriptionWebhook",
       "subscriptionTrialRemindersJob",
+      "resolveAuthorizedSession",
+      "createAuthHandoff",
+      "exchangeAuthHandoff",
+      "signOutSession",
+      "deliverNotificationTask",
     ]) {
       expect(functions).toHaveProperty(name);
     }
-    expect(count).toBe(64);
+    expect(count).toBe(69);
   }, 30000);
 });
 

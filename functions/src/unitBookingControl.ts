@@ -3,9 +3,9 @@ import { HttpsError } from "firebase-functions/https";
 import { z } from "zod";
 import { documentIdSchema } from "./domain/validation.js";
 import { getAuth } from "firebase-admin/auth";
-import { getApp } from "firebase-admin/app";
 import { getFirestore } from "firebase-admin/firestore";
 import { onCall } from "firebase-functions/https";
+import { isUnitInventoryEnabled } from "./environmentSafety.js";
 
 const propertySchema = z.object({
   status: z.literal("published"),
@@ -77,15 +77,10 @@ export async function setUnitBookingEnabled(
   unitId?: string,
 ) {
   documentIdSchema.parse(propertyId);
-  // Production rollout remains gated pending the complete payment smoke test.
-  if (
-    enabled &&
-    getApp().options.projectId !== "stayo-staging" &&
-    process.env.GCLOUD_PROJECT !== "stayo-staging"
-  )
+  if (enabled && !isUnitInventoryEnabled())
     throw new HttpsError(
       "failed-precondition",
-      "Unit booking activation is currently restricted to staging.",
+      "Unit booking activation is disabled in this environment.",
     );
   return db.runTransaction(async (tx) => {
     const ref = db.doc(`properties/${propertyId}`);

@@ -13,6 +13,8 @@ import {
   type StaffInvitationDocument,
 } from "./types/propertyStaff.js";
 import { aisensyApiKey, brevoApiKey } from "./notifications/secrets.js";
+import { appSite } from "./environmentSafety.js";
+import { syncUserClaims } from "./auth/sessionHandoff.js";
 
 const REGION = "asia-south1";
 
@@ -328,7 +330,13 @@ export const invitePropertyStaff = onCall(
 
     await invRef.set(invitationData);
 
-    const appBaseUrl = process.env.APP_BASE_URL || "https://stayo-staging.web.app";
+    const appBaseUrl = (() => {
+      try {
+        return appSite("host");
+      } catch {
+        return process.env.APP_BASE_URL || "https://stayo-staging.web.app";
+      }
+    })();
     const inviteUrl = `${appBaseUrl}/invitation/accept?id=${invRef.id}&token=${rawToken}`;
 
     // Deliver Email if provided
@@ -569,21 +577,7 @@ export const acceptPropertyStaffInvitation = onCall({ region: REGION }, async (r
   });
 
   try {
-    const existingClaims = callerUser.customClaims || {};
-    const existingRoles = Array.isArray(existingClaims.roles) ? (existingClaims.roles as string[]) : [];
-    if (!existingRoles.includes("supervisor")) {
-      const baseRoles = existingRoles.length
-        ? existingRoles
-        : existingClaims.role
-          ? [String(existingClaims.role)]
-          : [];
-      const updatedRoles = Array.from(new Set([...baseRoles, "supervisor"]));
-      await getAuth().setCustomUserClaims(callerUid, {
-        ...existingClaims,
-        role: existingClaims.role === "owner" ? "owner" : "supervisor",
-        roles: updatedRoles,
-      });
-    }
+    await syncUserClaims(callerUid, { addRoles: ["supervisor", "guest"] });
   } catch (claimErr) {
     console.warn("[acceptPropertyStaffInvitation] Failed to update claims:", claimErr);
   }
@@ -687,20 +681,7 @@ export const updatePropertyStaffStatus = onCall({ region: REGION }, async (reque
 
         const authUser = await getAuth().getUser(userId).catch(() => null);
         if (authUser) {
-          const claims = authUser.customClaims || {};
-          const existingRoles = (Array.isArray(claims.roles) ? claims.roles : []).filter(
-            (r: string) => r !== "supervisor",
-          );
-          await getAuth().setCustomUserClaims(userId, {
-            ...claims,
-            role:
-              claims.role === "supervisor"
-                ? existingRoles.includes("owner")
-                  ? "owner"
-                  : "guest"
-                : claims.role,
-            roles: existingRoles,
-          });
+          await syncUserClaims(userId, { removeRoles: ["supervisor"] });
         }
       } catch (cleanupErr) {
         console.warn("[updatePropertyStaffStatus] User role cleanup warning:", cleanupErr);
@@ -1632,12 +1613,7 @@ export const getSupervisorAssignedProperties = onCall({ region: REGION }, async 
       const existingClaims = callerUser.customClaims || {};
       const existingRoles = Array.isArray(existingClaims.roles) ? (existingClaims.roles as string[]) : [];
       if (!existingRoles.includes("supervisor")) {
-        const updatedRoles = Array.from(new Set([...existingRoles, "supervisor"]));
-        await getAuth().setCustomUserClaims(callerUid, {
-          ...existingClaims,
-          role: existingClaims.role === "owner" ? "owner" : "supervisor",
-          roles: updatedRoles,
-        });
+        await syncUserClaims(callerUid, { addRoles: ["supervisor", "guest"] });
       }
     } catch (e) {
       console.warn("[getSupervisorAssignedProperties] Role self-heal notice:", e);

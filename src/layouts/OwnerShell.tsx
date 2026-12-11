@@ -1,9 +1,10 @@
 import { useAuth } from "@/features/auth/AuthProvider";
+import { getConfiguredAppOrigins, getCurrentAppKey } from "@/lib/domainConfig";
 import { isStaffRole } from "@/lib/roles";
-import { signOutUser } from "@/services/authService";
+import { navigateToApplication, signOutAcrossApplications } from "@/services/sessionService";
 import { NotificationCenter } from "@/components/NotificationCenter";
 import { getSupervisorAssignedProperties } from "@/services/propertyStaffService";
-import { isNativePlatform } from "@/platform";
+import { isNativePlatform, openExternalUrl } from "@/platform";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, useNavigate, useLocation } from "react-router-dom";
 import {
@@ -48,31 +49,89 @@ export const hostNavigation: OwnerNavItem[] = [
   { label: "Earnings", to: "/host/earnings", icon: Coins, section: "Host Management" },
   { label: "Reports", to: "/host/reports", icon: BarChart3, section: "Host Management" },
   { label: "Coupons", to: "/host/coupons", icon: Ticket, section: "Host Management" },
-  { label: "Subscription", to: "/host/subscription", icon: CreditCard, section: "Host Management", badge: "0% Comm" },
+  {
+    label: "Subscription",
+    to: "/host/subscription",
+    icon: CreditCard,
+    section: "Host Management",
+    badge: "0% Comm",
+  },
   { label: "Staff & Access", to: "/host/staff", icon: Users, section: "Host Management" },
-  { label: "Approval Requests", to: "/host/approvals", icon: FileCheck2, section: "Host Management" },
+  {
+    label: "Approval Requests",
+    to: "/host/approvals",
+    icon: FileCheck2,
+    section: "Host Management",
+  },
   { label: "My Profile", to: "/account/profile", icon: User, section: "Account & Guest" },
   { label: "Wishlist", to: "/account/wishlist", icon: Heart, section: "Account & Guest" },
-  { label: "Personal Bookings", to: "/account/bookings", icon: BookmarkCheck, section: "Account & Guest" },
+  {
+    label: "Personal Bookings",
+    to: "/account/bookings",
+    icon: BookmarkCheck,
+    section: "Account & Guest",
+  },
 ];
 
 export const supervisorNavigation: OwnerNavItem[] = [
-  { label: "Dashboard", to: "/host/dashboard", icon: LayoutDashboard, section: "Supervisor Operations" },
-  { label: "My Properties", to: "/host/properties", icon: Building2, section: "Supervisor Operations" },
-  { label: "Bookings", to: "/host/bookings", icon: CalendarCheck2, section: "Supervisor Operations" },
+  {
+    label: "Dashboard",
+    to: "/host/dashboard",
+    icon: LayoutDashboard,
+    section: "Supervisor Operations",
+  },
+  {
+    label: "My Properties",
+    to: "/host/properties",
+    icon: Building2,
+    section: "Supervisor Operations",
+  },
+  {
+    label: "Bookings",
+    to: "/host/bookings",
+    icon: CalendarCheck2,
+    section: "Supervisor Operations",
+  },
   { label: "Calendar", to: "/host/calendar", icon: Calendar, section: "Supervisor Operations" },
-  { label: "Approval Requests", to: "/host/approvals", icon: FileCheck2, section: "Supervisor Operations" },
+  {
+    label: "Approval Requests",
+    to: "/host/approvals",
+    icon: FileCheck2,
+    section: "Supervisor Operations",
+  },
   { label: "My Profile", to: "/account/profile", icon: User, section: "Account & Guest" },
   { label: "Wishlist", to: "/account/wishlist", icon: Heart, section: "Account & Guest" },
-  { label: "Personal Bookings", to: "/account/bookings", icon: BookmarkCheck, section: "Account & Guest" },
+  {
+    label: "Personal Bookings",
+    to: "/account/bookings",
+    icon: BookmarkCheck,
+    section: "Account & Guest",
+  },
 ];
 
 export const guestNavigation: OwnerNavItem[] = [
   { label: "My Profile", to: "/account/profile", icon: User, section: "My Account" },
   { label: "Wishlist", to: "/account/wishlist", icon: Heart, section: "My Account" },
-  { label: "Personal Bookings", to: "/account/bookings", icon: BookmarkCheck, section: "My Account" },
-  { label: "Become a Host", to: "/host/onboarding", icon: Building2, section: "Host on StayCo", badge: "60-Day Trial" },
-  { label: "Pricing & Plans", to: "/pricing", icon: CreditCard, section: "Host on StayCo", badge: "0% Comm" },
+  {
+    label: "Personal Bookings",
+    to: "/account/bookings",
+    icon: BookmarkCheck,
+    section: "My Account",
+  },
+  {
+    label: "Become a Host",
+    to: "/host/onboarding",
+    icon: Building2,
+    section: "Host on StayCo",
+    badge: "60-Day Trial",
+  },
+  {
+    label: "Pricing & Plans",
+    to: "/pricing",
+    icon: CreditCard,
+    section: "Host on StayCo",
+    badge: "0% Comm",
+  },
   { label: "Host Program Info", to: "/host", icon: Sparkles, section: "Host on StayCo" },
 ];
 
@@ -101,9 +160,22 @@ export function OwnerShell({
   const searchContainerRef = useRef<HTMLDivElement>(null);
 
   const isStaff = roles.some(isStaffRole);
+  const currentApp = getCurrentAppKey();
   const isSupervisorWorkspace = location.pathname.startsWith("/supervisor");
+
+  const openGuestOrAdminPath = (targetApp: "guest" | "admin", targetPath: string) => {
+    setMobileMenuOpen(false);
+    setAccountMenuOpen(false);
+    if (isNativePlatform() && currentApp === "host") {
+      void openExternalUrl(`${getConfiguredAppOrigins()[targetApp]}${targetPath}`);
+      return;
+    }
+    void navigateToApplication(targetApp, targetPath, (to) => navigate(to));
+  };
   const [hasSupervisorAssignment, setHasSupervisorAssignment] = useState(() => {
-    return typeof window !== "undefined" && sessionStorage.getItem("stayco_has_supervisor") === "true";
+    return (
+      typeof window !== "undefined" && sessionStorage.getItem("stayco_has_supervisor") === "true"
+    );
   });
   const [supervisorName, setSupervisorName] = useState(() => {
     return (typeof window !== "undefined" && sessionStorage.getItem("stayco_staff_name")) || "";
@@ -133,7 +205,8 @@ export function OwnerShell({
     };
   }, [user, roles]);
 
-  const isSupervisor = roles.includes("supervisor") || hasSupervisorAssignment || isSupervisorWorkspace;
+  const isSupervisor =
+    roles.includes("supervisor") || hasSupervisorAssignment || isSupervisorWorkspace;
   const isHost = roles.includes("owner");
 
   const currentSections = useMemo(() => {
@@ -214,7 +287,7 @@ export function OwnerShell({
       {/* Top Navigation Bar */}
       <header className="safe-area-top min-h-16 shrink-0 z-40 flex w-full items-center justify-between border-b border-slate-200 bg-white/95 px-4 backdrop-blur-md lg:px-6">
         <div className="flex items-center gap-2.5">
-          {isNativePlatform() ? (
+          {isNativePlatform() && currentApp !== "host" ? (
             <Link
               to="/"
               aria-label="Back to StayCo Home"
@@ -270,8 +343,8 @@ export function OwnerShell({
                 isHost
                   ? "Search host portal sections..."
                   : isSupervisor
-                  ? "Search supervisor operations..."
-                  : "Search account sections..."
+                    ? "Search supervisor operations..."
+                    : "Search account sections..."
               }
               className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2 pl-10 pr-4 text-xs font-medium text-slate-800 placeholder:text-slate-400 transition hover:bg-slate-100/70 focus:border-[#1b2e4b] focus:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]/20"
             />
@@ -343,32 +416,41 @@ export function OwnerShell({
           ) : null}
 
           {/* Storefront Link */}
-          <Link
-            to="/"
+          <button
+            type="button"
+            onClick={() => openGuestOrAdminPath("guest", "/")}
             className="hidden items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-xs transition hover:bg-slate-50 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] sm:inline-flex"
             title="View public guest storefront"
           >
             <span>Storefront</span>
             <ExternalLink className="h-3.5 w-3.5 text-slate-400" />
-          </Link>
+          </button>
 
           {/* Environment / Verified Host / Supervisor Badge */}
-          <div className={`hidden items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold md:flex ${
-            isHost
-              ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-              : isSupervisor
-              ? "border-blue-200 bg-blue-50 text-blue-700"
-              : "border-slate-200 bg-slate-50 text-slate-700"
-          }`}>
+          <div
+            className={`hidden items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold md:flex ${
+              isHost
+                ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                : isSupervisor
+                  ? "border-blue-200 bg-blue-50 text-blue-700"
+                  : "border-slate-200 bg-slate-50 text-slate-700"
+            }`}
+          >
             <span className="relative flex h-2 w-2">
-              <span className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-75 ${
-                isHost ? "bg-emerald-400" : isSupervisor ? "bg-blue-400" : "bg-slate-400"
-              }`}></span>
-              <span className={`relative inline-flex h-2 w-2 rounded-full ${
-                isHost ? "bg-emerald-500" : isSupervisor ? "bg-blue-500" : "bg-slate-500"
-              }`}></span>
+              <span
+                className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-75 ${
+                  isHost ? "bg-emerald-400" : isSupervisor ? "bg-blue-400" : "bg-slate-400"
+                }`}
+              ></span>
+              <span
+                className={`relative inline-flex h-2 w-2 rounded-full ${
+                  isHost ? "bg-emerald-500" : isSupervisor ? "bg-blue-500" : "bg-slate-500"
+                }`}
+              ></span>
             </span>
-            <span>{isHost ? "Verified Host" : isSupervisor ? "Property Supervisor" : "Guest Account"}</span>
+            <span>
+              {isHost ? "Verified Host" : isSupervisor ? "Property Supervisor" : "Guest Account"}
+            </span>
           </div>
 
           {/* Notification Center */}
@@ -390,10 +472,16 @@ export function OwnerShell({
                 <p className="max-w-[120px] truncate text-xs font-semibold text-slate-900">
                   {userDisplayName}
                 </p>
-                <p className={`text-[10px] font-medium ${
-                  isHost ? "text-amber-700" : isSupervisor ? "text-blue-700" : "text-slate-500"
-                }`}>
-                  {isHost ? "Verified Host" : isSupervisor ? "Property Supervisor" : "Guest Profile"}
+                <p
+                  className={`text-[10px] font-medium ${
+                    isHost ? "text-amber-700" : isSupervisor ? "text-blue-700" : "text-slate-500"
+                  }`}
+                >
+                  {isHost
+                    ? "Verified Host"
+                    : isSupervisor
+                      ? "Property Supervisor"
+                      : "Guest Profile"}
                 </p>
               </div>
             </button>
@@ -405,50 +493,48 @@ export function OwnerShell({
                 className="absolute right-0 top-[calc(100%+0.5rem)] z-50 w-56 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl transition-all"
               >
                 <div className="border-b border-slate-100 px-3 py-2 sm:hidden">
-                  <p className="truncate text-xs font-semibold text-slate-900">
-                    {userDisplayName}
-                  </p>
+                  <p className="truncate text-xs font-semibold text-slate-900">{userDisplayName}</p>
                   <p className="text-[10px] font-semibold text-amber-700 uppercase tracking-wider">
                     Verified Host
                   </p>
                 </div>
                 <div className="py-1">
-                  <Link
-                    to="/"
+                  <button
+                    type="button"
                     role="menuitem"
-                    onClick={() => setAccountMenuOpen(false)}
-                    className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-100 hover:text-slate-900"
+                    onClick={() => openGuestOrAdminPath("guest", "/")}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-slate-700 transition hover:bg-slate-100 hover:text-slate-900"
                   >
                     <ExternalLink className="h-4 w-4 text-slate-400" />
                     <span>Public Storefront</span>
-                  </Link>
-                  <Link
-                    to="/account/profile"
+                  </button>
+                  <button
+                    type="button"
                     role="menuitem"
-                    onClick={() => setAccountMenuOpen(false)}
-                    className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-100 hover:text-slate-900"
+                    onClick={() => openGuestOrAdminPath("guest", "/account/profile")}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-slate-700 transition hover:bg-slate-100 hover:text-slate-900"
                   >
                     <User className="h-4 w-4 text-slate-400" />
                     <span>My Profile</span>
-                  </Link>
-                  <Link
-                    to="/account/wishlist"
+                  </button>
+                  <button
+                    type="button"
                     role="menuitem"
-                    onClick={() => setAccountMenuOpen(false)}
-                    className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-100 hover:text-slate-900"
+                    onClick={() => openGuestOrAdminPath("guest", "/account/wishlist")}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-slate-700 transition hover:bg-slate-100 hover:text-slate-900"
                   >
                     <Heart className="h-4 w-4 text-rose-500" />
                     <span>Wishlist</span>
-                  </Link>
-                  <Link
-                    to="/account/bookings"
+                  </button>
+                  <button
+                    type="button"
                     role="menuitem"
-                    onClick={() => setAccountMenuOpen(false)}
-                    className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-100 hover:text-slate-900"
+                    onClick={() => openGuestOrAdminPath("guest", "/account/bookings")}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-slate-700 transition hover:bg-slate-100 hover:text-slate-900"
                   >
                     <BookmarkCheck className="h-4 w-4 text-slate-400" />
                     <span>Personal Bookings</span>
-                  </Link>
+                  </button>
                   {isSupervisor && (
                     <Link
                       to="/host/dashboard"
@@ -461,15 +547,15 @@ export function OwnerShell({
                     </Link>
                   )}
                   {isStaff && (
-                    <Link
-                      to="/admin"
+                    <button
+                      type="button"
                       role="menuitem"
-                      onClick={() => setAccountMenuOpen(false)}
-                      className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-blue-700 transition hover:bg-blue-50"
+                      onClick={() => openGuestOrAdminPath("admin", "/admin")}
+                      className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-blue-700 transition hover:bg-blue-50"
                     >
                       <ShieldCheck className="h-4 w-4 text-blue-600" />
                       <span>Staff Admin Console</span>
-                    </Link>
+                    </button>
                   )}
                 </div>
                 <div className="my-1 border-t border-slate-100" />
@@ -477,9 +563,9 @@ export function OwnerShell({
                   type="button"
                   role="menuitem"
                   onClick={() =>
-                    void signOutUser().then(() => {
+                    void signOutAcrossApplications((to) => {
                       setAccountMenuOpen(false);
-                      navigate("/");
+                      navigate(to);
                     })
                   }
                   className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-semibold text-red-600 transition hover:bg-red-50"
@@ -515,7 +601,13 @@ export function OwnerShell({
           {/* Mobile drawer header */}
           <div className="sticky top-0 z-10 flex h-16 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-4 lg:hidden">
             <div className="flex items-center gap-2 font-display text-base font-bold text-[#1b2e4b]">
-              <span>{isHost ? "Host Navigation" : isSupervisor ? "Supervisor Operations" : "Account Navigation"}</span>
+              <span>
+                {isHost
+                  ? "Host Navigation"
+                  : isSupervisor
+                    ? "Supervisor Operations"
+                    : "Account Navigation"}
+              </span>
             </div>
             <button
               type="button"
@@ -529,7 +621,16 @@ export function OwnerShell({
 
           {/* Navigation Items List */}
           <div className="flex-1 px-3 py-4">
-            <nav aria-label={isHost ? "Host navigation" : isSupervisor ? "Supervisor operations" : "Account navigation"} className="space-y-6">
+            <nav
+              aria-label={
+                isHost
+                  ? "Host navigation"
+                  : isSupervisor
+                    ? "Supervisor operations"
+                    : "Account navigation"
+              }
+              className="space-y-6"
+            >
               {currentSections.map((section) => {
                 const items = groupedNavigation.get(section);
                 if (!items || items.length === 0) return null;
@@ -545,6 +646,25 @@ export function OwnerShell({
                         ? currentFull === item.to
                         : location.pathname === item.to;
 
+                      const isCrossAppItem =
+                        currentApp === "host" &&
+                        (item.to.startsWith("/account") || item.to.startsWith("/admin"));
+                      if (isCrossAppItem) {
+                        const targetApp = item.to.startsWith("/admin") ? "admin" : "guest";
+                        return (
+                          <button
+                            key={item.to}
+                            type="button"
+                            onClick={() => openGuestOrAdminPath(targetApp, item.to)}
+                            className="group flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+                          >
+                            <Icon className="h-4 w-4 shrink-0 text-slate-400 transition group-hover:text-slate-600" />
+                            <span className="truncate">{item.label}</span>
+                            <ExternalLink className="ml-auto h-3 w-3 text-slate-400" />
+                          </button>
+                        );
+                      }
+
                       return (
                         <NavLink
                           key={item.to}
@@ -558,18 +678,16 @@ export function OwnerShell({
                         >
                           <Icon
                             className={`h-4 w-4 shrink-0 transition ${
-                              isActive
-                                ? "text-white"
-                                : "text-slate-400 group-hover:text-slate-600"
+                              isActive ? "text-white" : "text-slate-400 group-hover:text-slate-600"
                             }`}
                           />
                           <span className="truncate">{item.label}</span>
                           {item.badge && (
-                            <span className={`ml-auto rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                              isActive
-                                ? "bg-white/20 text-white"
-                                : "bg-slate-100 text-slate-600"
-                            }`}>
+                            <span
+                              className={`ml-auto rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                                isActive ? "bg-white/20 text-white" : "bg-slate-100 text-slate-600"
+                              }`}
+                            >
                               {item.badge}
                             </span>
                           )}
@@ -625,11 +743,7 @@ export function OwnerShell({
             )}
             <button
               type="button"
-              onClick={() =>
-                void signOutUser().then(() => {
-                  navigate("/");
-                })
-              }
+              onClick={() => void signOutAcrossApplications((to) => navigate(to))}
               className="flex w-full items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-red-600 shadow-xs transition hover:bg-red-50 hover:border-red-200"
             >
               <LogOut className="h-4 w-4" />
@@ -642,9 +756,18 @@ export function OwnerShell({
         <main className="flex-1 h-full min-w-0 overflow-y-auto overscroll-contain">
           {/* Breadcrumbs Header */}
           <div className="sticky top-0 z-20 border-b border-slate-200/80 bg-white/95 px-4 py-2.5 backdrop-blur-md lg:px-8">
-            <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs text-slate-500">
+            <nav
+              aria-label="Breadcrumb"
+              className="flex items-center gap-1.5 text-xs text-slate-500"
+            >
               <Link
-                to={isHost ? "/host/dashboard" : isSupervisor ? "/supervisor/operations" : "/account/profile"}
+                to={
+                  isHost
+                    ? "/host/dashboard"
+                    : isSupervisor
+                      ? "/supervisor/operations"
+                      : "/account/profile"
+                }
                 className="font-medium hover:text-[#1b2e4b] transition focus:outline-none focus-visible:ring-1 focus-visible:ring-[#1b2e4b] rounded"
               >
                 {isHost ? "Host Portal" : isSupervisor ? "Operations Portal" : "Account Portal"}

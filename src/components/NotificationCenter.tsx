@@ -31,15 +31,17 @@ export function NotificationCenter({ admin = false }: { admin?: boolean }) {
   const [open, setOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
+  const userId = user?.uid ?? null;
+
   useEffect(() => {
-    if (!firestore || !user) {
-      setItems([]);
+    if (!firestore || !userId) {
+      setItems((prev) => (prev.length ? [] : prev));
       return;
     }
     return onSnapshot(
       query(
         collection(firestore, "notifications"),
-        where("userId", "==", user.uid),
+        where("userId", "==", userId),
         orderBy("createdAt", "desc"),
         limit(20),
       ),
@@ -59,7 +61,7 @@ export function NotificationCenter({ admin = false }: { admin?: boolean }) {
         ),
       () => setItems([]),
     );
-  }, [user]);
+  }, [userId]);
 
   useEffect(() => {
     const close = (event: MouseEvent) => {

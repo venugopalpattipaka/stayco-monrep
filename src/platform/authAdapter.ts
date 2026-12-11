@@ -78,7 +78,8 @@ export async function sendPhoneOtpNative(
             return;
           }
           const smsCode = (event as { smsCode?: string })?.smsCode;
-          const verId = (event as { verificationId?: string })?.verificationId || activeVerificationId;
+          const verId =
+            (event as { verificationId?: string })?.verificationId || activeVerificationId;
           if (verId && smsCode) {
             const cred = PhoneAuthProvider.credential(verId, smsCode);
             const signedIn = await signInWithCredential(auth, cred);

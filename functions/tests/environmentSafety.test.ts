@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  allowedAppOrigins,
+  appSite,
   assertEmailDeliveryAllowed,
   emailDeliveryBlocked,
   emailSite,
+  isAllowedAppOrigin,
 } from "../src/environmentSafety";
 import { defaults, emailActionUrl, renderTemplate } from "../src/mailTemplates";
 
@@ -66,5 +69,37 @@ describe("staging delivery isolation", () => {
     } finally {
       fetchSpy.mockRestore();
     }
+  });
+  it("routes multi-domain email actions to configured app origins and rejects untrusted origins", () => {
+    vi.stubEnv("GCLOUD_PROJECT", "stayco-37344");
+    vi.stubEnv("APP_BASE_URL", "https://stayco.app");
+    vi.stubEnv("GUEST_APP_URL", "https://stayco.app");
+    vi.stubEnv("HOST_APP_URL", "https://host.stayco.app");
+    vi.stubEnv("ADMIN_APP_URL", "https://admin.stayco.app");
+    vi.stubEnv("SUPPORT_APP_URL", "https://support.stayco.app");
+
+    expect(appSite("guest")).toBe("https://stayco.app");
+    expect(appSite("host")).toBe("https://host.stayco.app");
+    expect(appSite("admin")).toBe("https://admin.stayco.app");
+    expect(appSite("support")).toBe("https://support.stayco.app");
+    expect(isAllowedAppOrigin("https://host.stayco.app")).toBe(true);
+    expect(isAllowedAppOrigin("https://evil.stayco.app")).toBe(false);
+    expect(allowedAppOrigins().has("https://www.stayco.app")).toBe(true);
+
+    const hostUrl = emailActionUrl("booking_request", "b1", true);
+    const adminUrl = emailActionUrl("admin_property_submission", "p1");
+    const supportUrl = emailActionUrl("admin_support_query", "t1");
+    const guestUrl = emailActionUrl("booking_confirmed", "b1", false);
+
+    expect(hostUrl).toMatch(/^https:\/\/host\.stayco\.app\/login\?/);
+    expect(adminUrl).toMatch(/^https:\/\/admin\.stayco\.app\/login\?/);
+    expect(supportUrl).toMatch(/^https:\/\/support\.stayco\.app\/login\?/);
+    expect(guestUrl).toMatch(/^https:\/\/stayco\.app\/login\?/);
+
+    expect(() => renderTemplate(defaults.booking_request, {}, hostUrl)).not.toThrow();
+    expect(() => renderTemplate(defaults.admin_support_query, {}, supportUrl)).not.toThrow();
+    expect(() =>
+      renderTemplate(defaults.booking_confirmed, {}, "https://evil.example/login"),
+    ).toThrow("Invalid email destination");
   });
 });

@@ -9,13 +9,25 @@ const siteConfiguration = fs.existsSync(siteConfigurationPath)
   ? JSON.parse(fs.readFileSync(siteConfigurationPath, "utf8"))
   : {};
 
+const VALID_WEB_APPS = new Set(["guest-web", "host-web", "admin-web", "support-web"]);
+const APP_ROLE_MAP: Record<string, string> = {
+  "guest-web": "guest",
+  "host-web": "host",
+  "admin-web": "admin",
+  "support-web": "support",
+};
+
 // Vite config — https://vitejs.dev/config/
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), "");
-  if (
-    mode === "production" &&
-    !/^rzp_live_[A-Za-z0-9]+$/.test(env.VITE_RAZORPAY_KEY_ID ?? "")
-  ) {
+  const rootDir = import.meta.dirname ?? ".";
+  const rawWebApp = process.env.STAYCO_WEB_APP?.trim() || "";
+  const webApp = VALID_WEB_APPS.has(rawWebApp) ? rawWebApp : null;
+  if (rawWebApp && !webApp) {
+    throw new Error(`Invalid STAYCO_WEB_APP "${rawWebApp}".`);
+  }
+  const appRole = webApp ? APP_ROLE_MAP[webApp] : env.VITE_APP_ROLE || "all";
+  if (mode === "production" && !/^rzp_live_[A-Za-z0-9]+$/.test(env.VITE_RAZORPAY_KEY_ID ?? "")) {
     if (process.env.STRICT_PROD_KEYS === "true") {
       throw new Error(
         "Production builds require a live Razorpay public key (VITE_RAZORPAY_KEY_ID=rzp_live_...).",
@@ -29,12 +41,28 @@ export default defineConfig(({ mode }) => {
   const emitSourcemaps = mode === "development";
 
   return {
+    ...(webApp
+      ? {
+          root: path.resolve(rootDir, "apps", webApp),
+          publicDir: path.resolve(rootDir, "public"),
+          envDir: path.resolve(rootDir),
+        }
+      : {}),
+    define: {
+      "import.meta.env.VITE_APP_ROLE": JSON.stringify(appRole),
+    },
     cacheDir:
       process.env.STAYCO_E2E === "true"
-        ? path.join(process.env.TEMP ?? ".vite-e2e", "stayo-vite-e2e")
-        : path.join(process.env.TEMP ?? ".vite", "stayo-vite-dev"),
+        ? path.join(process.env.TEMP ?? ".vite-e2e", `stayo-vite-e2e-${webApp ?? "all"}`)
+        : path.join(process.env.TEMP ?? ".vite", `stayo-vite-dev-${webApp ?? "all"}`),
     base: process.env.FIGMA_PUBLIC_URL ? `${process.env.FIGMA_PUBLIC_URL}/` : "/",
     build: {
+      ...(webApp
+        ? {
+            outDir: path.resolve(rootDir, "dist", webApp),
+            emptyOutDir: true,
+          }
+        : {}),
       chunkSizeWarningLimit: 1000,
       sourcemap: emitSourcemaps ? "inline" : false,
       minify: !emitSourcemaps,
@@ -48,10 +76,7 @@ export default defineConfig(({ mode }) => {
               id.includes("node_modules/scheduler/")
             )
               return "react-vendor";
-            if (
-              id.includes("node_modules/lucide-react/") ||
-              id.includes("node_modules/@tanstack/")
-            )
+            if (id.includes("node_modules/lucide-react/") || id.includes("node_modules/@tanstack/"))
               return "ui-vendor";
             if (id.includes("node_modules/firebase/auth")) return "firebase-auth";
             if (id.includes("node_modules/firebase/firestore")) return "firebase-firestore";
@@ -141,7 +166,8 @@ function figmaSiteConfiguration(config: FigmaSiteConfiguration, mode: string): P
   const bodyStart = config.customScripts?.bodyStart ?? "";
   const bodyEnd = config.customScripts?.bodyEnd ?? "";
   const isProduction = mode === "production";
-  const robotsTxt = config.robots?.index === false && !isProduction ? "User-agent: *\nDisallow: /\n" : "";
+  const robotsTxt =
+    config.robots?.index === false && !isProduction ? "User-agent: *\nDisallow: /\n" : "";
 
   return {
     name: "figma-site-configuration",

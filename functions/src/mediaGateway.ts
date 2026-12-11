@@ -4,6 +4,7 @@ import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
 import { defineSecret } from "firebase-functions/params";
 import { onRequest } from "firebase-functions/https";
+import { allowedAppOrigins } from "./environmentSafety.js";
 
 const r2AccountId = defineSecret("R2_ACCOUNT_ID");
 const r2AccessKeyId = defineSecret("R2_ACCESS_KEY_ID");
@@ -21,12 +22,17 @@ const defaultOrigins = [
 ];
 
 function allowedOrigins() {
-  return new Set(
-    (process.env.MEDIA_ALLOWED_ORIGINS ?? defaultOrigins.join(","))
-      .split(",")
-      .map((origin) => origin.trim().replace(/\/$/, ""))
-      .filter(Boolean),
-  );
+  const configured = (process.env.MEDIA_ALLOWED_ORIGINS ?? defaultOrigins.join(","))
+    .split(",")
+    .map((origin) => origin.trim().replace(/\/$/, ""))
+    .filter(Boolean);
+  let dynamicAppOrigins: string[] = [];
+  try {
+    dynamicAppOrigins = [...allowedAppOrigins()];
+  } catch {
+    dynamicAppOrigins = [];
+  }
+  return new Set([...configured, ...dynamicAppOrigins]);
 }
 
 type ResponseLike = {

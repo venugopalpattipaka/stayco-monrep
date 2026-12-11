@@ -3,12 +3,12 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.planUnitInventory = planUnitInventory;
 exports.setupUnitInventory = setupUnitInventory;
 const node_crypto_1 = require("node:crypto");
-const app_1 = require("firebase-admin/app");
 const firestore_1 = require("firebase-admin/firestore");
 const https_1 = require("firebase-functions/https");
 const zod_1 = require("zod");
 const submittedUnits_js_1 = require("./domain/submittedUnits.js");
 const validation_js_1 = require("./domain/validation.js");
+const environmentSafety_js_1 = require("./environmentSafety.js");
 const unitBookingControl_js_1 = require("./unitBookingControl.js");
 function planUnitInventory(propertyId, property, cancellationPolicy) {
     validation_js_1.documentIdSchema.parse(propertyId);
@@ -57,8 +57,8 @@ function planUnitInventory(propertyId, property, cancellationPolicy) {
 }
 async function setupUnitInventory(db, actorId, propertyId, cancellationPolicy) {
     validation_js_1.documentIdSchema.parse(propertyId);
-    if (((0, app_1.getApp)().options.projectId ?? process.env.GCLOUD_PROJECT) !== "stayo-staging")
-        throw new https_1.HttpsError("failed-precondition", "Inventory setup is restricted to staging.");
+    if (!(0, environmentSafety_js_1.isUnitInventoryEnabled)())
+        throw new https_1.HttpsError("failed-precondition", "Inventory setup is disabled in this environment.");
     return db.runTransaction(async (tx) => {
         const ref = db.doc(`properties/${propertyId}`);
         const property = await tx.get(ref);

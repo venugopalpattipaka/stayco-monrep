@@ -1,13 +1,18 @@
 import { onSchedule } from "firebase-functions/scheduler";
 import { onDocumentCreated } from "firebase-functions/firestore";
 import { onCall, HttpsError } from "firebase-functions/https";
+import { onTaskDispatched } from "firebase-functions/v2/tasks";
 import { getFirestore } from "firebase-admin/firestore";
 import { warn } from "firebase-functions/logger";
 import { allNotificationSecrets } from "./secrets.js";
-import { deliverAllPendingNotifications } from "./notificationService.js";
+import {
+  deliverAllPendingNotifications,
+  processNotificationOutboxItems,
+} from "./notificationService.js";
 import { dispatchMobilePushForNotification } from "./pushProvider.js";
 import { sendBookingWhatsApp } from "./whatsappProvider.js";
 import { sendBookingEmail } from "./emailProvider.js";
+import { appSite } from "../environmentSafety.js";
 import type { BookingNotificationContext, NotificationRecipient } from "./types.js";
 
 const region = "asia-south1";
@@ -45,6 +50,33 @@ export const sendMobilePushOnNotificationCreate = onDocumentCreated(
   },
 );
 
+/** Cloud Tasks worker processing enqueued notification outbox IDs with backoff and concurrency limits */
+export const deliverNotificationTask = onTaskDispatched(
+  {
+    region,
+    secrets: allNotificationSecrets,
+    retryConfig: {
+      maxAttempts: 5,
+      minBackoffSeconds: 15,
+      maxBackoffSeconds: 300,
+    },
+    rateLimits: {
+      maxConcurrentDispatches: 10,
+      maxDispatchesPerSecond: 20,
+    },
+  },
+  async (req) => {
+    const rawIds = Array.isArray((req.data as { recordIds?: unknown })?.recordIds)
+      ? ((req.data as { recordIds: unknown[] }).recordIds as unknown[])
+      : [];
+    const recordIds = rawIds
+      .map((id) => String(id ?? "").trim())
+      .filter((id) => id.length > 0 && id.length <= 160);
+    if (recordIds.length === 0) return;
+    await processNotificationOutboxItems(getFirestore(), recordIds);
+  },
+);
+
 /** Scheduled worker to process pending notification outbox items and retries */
 export const deliverNotificationOutboxJob = onSchedule(
   {
@@ -57,10 +89,30 @@ export const deliverNotificationOutboxJob = onSchedule(
   async () => {
     const db = getFirestore();
     const health = db.doc("systemJobHealth/deliverNotificationOutboxJob");
-    await health.set({ lastStartedAt: new Date().toISOString(), status: "running" }, { merge: true });
+    await health.set(
+      { lastStartedAt: new Date().toISOString(), status: "running" },
+      { merge: true },
+    );
     try {
-      await deliverAllPendingNotifications(db);
-      await health.set({ lastCompletedAt: new Date().toISOString(), status: "completed" }, { merge: true });
+      const summary = await deliverAllPendingNotifications(db);
+      if (summary.failed > 0) {
+        warn("Notification outbox job recorded failed dispatches", {
+          alertType: "notification_outbox_failures",
+          processedCount: summary.processed,
+          succeededCount: summary.succeeded,
+          failedCount: summary.failed,
+        });
+      }
+      await health.set(
+        {
+          lastCompletedAt: new Date().toISOString(),
+          status: "completed",
+          processedCount: summary.processed,
+          succeededCount: summary.succeeded,
+          failedCount: summary.failed,
+        },
+        { merge: true },
+      );
     } catch (err) {
       await health
         .set(
@@ -85,7 +137,10 @@ export const sendTestWhatsAppNotification = onCall(
     }
     const callerRole = String(request.auth.token?.role || "");
     if (!["super_admin", "operations_admin"].includes(callerRole)) {
-      throw new HttpsError("permission-denied", "Admin access is required to send test notifications.");
+      throw new HttpsError(
+        "permission-denied",
+        "Admin access is required to send test notifications.",
+      );
     }
     const phone = String(request.data?.phone || "").trim();
     if (!phone) {
@@ -108,8 +163,19 @@ export const sendTestWhatsAppNotification = onCall(
       guestCount: Number(request.data?.guestCount || 2),
       totalAmountRupees: Number(request.data?.totalAmountRupees || 5000),
       refundAmountRupees: Number(request.data?.refundAmountRupees || 0),
-      paymentStatus: eventType === "booking_confirmed" ? "paid" : eventType === "payment_failed" ? "failed" : "pending",
-      bookingDetailsUrl: "https://stayo-staging.web.app",
+      paymentStatus:
+        eventType === "booking_confirmed"
+          ? "paid"
+          : eventType === "payment_failed"
+            ? "failed"
+            : "pending",
+      bookingDetailsUrl: (() => {
+        try {
+          return appSite("guest");
+        } catch {
+          return "https://stayco.app";
+        }
+      })(),
       supportEmail: "support@staycationinfra.com",
     };
     return await sendBookingWhatsApp(recipient, context, eventType);
@@ -128,7 +194,10 @@ export const sendTestEmailNotification = onCall(
     }
     const callerRole = String(request.auth.token?.role || "");
     if (!["super_admin", "operations_admin"].includes(callerRole)) {
-      throw new HttpsError("permission-denied", "Admin access is required to send test notifications.");
+      throw new HttpsError(
+        "permission-denied",
+        "Admin access is required to send test notifications.",
+      );
     }
     const email = String(request.data?.email || "").trim();
     if (!email) {
@@ -151,11 +220,21 @@ export const sendTestEmailNotification = onCall(
       guestCount: Number(request.data?.guestCount || 2),
       totalAmountRupees: Number(request.data?.totalAmountRupees || 5000),
       refundAmountRupees: Number(request.data?.refundAmountRupees || 0),
-      paymentStatus: eventType === "booking_confirmed" ? "paid" : eventType === "payment_failed" ? "failed" : "pending",
-      bookingDetailsUrl: "https://stayo-staging.web.app",
+      paymentStatus:
+        eventType === "booking_confirmed"
+          ? "paid"
+          : eventType === "payment_failed"
+            ? "failed"
+            : "pending",
+      bookingDetailsUrl: (() => {
+        try {
+          return appSite("guest");
+        } catch {
+          return "https://stayco.app";
+        }
+      })(),
       supportEmail: "support@staycationinfra.com",
     };
     return await sendBookingEmail(recipient, context, eventType);
   },
 );
-

@@ -3,15 +3,17 @@ import { navItems } from "@/data/siteContent";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { useHostWorkspace } from "@/features/auth/useHostWorkspace";
 import { isStaffRole } from "@/lib/roles";
-import { signOutUser } from "@/services/authService";
+import { navigateToApplication, signOutAcrossApplications } from "@/services/sessionService";
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
 
 export function Header() {
-  const { user, roles, permissions, isLoading } = useAuth();
+  const { user, roles, permissions, authorizedApps, isLoading } = useAuth();
   const hasHostWorkspace = useHostWorkspace();
   const isHost = roles.includes("owner") && !roles.some(isStaffRole);
+  const isSupervisor = roles.includes("supervisor") && !isHost && !roles.some(isStaffRole);
   const hasAdminAccess = roles.some(isStaffRole) && permissions.length > 0;
+  const hasSupportAccess = (authorizedApps ?? []).includes("support");
   const showHostWorkspace = hasHostWorkspace && !hasAdminAccess;
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -39,7 +41,10 @@ export function Header() {
     };
   }, []);
   return (
-    <header ref={headerRef} className="safe-area-top sticky top-0 z-40 border-b border-black/5 bg-white/95 backdrop-blur">
+    <header
+      ref={headerRef}
+      className="safe-area-top sticky top-0 z-40 border-b border-black/5 bg-white/95 backdrop-blur"
+    >
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-6 px-4 sm:px-6">
         <NavLink
           to="/"
@@ -69,18 +74,19 @@ export function Header() {
             </NavLink>
           ))}
           {hasAdminAccess ? (
-            <NavLink
-              to="/admin"
-              className={({ isActive }) =>
-                `focus-ring rounded-full px-4 py-2 text-sm font-semibold transition ${
-                  isActive
-                    ? "bg-[var(--color-navy)] !text-white"
-                    : "border border-[var(--color-border-strong)] text-[var(--color-navy)] hover:bg-[var(--color-surface)]"
-                }`
+            <button
+              type="button"
+              onClick={() =>
+                void navigateToApplication(
+                  (authorizedApps ?? []).includes("admin") ? "admin" : "support",
+                  (authorizedApps ?? []).includes("admin") ? "/admin" : "/admin/support",
+                  (to) => navigate(to),
+                )
               }
+              className="focus-ring rounded-full border border-[var(--color-border-strong)] px-4 py-2 text-sm font-semibold text-[var(--color-navy)] transition hover:bg-[var(--color-surface)]"
             >
-              Admin
-            </NavLink>
+              {(authorizedApps ?? []).includes("admin") ? "Admin" : "Support"}
+            </button>
           ) : null}
           {user ? <NotificationCenter /> : null}
           {!isLoading && user ? (
@@ -111,56 +117,87 @@ export function Header() {
                 >
                   {(isHost
                     ? [
-                        ["Home", "/"],
-                        ["Dashboard", "/host/dashboard"],
-                        ["My Properties", "/host/properties"],
-                        ["Bookings", "/host/bookings"],
-                        ["Staff & Access", "/host/staff"],
-                        ["Staff Approvals", "/host/approvals"],
-                        ["Supervisor Operations", "/host/dashboard"],
-                        ["Calendar", "/host/calendar"],
-                        ["Earnings", "/host/earnings"],
-                        ["Reports", "/host/reports"],
-                        ["Coupons", "/host/coupons"],
-                        ["Subscription", "/host/subscription"],
-                        ["Profile", "/account/profile"],
-                        ["Wishlist", "/account/wishlist"],
+                        { label: "Home", to: "/", app: "guest" as const },
+                        { label: "Host Dashboard", to: "/host/dashboard", app: "host" as const },
+                        { label: "My Properties", to: "/host/properties", app: "host" as const },
+                        { label: "Bookings", to: "/host/bookings", app: "host" as const },
+                        { label: "Staff & Access", to: "/host/staff", app: "host" as const },
+                        { label: "Staff Approvals", to: "/host/approvals", app: "host" as const },
+                        { label: "Calendar", to: "/host/calendar", app: "host" as const },
+                        { label: "Earnings", to: "/host/earnings", app: "host" as const },
+                        { label: "Reports", to: "/host/reports", app: "host" as const },
+                        { label: "Coupons", to: "/host/coupons", app: "host" as const },
+                        { label: "Subscription", to: "/host/subscription", app: "host" as const },
+                        { label: "Profile", to: "/account/profile", app: "guest" as const },
+                        { label: "Wishlist", to: "/account/wishlist", app: "guest" as const },
                       ]
-                    : hasHostWorkspace
+                    : isSupervisor
                       ? [
-                          ["Home", "/"],
-                          ["Supervisor Operations", "/host/dashboard"],
-                          ["My Properties", "/account/properties"],
-                          ["Profile", "/account/profile"],
-                          ["Wishlist", "/account/wishlist"],
-                          ["Bookings", "/account/bookings"],
+                          { label: "Home", to: "/", app: "guest" as const },
+                          {
+                            label: "Supervisor Operations",
+                            to: "/host/dashboard",
+                            app: "host" as const,
+                          },
+                          { label: "Profile", to: "/account/profile", app: "guest" as const },
+                          { label: "Wishlist", to: "/account/wishlist", app: "guest" as const },
+                          { label: "Bookings", to: "/account/bookings", app: "guest" as const },
                         ]
-                      : [
-                          ["Home", "/"],
-                          ["Supervisor Operations", "/host/dashboard"],
-                          ["Profile", "/account/profile"],
-                          ["Wishlist", "/account/wishlist"],
-                          ["Bookings", "/account/bookings"],
-                        ]
-                  ).map(([label, to]) => (
-                    <Link
-                      key={to}
-                      to={to}
+                      : hasHostWorkspace
+                        ? [
+                            { label: "Home", to: "/", app: "guest" as const },
+                            {
+                              label: "My Properties",
+                              to: "/account/properties",
+                              app: "guest" as const,
+                            },
+                            { label: "Profile", to: "/account/profile", app: "guest" as const },
+                            { label: "Wishlist", to: "/account/wishlist", app: "guest" as const },
+                            { label: "Bookings", to: "/account/bookings", app: "guest" as const },
+                          ]
+                        : [
+                            { label: "Home", to: "/", app: "guest" as const },
+                            { label: "Profile", to: "/account/profile", app: "guest" as const },
+                            { label: "Wishlist", to: "/account/wishlist", app: "guest" as const },
+                            { label: "Bookings", to: "/account/bookings", app: "guest" as const },
+                          ]
+                  ).map((item) => (
+                    <button
+                      key={`${item.app}:${item.to}:${item.label}`}
+                      type="button"
                       role="menuitem"
-                      onClick={() => setAccountMenuOpen(false)}
-                      className="focus-ring block rounded-xl px-3 py-2 text-sm font-semibold text-[var(--color-navy)] hover:bg-[var(--color-surface)]"
+                      onClick={() => {
+                        setAccountMenuOpen(false);
+                        void navigateToApplication(item.app, item.to, (to) => navigate(to));
+                      }}
+                      className="focus-ring block w-full rounded-xl px-3 py-2 text-left text-sm font-semibold text-[var(--color-navy)] hover:bg-[var(--color-surface)]"
                     >
-                      {label}
-                    </Link>
+                      {item.label}
+                    </button>
                   ))}
+                  {hasSupportAccess ? (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setAccountMenuOpen(false);
+                        void navigateToApplication("support", "/admin/support", (to) =>
+                          navigate(to),
+                        );
+                      }}
+                      className="focus-ring block w-full rounded-xl px-3 py-2 text-left text-sm font-semibold text-[var(--color-navy)] hover:bg-[var(--color-surface)]"
+                    >
+                      Support Desk
+                    </button>
+                  ) : null}
                   <div className="my-1 border-t border-[var(--color-border)]" />
                   <button
                     type="button"
                     role="menuitem"
                     onClick={() =>
-                      void signOutUser().then(() => {
+                      void signOutAcrossApplications((to) => {
                         setAccountMenuOpen(false);
-                        navigate("/");
+                        navigate(to);
                       })
                     }
                     className="focus-ring block w-full rounded-xl px-3 py-2 text-left text-sm font-semibold text-red-700 hover:bg-red-50"
@@ -191,15 +228,26 @@ export function Header() {
             className="focus-ring grid size-11 place-items-center rounded-full border border-[var(--color-border-strong)] text-[var(--color-navy)]"
           >
             <span className="sr-only">Menu</span>
-            <svg viewBox="0 0 24 24" aria-hidden="true" className="h-6 w-6 fill-none stroke-current stroke-2">
-              {mobileMenuOpen ? <path d="m6 6 12 12M18 6 6 18" /> : <path d="M4 7h16M4 12h16M4 17h16" />}
+            <svg
+              viewBox="0 0 24 24"
+              aria-hidden="true"
+              className="h-6 w-6 fill-none stroke-current stroke-2"
+            >
+              {mobileMenuOpen ? (
+                <path d="m6 6 12 12M18 6 6 18" />
+              ) : (
+                <path d="M4 7h16M4 12h16M4 17h16" />
+              )}
             </svg>
           </button>
         </div>
       </div>
 
       {mobileMenuOpen ? (
-        <div id="mobile-menu" className="absolute top-[calc(100%+0.5rem)] right-4 left-auto w-[min(18rem,calc(100vw-2rem))] rounded-2xl border border-[var(--color-border)] bg-white p-3 shadow-xl lg:hidden">
+        <div
+          id="mobile-menu"
+          className="absolute top-[calc(100%+0.5rem)] right-4 left-auto w-[min(18rem,calc(100vw-2rem))] rounded-2xl border border-[var(--color-border)] bg-white p-3 shadow-xl lg:hidden"
+        >
           <nav aria-label="Mobile primary" className="grid gap-1">
             {navItems.map((item) => (
               <NavLink
@@ -214,9 +262,20 @@ export function Header() {
               </NavLink>
             ))}
             {hasAdminAccess ? (
-              <NavLink to="/admin" onClick={() => setMobileMenuOpen(false)} className="focus-ring rounded-xl px-4 py-3 text-sm font-semibold text-[var(--color-navy)] hover:bg-[var(--color-surface)]">
-                Admin
-              </NavLink>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  void navigateToApplication(
+                    (authorizedApps ?? []).includes("admin") ? "admin" : "support",
+                    (authorizedApps ?? []).includes("admin") ? "/admin" : "/admin/support",
+                    (to) => navigate(to),
+                  );
+                }}
+                className="focus-ring rounded-xl px-4 py-3 text-left text-sm font-semibold text-[var(--color-navy)] hover:bg-[var(--color-surface)]"
+              >
+                {(authorizedApps ?? []).includes("admin") ? "Admin" : "Support"}
+              </button>
             ) : null}
             {!isLoading && user ? (
               <>
@@ -228,7 +287,6 @@ export function Header() {
                     ["Bookings", "/host/bookings"],
                     ["Staff & Access", "/host/staff"],
                     ["Staff Approvals", "/host/approvals"],
-                    ["Supervisor Operations", "/host/dashboard"],
                     ["Calendar", "/host/calendar"],
                     ["Earnings", "/host/earnings"],
                     ["Reports", "/host/reports"],
@@ -237,40 +295,76 @@ export function Header() {
                     ["Profile", "/account/profile"],
                     ["Wishlist", "/account/wishlist"],
                   ].map(([label, to]) => (
-                    <NavLink
+                    <button
                       key={to}
-                      to={to}
-                      onClick={() => setMobileMenuOpen(false)}
-                      className={({ isActive }) =>
-                        `focus-ring rounded-xl px-4 py-3 text-sm font-semibold ${isActive ? "bg-[var(--color-navy)] !text-white" : "text-[var(--color-navy)] hover:bg-[var(--color-surface)]"}`
-                      }
+                      type="button"
+                      onClick={() => {
+                        setMobileMenuOpen(false);
+                        void navigateToApplication(
+                          to.startsWith("/host/") ? "host" : "guest",
+                          to,
+                          (dest) => navigate(dest),
+                        );
+                      }}
+                      className="focus-ring rounded-xl px-4 py-3 text-left text-sm font-semibold text-[var(--color-navy)] hover:bg-[var(--color-surface)]"
                     >
                       {label}
-                    </NavLink>
+                    </button>
                   ))
                 ) : (
                   <>
-                    <NavLink to={isHost ? "/host/dashboard" : "/account/profile"} onClick={() => setMobileMenuOpen(false)} className="focus-ring rounded-xl px-4 py-3 text-sm font-semibold text-[var(--color-navy)] hover:bg-[var(--color-surface)]">
-                      {user.displayName?.trim() || (typeof window !== "undefined" && sessionStorage.getItem("stayco_staff_name")) || (isHost ? "Host Partner" : "My Account")}
+                    <NavLink
+                      to={isHost ? "/host/dashboard" : "/account/profile"}
+                      onClick={() => setMobileMenuOpen(false)}
+                      className="focus-ring rounded-xl px-4 py-3 text-sm font-semibold text-[var(--color-navy)] hover:bg-[var(--color-surface)]"
+                    >
+                      {user.displayName?.trim() ||
+                        (typeof window !== "undefined" &&
+                          sessionStorage.getItem("stayco_staff_name")) ||
+                        (isHost ? "Host Partner" : "My Account")}
                     </NavLink>
-                    <NavLink to="/host/dashboard" onClick={() => setMobileMenuOpen(false)} className="focus-ring rounded-xl px-4 py-3 text-sm font-semibold text-emerald-800 hover:bg-emerald-50">
-                      Supervisor Operations
-                    </NavLink>
+                    {isSupervisor ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMobileMenuOpen(false);
+                          void navigateToApplication("host", "/host/dashboard", (to) =>
+                            navigate(to),
+                          );
+                        }}
+                        className="focus-ring rounded-xl px-4 py-3 text-left text-sm font-semibold text-emerald-800 hover:bg-emerald-50"
+                      >
+                        Supervisor Operations
+                      </button>
+                    ) : null}
                   </>
                 )}
-                <NavLink to="/" onClick={() => setMobileMenuOpen(false)} className="focus-ring rounded-xl px-4 py-3 text-sm font-semibold text-[var(--color-navy)] hover:bg-[var(--color-surface)]">
+                <NavLink
+                  to="/"
+                  onClick={() => setMobileMenuOpen(false)}
+                  className="focus-ring rounded-xl px-4 py-3 text-sm font-semibold text-[var(--color-navy)] hover:bg-[var(--color-surface)]"
+                >
                   Home
                 </NavLink>
                 <button
                   type="button"
-                  onClick={() => void signOutUser().then(() => { setMobileMenuOpen(false); navigate("/"); })}
+                  onClick={() =>
+                    void signOutAcrossApplications((to) => {
+                      setMobileMenuOpen(false);
+                      navigate(to);
+                    })
+                  }
                   className="focus-ring rounded-xl px-4 py-3 text-left text-sm font-semibold text-red-700 hover:bg-red-50"
                 >
                   Sign out
                 </button>
               </>
             ) : !isLoading ? (
-              <NavLink to="/login" onClick={() => setMobileMenuOpen(false)} className="focus-ring mt-1 rounded-xl border border-[var(--color-border-strong)] px-4 py-3 text-sm font-semibold text-[var(--color-navy)]">
+              <NavLink
+                to="/login"
+                onClick={() => setMobileMenuOpen(false)}
+                className="focus-ring mt-1 rounded-xl border border-[var(--color-border-strong)] px-4 py-3 text-sm font-semibold text-[var(--color-navy)]"
+              >
                 Sign in
               </NavLink>
             ) : null}

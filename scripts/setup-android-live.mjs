@@ -42,6 +42,10 @@ function detectLanIp() {
 }
 
 function main() {
+  const appArg = (getArg("app") || "guest").toLowerCase();
+  if (appArg !== "guest" && appArg !== "host") {
+    throw new Error(`Unsupported --app='${appArg}'. Expected 'guest' or 'host'.`);
+  }
   const port = getArg("port") || process.env.PORT || "8443";
   let serverUrl = getArg("url") || process.env.CAPACITOR_SERVER_URL || "";
   if (!serverUrl) {
@@ -54,9 +58,14 @@ function main() {
     serverUrl = `http://${ip}:${port}`;
   }
 
-  console.log(`\nConfiguring Capacitor Android live-reload -> ${serverUrl}`);
+  console.log(`\nConfiguring Capacitor Android live-reload (${appArg}) -> ${serverUrl}`);
   const capCli = path.resolve(process.cwd(), "node_modules/@capacitor/cli/bin/capacitor");
-  const childEnv = { ...process.env, CAPACITOR_SERVER_URL: serverUrl };
+  const childEnv = {
+    ...process.env,
+    STAYCO_MOBILE_APP: appArg,
+    VITE_APP_ROLE: appArg,
+    CAPACITOR_SERVER_URL: serverUrl,
+  };
 
   if (fs.existsSync(capCli)) {
     execFileSync(process.execPath, [capCli, "sync", "android"], {
@@ -70,28 +79,35 @@ function main() {
     });
   }
 
+  const gradleTask = appArg === "host" ? "assembleHostStagingDebug" : "assembleGuestStagingDebug";
+  const apkFlavorDir = appArg === "host" ? "hostStaging" : "guestStaging";
+  const apkFileName =
+    appArg === "host" ? "app-host-staging-debug.apk" : "app-guest-staging-debug.apk";
+
   if (hasFlag("apk")) {
     const androidDir = path.resolve(process.cwd(), "android");
     const gradleBin = process.platform === "win32" ? "cmd.exe" : "./gradlew";
     const gradleArgs =
       process.platform === "win32"
-        ? ["/c", "gradlew.bat", "assembleStagingDebug", "--no-daemon"]
-        : ["assembleStagingDebug", "--no-daemon"];
-    console.log("\nBuilding live-reload app-staging-debug.apk...");
+        ? ["/c", "gradlew.bat", gradleTask, "--no-daemon"]
+        : [gradleTask, "--no-daemon"];
+    console.log(`\nBuilding live-reload ${apkFileName}...`);
     execFileSync(gradleBin, gradleArgs, {
       cwd: androidDir,
       stdio: "inherit",
       env: childEnv,
     });
     console.log(
-      "\nLive-reload APK ready: android\\app\\build\\outputs\\apk\\staging\\debug\\app-staging-debug.apk",
+      `\nLive-reload APK ready: android\\app\\build\\outputs\\apk\\${apkFlavorDir}\\debug\\${apkFileName}`,
     );
   }
 
   console.log("\nNext steps:");
   console.log("  1. Keep 'pnpm dev' running on this PC (same Wi-Fi as your phone).");
   console.log("  2. Install the APK on your phone once; edits in src/ will auto-reload!");
-  console.log("  3. Run 'pnpm build:mobile:staging' later to switch back to standalone APK mode.\n");
+  console.log(
+    `  3. Run 'pnpm build:${appArg}:mobile:staging' later to switch back to standalone APK mode.\n`,
+  );
 }
 
 main();
