@@ -15,7 +15,23 @@ const mocks = vi.hoisted(() => {
   const signInWithGoogle = vi.fn().mockResolvedValue({
     uid: "google-user-123",
   });
-  return { sendEmailOtp, sendPhoneSignUpCode, verifyEmailOtp, signInWithGoogle };
+  const resetPhoneVerifier = vi.fn();
+  let challengeListener: ((visible: boolean) => void) | null = null;
+  const subscribePhoneVerificationPrompt = vi.fn((cb: (visible: boolean) => void) => {
+    challengeListener = cb;
+    return () => {
+      if (challengeListener === cb) challengeListener = null;
+    };
+  });
+  return {
+    sendEmailOtp,
+    sendPhoneSignUpCode,
+    verifyEmailOtp,
+    signInWithGoogle,
+    resetPhoneVerifier,
+    subscribePhoneVerificationPrompt,
+    emitChallenge: (visible: boolean) => challengeListener?.(visible),
+  };
 });
 
 vi.mock("@/features/auth/AuthProvider", () => ({
@@ -38,6 +54,8 @@ vi.mock("@/services/authService", () => ({
   sendPhoneSignUpCode: mocks.sendPhoneSignUpCode,
   verifyEmailOtp: mocks.verifyEmailOtp,
   signInWithGoogle: mocks.signInWithGoogle,
+  resetPhoneVerifier: mocks.resetPhoneVerifier,
+  subscribePhoneVerificationPrompt: mocks.subscribePhoneVerificationPrompt,
   readableAuthError: (e: any) => (e instanceof Error ? e.message : "Error"),
 }));
 
@@ -196,5 +214,22 @@ describe("LoginPage", () => {
     });
 
     expect(await screen.findByText(/enter the 6-digit code/i)).toBeDefined();
+  });
+
+  it("shows interactive security check guidance when reCAPTCHA fallback activates and resets on tab switch", async () => {
+    render(
+      createElement(
+        MemoryRouter,
+        { initialEntries: ["/login"] },
+        createElement(LoginPage),
+      ),
+    );
+
+    mocks.emitChallenge(true);
+    expect(await screen.findByText(/check below to send your SMS code/i)).toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: /^email$/i }));
+    expect(mocks.resetPhoneVerifier).toHaveBeenCalledWith("phone-recaptcha");
+    expect(screen.queryByText(/check below to send your SMS code/i)).toBeNull();
   });
 });

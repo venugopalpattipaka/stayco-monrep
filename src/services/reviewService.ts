@@ -94,6 +94,7 @@ export async function getPropertyGuestReviews(
     const q = query(
       collection(firestore, "reviews"),
       where("propertyId", "==", propertyId),
+      where("status", "==", "approved"),
     );
     const snap = await getDocs(q);
     const reviews: GuestReview[] = [];

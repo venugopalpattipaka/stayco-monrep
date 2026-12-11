@@ -72,10 +72,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return;
     }
     const auth = firebaseAuth;
+    let disposed = false;
+    let authEventSeq = 0;
     let unsubscribe: Unsubscribe = () => undefined;
     void setPersistence(auth, browserLocalPersistence).finally(() => {
+      if (disposed) return;
       unsubscribe = onIdTokenChanged(auth, async (user) => {
+        const eventSeq = ++authEventSeq;
         if (!user) {
+          if (disposed || eventSeq !== authEventSeq) return;
           setState({
             user: null,
             role: null,
@@ -89,6 +94,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
 
         const cachedClaims = await user.getIdTokenResult(false).catch(() => null);
+        if (disposed || eventSeq !== authEventSeq) return;
         // Only force network token refresh if restoring a stale session (> 5 minutes old)
         const isFreshToken =
           cachedClaims && Date.now() - Date.parse(cachedClaims.issuedAtTime) < 300_000;
@@ -96,6 +102,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           isFreshToken || !cachedClaims
             ? cachedClaims
             : await user.getIdTokenResult(true).catch(() => cachedClaims);
+        if (disposed || eventSeq !== authEventSeq) return;
 
         const claimedRoles = Array.isArray(claims?.claims.roles)
           ? claims!.claims.roles
@@ -127,6 +134,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               ).catch(() => null)
             : Promise.resolve(null),
         ]);
+        if (disposed || eventSeq !== authEventSeq) return;
 
         let configuredPermissions: StaffPermission[] =
           staffRole && staffRoles.includes(staffRole as (typeof staffRoles)[number])
@@ -179,7 +187,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         });
       });
     });
-    return () => unsubscribe();
+    return () => {
+      disposed = true;
+      unsubscribe();
+    };
   }, []);
   return (
     <AuthContext.Provider value={{ ...state, refreshProfileCompletion }}>

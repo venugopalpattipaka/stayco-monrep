@@ -13,10 +13,14 @@ import { validateSearchDateRange } from "@/services/availabilityService";
 import { getCurrentCoordinates, isNativePlatform } from "@/platform";
 import { useEffect, useRef, useState } from "react";
 
+import type { DocumentSnapshot } from "firebase/firestore";
+
 type SearchState = {
   data: Property[];
   error: string | null;
   isLoading: boolean;
+  isLoadingMore: boolean;
+  hasMore: boolean;
   notice: string | null;
   blockedCount: number;
   blockedProperties: { id: string; title: string; location: string }[];
@@ -25,6 +29,8 @@ const initialState: SearchState = {
   data: [],
   error: null,
   isLoading: true,
+  isLoadingMore: false,
+  hasMore: false,
   notice: null,
   blockedCount: 0,
   blockedProperties: [],
@@ -87,10 +93,13 @@ function cachedSearch(filters: SearchFilters) {
 }
 
 function withSearchTimeout<T>(promise: Promise<T>) {
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
   return Promise.race([
-    promise,
+    promise.finally(() => {
+      if (timeoutId !== undefined) clearTimeout(timeoutId);
+    }),
     new Promise<T>((_, reject) => {
-      window.setTimeout(
+      timeoutId = setTimeout(
         () => reject(new Error("Search is taking longer than expected. Please try again.")),
         searchTimeoutMs,
       );
@@ -103,6 +112,8 @@ export function usePropertySearch(filters: SearchFilters) {
   const [guestCoordinates, setGuestCoordinates] = useState<Coordinates | null>(null);
   const [locationMessage, setLocationMessage] = useState<string | null>(null);
   const locationRequest = useRef(0);
+  const cursorRef = useRef<DocumentSnapshot | null>(null);
+  const itemsRef = useRef<Map<string, Property>>(new Map());
 
   useEffect(() => {
     const request = ++locationRequest.current;
@@ -136,6 +147,8 @@ export function usePropertySearch(filters: SearchFilters) {
         data: [],
         error: dateError ?? "Guest count must be at least one.",
         isLoading: false,
+        isLoadingMore: false,
+        hasMore: false,
         notice: null,
         blockedCount: 0,
         blockedProperties: [],
@@ -144,9 +157,11 @@ export function usePropertySearch(filters: SearchFilters) {
         active = false;
       };
     }
-    setState((current) => ({ ...current, isLoading: true, error: null }));
+    cursorRef.current = null;
+    itemsRef.current = new Map();
+    setState((current) => ({ ...current, isLoading: true, isLoadingMore: false, error: null }));
     const load = async () => {
-      const items = new Map<string, Property>();
+      const items = itemsRef.current;
       const startedAt = performance.now();
       const result = await withSearchTimeout(cachedSearch(filters));
       console.info("[search.performance]", {
@@ -156,6 +171,7 @@ export function usePropertySearch(filters: SearchFilters) {
         blockedCount: result.blockedCount ?? 0,
       });
       if (!active) return;
+      cursorRef.current = result.cursor ?? null;
       result.items.forEach((item) => items.set(item.id, item));
       const candidates = [...items.values()];
       const destination = filters.destination.trim();
@@ -228,7 +244,17 @@ export function usePropertySearch(filters: SearchFilters) {
         }
       }
 
-      if (active) setState({ data, error: null, isLoading: false, notice, blockedCount, blockedProperties: blockedProps });
+      if (active)
+        setState({
+          data,
+          error: null,
+          isLoading: false,
+          isLoadingMore: false,
+          hasMore: Boolean(result.cursor),
+          notice,
+          blockedCount,
+          blockedProperties: blockedProps,
+        });
     };
     load().catch((error: unknown) => {
       if (active)
@@ -237,6 +263,8 @@ export function usePropertySearch(filters: SearchFilters) {
           error:
             error instanceof Error ? error.message : "Something went wrong while loading stays.",
           isLoading: false,
+          isLoadingMore: false,
+          hasMore: false,
           notice: null,
           blockedCount: 0,
           blockedProperties: [],
@@ -246,5 +274,26 @@ export function usePropertySearch(filters: SearchFilters) {
       active = false;
     };
   }, [filters, guestCoordinates]);
-  return { ...state, locationMessage };
+
+  const loadMore = async () => {
+    const currentCursor = cursorRef.current;
+    if (!currentCursor || state.isLoadingMore || state.isLoading) return;
+    setState((prev) => ({ ...prev, isLoadingMore: true }));
+    try {
+      const nextPage = await withSearchTimeout(publicPropertyRepository.search(filters, currentCursor));
+      cursorRef.current = nextPage.cursor ?? null;
+      nextPage.items.forEach((item) => itemsRef.current.set(item.id, item));
+      const merged = [...itemsRef.current.values()];
+      setState((prev) => ({
+        ...prev,
+        data: merged,
+        isLoadingMore: false,
+        hasMore: Boolean(nextPage.cursor),
+      }));
+    } catch {
+      setState((prev) => ({ ...prev, isLoadingMore: false }));
+    }
+  };
+
+  return { ...state, locationMessage, loadMore };
 }

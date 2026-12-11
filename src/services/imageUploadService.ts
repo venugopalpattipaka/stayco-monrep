@@ -157,7 +157,10 @@ export async function compressImageClientSide(
         quality,
       );
     };
-    img.onerror = () => resolve(file);
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      resolve(file);
+    };
     img.src = objectUrl;
   });
 }

@@ -13,9 +13,9 @@ import {
   individualCommand,
 } from "@/services/individualBookingService";
 import { httpsCallable } from "firebase/functions";
-import { collection, getDocs, query, where } from "firebase/firestore";
+import { collection, doc, getDoc, getDocs, query, where } from "firebase/firestore";
 import { firebaseFunctions, firestore } from "@/lib/firebase";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Modal } from "@/components/Modal";
 import { publicPropertyRepository } from "@/services/propertyService";
 import { validateCoupon } from "@/services/couponService";
@@ -179,6 +179,39 @@ export function CheckoutPage({
   });
   const [rulesError, setRulesError] = useState("");
   const [rulesRevision, setRulesRevision] = useState(0);
+  const preloadedUnitsRef = useRef<
+    Array<{ id: string; name: string; unitTypeId: string; status: string; maxGuests: number }> | null
+  >(null);
+  useEffect(() => {
+    preloadedUnitsRef.current = null;
+    if (!firestore || !property || params.get("unitId")) return;
+    const isIndividual = Boolean(
+      property.individualUnitBookingEnabled === true ||
+      property.inventoryVersion === 2 ||
+      (property.units && property.units.length > 0),
+    );
+    if (!isIndividual) return;
+    let active = true;
+    const ids = Array.from(
+      new Set([property.id, propertyId, property.slug].filter((id): id is string => Boolean(id))),
+    );
+    if (!ids.length) return;
+    void getDocs(query(collection(firestore, "propertyUnits"), where("propertyId", "in", ids)))
+      .then((snap) => {
+        if (!active || snap.empty) return;
+        preloadedUnitsRef.current = snap.docs.map((d) => ({
+          id: d.id,
+          name: String(d.get("name") ?? d.get("unitName") ?? ""),
+          unitTypeId: String(d.get("unitTypeId") ?? d.id),
+          status: String(d.get("status") ?? "available"),
+          maxGuests: Number(d.get("maxGuests") ?? 2),
+        }));
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [property, propertyId, params]);
   useEffect(() => {
     let active = true;
     if (bookingMode === "instant") {
@@ -229,6 +262,56 @@ export function CheckoutPage({
     }
     return created;
   });
+
+  // On native mobile, recover if the app returns from an external UPI intent or OS pause
+  // after the Razorpay webhook already settled the booking in Firestore.
+  useEffect(() => {
+    if (!isNativePlatform() || !firestore) return;
+    let active = true;
+    let listenerHandle: { remove: () => Promise<void> } | null = null;
+    const checkPendingPayment = async () => {
+      try {
+        const raw = getSessionMirror("stayco-pending-payment");
+        if (!raw) return;
+        const pending = JSON.parse(raw) as { bookingId?: string; createdAt?: number };
+        if (
+          !pending?.bookingId ||
+          !pending.createdAt ||
+          Date.now() - pending.createdAt > 20 * 60 * 1000
+        ) {
+          removeSessionMirror("stayco-pending-payment");
+          return;
+        }
+        const snap = await getDoc(doc(firestore!, "bookings", pending.bookingId));
+        if (!active || !snap.exists()) return;
+        const st = String(snap.data()?.status ?? "");
+        if (["confirmed", "refund_pending", "checked_in"].includes(st)) {
+          removeSessionMirror("stayco-pending-payment");
+          navigate(`/booking/${pending.bookingId}`, {
+            replace: true,
+            state: { paymentStatus: st },
+          });
+        }
+      } catch {
+        // ignore transient resume read failures
+      }
+    };
+    void import("@capacitor/app")
+      .then(({ App }) =>
+        App.addListener("appStateChange", ({ isActive }) => {
+          if (isActive && active) void checkPendingPayment();
+        }),
+      )
+      .then((handle) => {
+        if (active) listenerHandle = handle;
+        else void handle.remove();
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+      if (listenerHandle) void listenerHandle.remove();
+    };
+  }, [navigate]);
 
   function rotateRequestKey(): string {
     const key = `stayco-unit-checkout:${propertyId}:${params.toString()}`;
@@ -466,26 +549,31 @@ export function CheckoutPage({
           !isValidId(unitId) ||
           multiUnitSelections.some((s) => !isValidId(s.unitId)))
       ) {
-        // 1. Direct Firestore resolution for propertyUnits
+        // 1. Direct Firestore resolution for propertyUnits (reuses background preload when available)
         if (firestore) {
           try {
-            const propertyIdQuery = [canonicalPropertyId, propertyId, property?.slug].filter(
-              (id): id is string => Boolean(id) && typeof id === "string",
-            );
-            const unitsSnap = await getDocs(
-              query(
-                collection(firestore, "propertyUnits"),
-                where("propertyId", "in", propertyIdQuery),
-              ),
-            );
-            if (!unitsSnap.empty) {
-              const liveUnits = unitsSnap.docs.map((d) => ({
-                id: d.id,
-                name: String(d.get("name") ?? d.get("unitName") ?? ""),
-                unitTypeId: String(d.get("unitTypeId") ?? d.id),
-                status: String(d.get("status") ?? "available"),
-                maxGuests: Number(d.get("maxGuests") ?? 2),
-              }));
+            let liveUnits = preloadedUnitsRef.current ?? [];
+            if (!liveUnits.length) {
+              const propertyIdQuery = [canonicalPropertyId, propertyId, property?.slug].filter(
+                (id): id is string => Boolean(id) && typeof id === "string",
+              );
+              const unitsSnap = await getDocs(
+                query(
+                  collection(firestore, "propertyUnits"),
+                  where("propertyId", "in", propertyIdQuery),
+                ),
+              );
+              if (!unitsSnap.empty) {
+                liveUnits = unitsSnap.docs.map((d) => ({
+                  id: d.id,
+                  name: String(d.get("name") ?? d.get("unitName") ?? ""),
+                  unitTypeId: String(d.get("unitTypeId") ?? d.id),
+                  status: String(d.get("status") ?? "available"),
+                  maxGuests: Number(d.get("maxGuests") ?? 2),
+                }));
+              }
+            }
+            if (liveUnits.length > 0) {
               const availableUnits = liveUnits.filter((u) => u.status === "available");
               const pool = availableUnits.length > 0 ? availableUnits : liveUnits;
               if (pool.length > 0) {
@@ -683,13 +771,13 @@ export function CheckoutPage({
               msg.includes("Multi-unit booking is not enabled") ||
               msg.includes("Not an individual-unit booking")
             ) {
-              return startBooking(bookingPayload);
+              return startBooking({ ...bookingPayload, idempotencyKey: keyToUse });
             }
             throw individualErr;
           }
         }
         try {
-          return await startBooking(bookingPayload);
+          return await startBooking({ ...bookingPayload, idempotencyKey: keyToUse });
         } catch (bookingErr) {
           const msg = bookingErr instanceof Error ? bookingErr.message : String(bookingErr);
           if (msg.includes("Select an individual unit before booking")) {
@@ -743,6 +831,10 @@ export function CheckoutPage({
       setRulesOpen(false);
 
       const bookingTargetUrl = `/booking/${started.bookingId}`;
+      setSessionMirror(
+        "stayco-pending-payment",
+        JSON.stringify({ bookingId: started.bookingId, propertyId, createdAt: Date.now() }),
+      );
       const checkoutResult = await openRazorpayCheckout(
         {
           bookingId: started.bookingId,
@@ -757,6 +849,7 @@ export function CheckoutPage({
           // Immediately on payment success in Razorpay:
           // Ensure modal is closed, session is cleared, and navigate directly to confirmation!
           setRulesOpen(false);
+          removeSessionMirror("stayco-pending-payment");
           removeSessionMirror(`stayco-unit-checkout:${propertyId}:${params.toString()}`);
           navigate(bookingTargetUrl, {
             replace: true,
@@ -764,6 +857,7 @@ export function CheckoutPage({
           });
         },
       );
+      removeSessionMirror("stayco-pending-payment");
       removeSessionMirror(`stayco-unit-checkout:${propertyId}:${params.toString()}`);
       // Payment flow completed. Navigate to the booking view.
       navigate(bookingTargetUrl, {
@@ -771,6 +865,7 @@ export function CheckoutPage({
         state: { paymentStatus: checkoutResult.status },
       });
     } catch (reason) {
+      removeSessionMirror("stayco-pending-payment");
       const errMessage = reason instanceof Error ? reason.message : "We could not start this booking.";
       const isDismissed =
         errMessage.toLowerCase().includes("cancelled") ||

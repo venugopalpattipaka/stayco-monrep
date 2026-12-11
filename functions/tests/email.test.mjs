@@ -1,5 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+
+process.env.GCLOUD_PROJECT ||= "stayo-staging";
+process.env.APP_BASE_URL ||= "https://stayo-staging.web.app";
 import {
   brevoFailure,
   validateTestRecipient,

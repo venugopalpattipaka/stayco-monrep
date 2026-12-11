@@ -41,6 +41,14 @@ service cloud.firestore {
         && resource.data.approvalStatus == 'approved'
         && resource.data.get('subscriptionRestrictionActive', false) != true;
     }
+    function isBookingParticipant(bookingId) {
+      let b = get(/databases/$(database)/documents/bookings/$(bookingId)).data;
+      return signedIn() && (
+        b.guestId == request.auth.uid
+        || b.ownerId == request.auth.uid
+        || isPropertyStaff(b.propertyId)
+      );
+    }
     function isPublicProperty(propertyId) {
       let p = get(/databases/$(database)/documents/properties/$(propertyId)).data;
       return p.status == 'published'
@@ -50,7 +58,7 @@ service cloud.firestore {
 
     match /users/{userId} {
       allow read: if isSelf(userId) || canManagePlatform();
-      allow create: if isSelf(userId) && request.resource.data.role == 'guest' && !request.resource.data.keys().hasAny(['ownerRecordId', 'guestRecordId']);
+      allow create: if isSelf(userId) && request.resource.data.role == 'guest' && !request.resource.data.keys().hasAny(['ownerRecordId', 'guestRecordId', 'roles', 'staffRecordId', 'status', 'emailVerified']);
       allow update: if isSelf(userId)
         && request.resource.data.role == resource.data.role
         && request.resource.data.status == resource.data.status
@@ -89,8 +97,8 @@ service cloud.firestore {
     }
     match /properties/{id} {
       allow read: if publicProperty() || canReviewProperties() || (isOwner() && resource.data.ownerId == request.auth.uid) || isPropertyStaff(id);
-      allow create: if isOwner() && request.resource.data.ownerId == request.auth.uid && request.resource.data.status == 'draft' && !request.resource.data.keys().hasAny(['individualUnitBookingEnabled', 'inventoryVersion', 'propertyRecordId', 'ownerRecordId']);
-      allow update: if signedIn() && resource.data.ownerId == request.auth.uid && request.resource.data.ownerId == request.auth.uid && resource.data.status in ['draft', 'submitted', 'under_review', 'changes_requested'] && request.resource.data.status in ['draft', 'submitted'] && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['individualUnitBookingEnabled', 'inventoryVersion', 'propertyRecordId', 'ownerRecordId', 'serviceFeePercent', 'taxPercent']);
+      allow create: if isOwner() && request.resource.data.ownerId == request.auth.uid && request.resource.data.status == 'draft' && !request.resource.data.keys().hasAny(['individualUnitBookingEnabled', 'inventoryVersion', 'propertyRecordId', 'ownerRecordId', 'commissionPercent', 'subscriptionStatus', 'subscriptionRestrictionActive', 'subscriptionId', 'trialEndAt', 'approvalStatus', 'adminNote', 'approvedBy', 'approvedAt']);
+      allow update: if signedIn() && resource.data.ownerId == request.auth.uid && request.resource.data.ownerId == request.auth.uid && resource.data.status in ['draft', 'submitted', 'under_review', 'changes_requested'] && request.resource.data.status in ['draft', 'submitted'] && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['individualUnitBookingEnabled', 'inventoryVersion', 'propertyRecordId', 'ownerRecordId', 'serviceFeePercent', 'taxPercent', 'commissionPercent', 'subscriptionStatus', 'subscriptionRestrictionActive', 'subscriptionId', 'trialEndAt', 'approvalStatus', 'adminNote', 'approvedBy', 'approvedAt']);
       allow update: if signedIn() && resource.data.ownerId == request.auth.uid && request.resource.data.ownerId == request.auth.uid
         && resource.data.status in ['approved', 'published']
         && request.resource.data.status == resource.data.status
@@ -120,17 +128,25 @@ service cloud.firestore {
         || isPropertyStaff(resource.data.propertyId);
       allow create: if ownsProperty(request.resource.data.propertyId)
         && request.resource.data.status != 'booked'
+        && request.resource.data.get('bookingId', null) == null
+        && request.resource.data.get('blockReason', null) != 'admin'
         && (legacyInventory(request.resource.data.propertyId)
           || (request.resource.data.unitId is string && ownsAvailabilityUnit(request.resource.data.propertyId, request.resource.data.unitId)));
       allow update: if ownsProperty(resource.data.propertyId)
         && resource.data.status != 'booked'
+        && resource.data.get('bookingId', null) == null
+        && resource.data.get('blockReason', null) != 'admin'
         && request.resource.data.status != 'booked'
+        && request.resource.data.get('bookingId', null) == null
+        && request.resource.data.get('blockReason', null) != 'admin'
         && request.resource.data.propertyId == resource.data.propertyId
         && request.resource.data.unitId == resource.data.unitId
         && (legacyInventory(resource.data.propertyId)
           || ownsAvailabilityUnit(resource.data.propertyId, resource.data.unitId));
       allow delete: if ownsProperty(resource.data.propertyId)
         && resource.data.status != 'booked'
+        && resource.data.get('bookingId', null) == null
+        && resource.data.get('blockReason', null) != 'admin'
         && (legacyInventory(resource.data.propertyId)
           || ownsAvailabilityUnit(resource.data.propertyId, resource.data.unitId));
     }
@@ -145,7 +161,7 @@ service cloud.firestore {
     match /bookingHolds/{id} { allow read: if isSelf(resource.data.guestId) || canOperate(); allow write: if false; }
     // Owner booking queries filter by ownerId. Keep the direct check here so
     // Firestore can prove the query is safe without resolving every property.
-    match /bookings/{id} { allow read: if isSelf(resource.data.guestId) || canOperate() || canSupport() || (isOwner() && resource.data.ownerId == request.auth.uid) || ownsProperty(resource.data.propertyId) || isPropertyStaff(resource.data.propertyId); allow write: if false; }
+    match /bookings/{id} { allow read: if isSelf(resource.data.guestId) || canOperate() || canSupport() || (isOwner() && resource.data.ownerId == request.auth.uid) || ownsProperty(resource.data.propertyId); allow write: if false; }
     match /bookingCheckInCodes/{id} { allow read: if isSelf(resource.data.guestId); allow write: if false; }
     match /bookingEvents/{id} { allow read: if canOperate() || isSelf(resource.data.guestId) || ownsProperty(resource.data.propertyId); allow write: if false; }
     match /payments/{id} { allow read: if isSelf(resource.data.guestId) || canViewFinance(); allow write: if false; }
@@ -183,7 +199,7 @@ service cloud.firestore {
       allow write: if false;
     }
     match /reviews/{id} {
-        allow read: if true;
+        allow read: if resource.data.status == 'approved' || isSelf(resource.data.authorId) || canOperate() || canSupport();
         allow create: if signedIn()
           && request.resource.data.keys().hasOnly(['authorId', 'propertyId', 'bookingId', 'status', 'body', 'createdAt'])
           && request.resource.data.authorId == request.auth.uid
@@ -200,11 +216,25 @@ service cloud.firestore {
         allow update, delete: if false;
       }
     match /bookingMessages/{id} {
-      allow read: if true;
+      allow read: if signedIn() && (
+        isBookingParticipant(resource.data.bookingId)
+        || canOperate()
+        || canSupport()
+      );
       allow create: if signedIn()
+        && request.resource.data.bookingId is string
+        && isBookingParticipant(request.resource.data.bookingId)
         && request.resource.data.text is string
         && request.resource.data.text.size() >= 1
-        && request.resource.data.text.size() <= 2000;
+        && request.resource.data.text.size() <= 2000
+        && (
+          request.resource.data.senderId == request.auth.uid
+          || (
+            request.resource.data.senderRole == 'host'
+            && get(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.guestId == request.auth.uid
+            && request.resource.data.recipientId == request.auth.uid
+          )
+        );
       allow update, delete: if false;
     }
     match /notifications/{id} {

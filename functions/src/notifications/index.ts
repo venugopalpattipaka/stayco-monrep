@@ -56,7 +56,20 @@ export const deliverNotificationOutboxJob = onSchedule(
   },
   async () => {
     const db = getFirestore();
-    await deliverAllPendingNotifications(db);
+    const health = db.doc("systemJobHealth/deliverNotificationOutboxJob");
+    await health.set({ lastStartedAt: new Date().toISOString(), status: "running" }, { merge: true });
+    try {
+      await deliverAllPendingNotifications(db);
+      await health.set({ lastCompletedAt: new Date().toISOString(), status: "completed" }, { merge: true });
+    } catch (err) {
+      await health
+        .set(
+          { status: "failed", lastError: err instanceof Error ? err.message : String(err) },
+          { merge: true },
+        )
+        .catch(() => undefined);
+      throw err;
+    }
   },
 );
 
@@ -67,6 +80,13 @@ export const sendTestWhatsAppNotification = onCall(
     secrets: allNotificationSecrets,
   },
   async (request) => {
+    if (!request.auth) {
+      throw new HttpsError("unauthenticated", "Authentication is required.");
+    }
+    const callerRole = String(request.auth.token?.role || "");
+    if (!["super_admin", "operations_admin"].includes(callerRole)) {
+      throw new HttpsError("permission-denied", "Admin access is required to send test notifications.");
+    }
     const phone = String(request.data?.phone || "").trim();
     if (!phone) {
       throw new HttpsError("invalid-argument", "Phone number is required");
@@ -103,6 +123,13 @@ export const sendTestEmailNotification = onCall(
     secrets: allNotificationSecrets,
   },
   async (request) => {
+    if (!request.auth) {
+      throw new HttpsError("unauthenticated", "Authentication is required.");
+    }
+    const callerRole = String(request.auth.token?.role || "");
+    if (!["super_admin", "operations_admin"].includes(callerRole)) {
+      throw new HttpsError("permission-denied", "Admin access is required to send test notifications.");
+    }
     const email = String(request.data?.email || "").trim();
     if (!email) {
       throw new HttpsError("invalid-argument", "Email address is required");

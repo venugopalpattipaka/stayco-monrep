@@ -24,12 +24,14 @@ function getRazorpayClient() {
 }
 function verifySignature(orderId, paymentId, signature) {
     const secret = process.env.RAZORPAY_KEY_SECRET;
-    if (!secret)
+    if (!secret || !signature)
         return false;
     const expected = (0, node_crypto_1.createHmac)("sha256", secret)
         .update(`${orderId}|${paymentId}`)
         .digest("hex");
-    return expected === signature;
+    const a = Buffer.from(expected, "utf8");
+    const b = Buffer.from(signature, "utf8");
+    return a.length === b.length && (0, node_crypto_1.timingSafeEqual)(a, b);
 }
 // ==========================================
 // 1. Subscription Checkout Initiation
@@ -133,6 +135,11 @@ exports.verifySubscriptionPayment = (0, https_1.onCall)({ region: "asia-south1",
     const rzpPayment = await rzp.payments.fetch(razorpayPaymentId);
     if (rzpPayment.status !== "captured") {
         throw new https_1.HttpsError("failed-precondition", `Payment is in ${rzpPayment.status} status, not captured.`);
+    }
+    const expectedPaise = Math.round(Number(paymentData.totalAmount) * 100);
+    if (Number(rzpPayment.amount) !== expectedPaise ||
+        rzpPayment.currency !== (paymentData.currency || "INR")) {
+        throw new https_1.HttpsError("failed-precondition", "Captured payment amount or currency mismatch.");
     }
     const now = new Date();
     const periodEnd = new Date(now);
@@ -298,9 +305,9 @@ exports.subscriptionAdminOperation = (0, https_1.onCall)({ region: "asia-south1"
         const schema = zod_1.z.object({
             propertyId: zod_1.z.string().min(1),
             adjustmentType: zod_1.z.enum(["extension", "reduction", "custom_date"]),
-            days: zod_1.z.number().int().optional(),
-            customDate: zod_1.z.string().optional(),
-            reason: zod_1.z.string().min(3, "Reason is mandatory for audit trail."),
+            days: zod_1.z.number().int().nullish(),
+            customDate: zod_1.z.string().nullish(),
+            reason: zod_1.z.string().trim().min(3, "Reason is mandatory for audit trail."),
         });
         const parsed = schema.safeParse(request.data);
         if (!parsed.success) {
@@ -329,6 +336,9 @@ exports.subscriptionAdminOperation = (0, https_1.onCall)({ region: "asia-south1"
             if (!customDate)
                 throw new https_1.HttpsError("invalid-argument", "Custom date is required.");
             newTrialEnd = new Date(customDate);
+            if (Number.isNaN(newTrialEnd.getTime())) {
+                throw new https_1.HttpsError("invalid-argument", "Custom date is invalid.");
+            }
         }
         // Update property record
         await propRef.update({
@@ -458,7 +468,9 @@ exports.razorpaySubscriptionWebhook = (0, https_1.onRequest)({ region: "asia-sou
     const expectedSig = (0, node_crypto_1.createHmac)("sha256", secret)
         .update(request.rawBody)
         .digest("hex");
-    if (expectedSig !== signature) {
+    const sigA = Buffer.from(expectedSig, "utf8");
+    const sigB = Buffer.from(signature, "utf8");
+    if (sigA.length !== sigB.length || !(0, node_crypto_1.timingSafeEqual)(sigA, sigB)) {
         response.status(400).send("Invalid webhook signature");
         return;
     }
@@ -480,12 +492,28 @@ exports.razorpaySubscriptionWebhook = (0, https_1.onRequest)({ region: "asia-sou
         const hostId = notes.hostId;
         if (hostId) {
             const subId = `sub_${hostId}`;
+            const subRef = db.collection("hostSubscriptions").doc(subId);
+            const existingSub = (await subRef.get()).data();
+            const paymentRecord = payment?.order_id
+                ? (await db.collection("subscriptionPayments").doc(String(payment.order_id)).get()).data()
+                : undefined;
+            const billingCycle = String(notes.billingCycle || paymentRecord?.billingCycle || existingSub?.billingCycle || "monthly");
             const now = new Date();
             const periodEnd = new Date(now);
-            periodEnd.setMonth(periodEnd.getMonth() + 1);
-            await db.collection("hostSubscriptions").doc(subId).set({
+            if (billingCycle === "annual") {
+                periodEnd.setFullYear(periodEnd.getFullYear() + 1);
+            }
+            else {
+                periodEnd.setMonth(periodEnd.getMonth() + 1);
+            }
+            const existingEndMs = existingSub?.currentPeriodEnd
+                ? Date.parse(String(existingSub.currentPeriodEnd))
+                : 0;
+            const nextPeriodEndIso = existingEndMs > periodEnd.getTime() ? String(existingSub?.currentPeriodEnd) : periodEnd.toISOString();
+            await subRef.set({
                 status: "active",
-                currentPeriodEnd: periodEnd.toISOString(),
+                billingCycle,
+                currentPeriodEnd: nextPeriodEndIso,
                 lastPaymentId: payment?.id,
                 updatedAt: firestore_1.FieldValue.serverTimestamp(),
             }, { merge: true });
@@ -521,56 +549,77 @@ exports.subscriptionTrialRemindersJob = (0, scheduler_1.onSchedule)({
     timeoutSeconds: 300,
 }, async () => {
     const db = (0, firestore_1.getFirestore)();
-    const now = new Date();
-    const trialingSnap = await db
-        .collection("hostSubscriptions")
-        .where("status", "==", "trialing")
-        .get();
-    for (const docSnap of trialingSnap.docs) {
-        const sub = docSnap.data();
-        const trialEndStr = sub.trialEnd || sub.currentPeriodEnd;
-        if (!trialEndStr)
-            continue;
-        const trialEndDate = new Date(trialEndStr);
-        const diffMs = trialEndDate.getTime() - now.getTime();
-        const daysRemaining = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
-        // Reminders at 15, 7, 3, 1 days remaining
-        if ([15, 7, 3, 1].includes(daysRemaining)) {
-            const reminderId = `trial_remind_${docSnap.id}_${daysRemaining}`;
-            const reminderRef = db.collection("notifications").doc(reminderId);
-            const existing = await reminderRef.get();
-            if (!existing.exists) {
-                await reminderRef.set({
-                    recipientId: sub.hostId,
-                    title: `Your StayCo Free Trial has ${daysRemaining} day${daysRemaining === 1 ? "" : "s"} left`,
-                    body: `Keep enjoying 0% booking commission and continuous listing on StayCo. Confirm your subscription now.`,
-                    type: "trial_reminder",
-                    daysRemaining,
+    const health = db.doc("systemJobHealth/subscriptionTrialRemindersJob");
+    await health.set({ lastStartedAt: firestore_1.FieldValue.serverTimestamp(), status: "running" }, { merge: true });
+    try {
+        const todayIst = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+        const todayIstMs = Date.parse(`${todayIst}T00:00:00+05:30`);
+        const trialingSnap = await db
+            .collection("hostSubscriptions")
+            .where("status", "==", "trialing")
+            .limit(500)
+            .get();
+        for (const docSnap of trialingSnap.docs) {
+            const sub = docSnap.data();
+            const trialEndStr = sub.trialEnd || sub.currentPeriodEnd;
+            if (!trialEndStr)
+                continue;
+            const trialEndIst = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date(trialEndStr));
+            const trialEndIstMs = Date.parse(`${trialEndIst}T00:00:00+05:30`);
+            const daysRemaining = Math.round((trialEndIstMs - todayIstMs) / (1000 * 60 * 60 * 24));
+            // Reminders at 15, 7, 3, 1 days remaining
+            if ([15, 7, 3, 1].includes(daysRemaining)) {
+                const reminderId = `trial_remind_${docSnap.id}_${daysRemaining}`;
+                const reminderRef = db.collection("notifications").doc(reminderId);
+                const existing = await reminderRef.get();
+                if (!existing.exists) {
+                    await reminderRef.set({
+                        recipientId: sub.hostId,
+                        title: `Your StayCo Free Trial has ${daysRemaining} day${daysRemaining === 1 ? "" : "s"} left`,
+                        body: `Keep enjoying 0% booking commission and continuous listing on StayCo. Confirm your subscription now.`,
+                        type: "trial_reminder",
+                        daysRemaining,
+                        subscriptionId: docSnap.id,
+                        hostId: sub.hostId,
+                        status: "pending",
+                        createdAt: firestore_1.FieldValue.serverTimestamp(),
+                    });
+                }
+            }
+            else if (daysRemaining <= 0) {
+                // Trial expired
+                await docSnap.ref.update({
+                    status: "expired",
+                    updatedAt: firestore_1.FieldValue.serverTimestamp(),
+                });
+                // Add alert to admin trial queue
+                const alertId = `trial_expired_${docSnap.id}`;
+                await db.collection("adminAlerts").doc(alertId).set({
+                    type: "trial_expired",
                     subscriptionId: docSnap.id,
                     hostId: sub.hostId,
-                    status: "pending",
+                    propertyId: sub.propertyId || null,
+                    title: "Host Free Trial Expired",
+                    message: `Free trial for host ${sub.hostId} has expired without an active paid subscription. Eligible for manual review/deactivation.`,
+                    status: "pending_review",
                     createdAt: firestore_1.FieldValue.serverTimestamp(),
-                });
+                }, { merge: true });
             }
         }
-        else if (daysRemaining <= 0) {
-            // Trial expired
-            await docSnap.ref.update({
-                status: "expired",
-                updatedAt: firestore_1.FieldValue.serverTimestamp(),
-            });
-            // Add alert to admin trial queue
-            const alertId = `trial_expired_${docSnap.id}`;
-            await db.collection("adminAlerts").doc(alertId).set({
-                type: "trial_expired",
-                subscriptionId: docSnap.id,
-                hostId: sub.hostId,
-                propertyId: sub.propertyId || null,
-                title: "Host Free Trial Expired",
-                message: `Free trial for host ${sub.hostId} has expired without an active paid subscription. Eligible for manual review/deactivation.`,
-                status: "pending_review",
-                createdAt: firestore_1.FieldValue.serverTimestamp(),
-            }, { merge: true });
-        }
+        await health.set({
+            lastCompletedAt: firestore_1.FieldValue.serverTimestamp(),
+            status: "completed",
+            processedCount: trialingSnap.size,
+        }, { merge: true });
+    }
+    catch (err) {
+        await health
+            .set({
+            status: "failed",
+            lastError: err instanceof Error ? err.message : String(err),
+            updatedAt: firestore_1.FieldValue.serverTimestamp(),
+        }, { merge: true })
+            .catch(() => undefined);
+        throw err;
     }
 });

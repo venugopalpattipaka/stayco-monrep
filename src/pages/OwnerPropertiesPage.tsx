@@ -328,13 +328,15 @@ export function OwnerPropertiesPage() {
                 <Building2 className="h-3.5 w-3.5 text-blue-600" />
                 <span>{row.units?.length || 0} unit types</span>
               </span>
-              <button
-                type="button"
-                onClick={() => setManagingUnitsProperty(row)}
-                className="block text-[11px] font-semibold text-blue-700 hover:text-blue-900 underline mt-0.5 cursor-pointer"
-              >
-                Manage units
-              </button>
+              {!isSupervisor && (
+                <button
+                  type="button"
+                  onClick={() => setManagingUnitsProperty(row)}
+                  className="block text-[11px] font-semibold text-blue-700 hover:text-blue-900 underline mt-0.5 cursor-pointer"
+                >
+                  Manage units
+                </button>
+              )}
             </div>
           ) : (
             <div>
@@ -344,23 +346,27 @@ export function OwnerPropertiesPage() {
           );
         },
       },
-      {
-        id: "basePrice",
-        header: "Base Rate",
-        accessorKey: "basePrice",
-        sortable: true,
-        cell: ({ row }) => (
-          <div>
-            <span className="font-bold text-slate-900">
-              {row.basePrice > 0 ? formatINR(row.basePrice) : "Not set"}
-            </span>
-            <span className="text-slate-400"> / night</span>
-            <div className="text-[10px] text-slate-400 capitalize">
-              {row.bookingMode === "instant" ? "⚡ Instant book" : "Request book"}
-            </div>
-          </div>
-        ),
-      },
+      ...(!isSupervisor
+        ? [
+            {
+              id: "basePrice",
+              header: "Base Rate",
+              accessorKey: "basePrice" as const,
+              sortable: true,
+              cell: ({ row }: { row: OwnerPropertyDraft }) => (
+                <div>
+                  <span className="font-bold text-slate-900">
+                    {row.basePrice > 0 ? formatINR(row.basePrice) : "Not set"}
+                  </span>
+                  <span className="text-slate-400"> / night</span>
+                  <div className="text-[10px] text-slate-400 capitalize">
+                    {row.bookingMode === "instant" ? "⚡ Instant book" : "Request book"}
+                  </div>
+                </div>
+              ),
+            },
+          ]
+        : []),
       {
         id: "actions",
         header: "Actions",
@@ -777,7 +783,7 @@ export function OwnerPropertiesPage() {
                           </div>
 
                           {/* Starting Price Pill */}
-                          {property.basePrice > 0 && (
+                          {!isSupervisor && property.basePrice > 0 && (
                             <div className="absolute bottom-2.5 right-2.5 rounded-xl bg-slate-900/90 px-2.5 py-1 text-xs font-bold text-white backdrop-blur-xs shadow-xs">
                               {formatINR(property.basePrice)}
                               <span className="text-[10px] font-normal text-slate-300"> / night</span>
@@ -816,8 +822,8 @@ export function OwnerPropertiesPage() {
                             </span>
                           </div>
 
-                          {/* Multi-unit Controls Header */}
-                          {hasUnits && (
+                          {/* Multi-unit Controls Header (Owner-only controls) */}
+                          {hasUnits && !isSupervisor && (
                             <div className="rounded-xl border border-blue-200/80 bg-blue-50/50 p-2.5">
                               <div className="flex items-center justify-between">
                                 <div className="flex items-center gap-1.5 text-xs font-bold text-[#1b2e4b]">
@@ -916,13 +922,15 @@ export function OwnerPropertiesPage() {
                             <CalendarCheck2 className="h-3.5 w-3.5" />
                           </Link>
 
-                          <Link
-                            to={`/host/properties/${property.id}/staff`}
-                            className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
-                            title="Manage property staff & supervisors"
-                          >
-                            <Users className="h-3.5 w-3.5" />
-                          </Link>
+                          {!isSupervisor && (
+                            <Link
+                              to={`/host/properties/${property.id}/staff`}
+                              className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+                              title="Manage property staff & supervisors"
+                            >
+                              <Users className="h-3.5 w-3.5" />
+                            </Link>
+                          )}
 
                           {property.status === "published" && (
                             <Link

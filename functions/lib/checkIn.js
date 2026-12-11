@@ -58,8 +58,11 @@ exports.checkInBooking = (0, https_1.onCall)({ region: "asia-south1" }, async (r
             throw new https_1.HttpsError("failed-precondition", "Only a paid, confirmed booking can be checked in.");
         if (booking.checkedIn === true)
             return { bookingId: input.data.bookingId, checkedIn: true, alreadyCheckedIn: true };
-        if (booking.checkIn !== indiaToday())
-            throw new https_1.HttpsError("failed-precondition", "Check-in can only be completed on the reservation check-in date.");
+        const today = indiaToday();
+        if (typeof booking.checkIn !== "string" ||
+            booking.checkIn > today ||
+            (typeof booking.checkOut === "string" && today > booking.checkOut))
+            throw new https_1.HttpsError("failed-precondition", "Check-in is only allowed during the active stay dates.");
         if (!codeSnapshot.exists || codeSnapshot.get("status") !== "active")
             throw new https_1.HttpsError("failed-precondition", "This booking confirmation code is unavailable or already used.");
         const expected = String(codeSnapshot.get("codeHash") ?? "");

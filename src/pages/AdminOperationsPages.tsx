@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode, type FormEvent } from "react";
+import { Fragment, useEffect, useMemo, useState, type ReactNode, type FormEvent } from "react";
 import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
 import { callAdminWorkspace } from "@/services/operationsService";
 import { ColumnDef, ReusableTable } from "@/components/common/table";
@@ -6,13 +6,17 @@ import { exportTextFile, getPublicSiteOrigin, printOrShareSummary } from "@/plat
 import {
   AlertCircle,
   ArrowLeft,
+  Building2,
   Calendar,
+  Check,
   CheckCircle2,
   ChevronDown,
   Clock,
+  Copy,
   CreditCard,
   Download,
   ExternalLink,
+  Eye,
   Filter,
   Headphones,
   History,
@@ -23,6 +27,7 @@ import {
   Search,
   ShieldAlert,
   ShieldCheck,
+  User,
   X,
   XCircle,
 } from "lucide-react";
@@ -37,6 +42,35 @@ const readable = (value: unknown) => String(value ?? "Not recorded").replace(/_/
 
 const money = (value: unknown) =>
   new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" }).format(Number(value) || 0);
+
+function formatISTDateTime(value: unknown): string {
+  if (!value) return "Not recorded";
+  const parsed = new Date(String(value));
+  if (Number.isNaN(parsed.getTime())) return readable(value);
+  return `${new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(parsed)} IST`;
+}
+
+function formatStayRange(checkIn: unknown, checkOut: unknown): string | null {
+  if (!checkIn && !checkOut) return null;
+  const fmt = (raw: unknown) => {
+    if (!raw) return "";
+    const parsed = new Date(`${String(raw)}T00:00:00+05:30`);
+    if (Number.isNaN(parsed.getTime())) return String(raw);
+    return new Intl.DateTimeFormat("en-IN", {
+      timeZone: "Asia/Kolkata",
+      day: "2-digit",
+      month: "short",
+    }).format(parsed);
+  };
+  return `${fmt(checkIn) || "—"} → ${fmt(checkOut) || "—"}`;
+}
 
 function useRecord(action: string, id?: string) {
   const [data, setData] = useState<Data | null>(null);
@@ -105,6 +139,9 @@ function Badge({ value }: { value: unknown }) {
       "enabled",
       "resolved",
       "completed",
+      "processed",
+      "settled",
+      "captured",
       "yes",
       "automatic emails enabled",
     ].includes(normalized)
@@ -122,6 +159,8 @@ function Badge({ value }: { value: unknown }) {
       "pending",
       "requested",
       "processing",
+      "refund_pending",
+      "submitting",
       "open",
       "in_progress",
       "waiting_requester",
@@ -137,10 +176,21 @@ function Badge({ value }: { value: unknown }) {
     );
   }
 
+  if (["refunded", "partially_refunded"].includes(normalized)) {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2.5 py-0.5 text-xs font-semibold text-sky-800">
+        <RefreshCw className="h-3 w-3" />
+        <span className="capitalize">{text}</span>
+      </span>
+    );
+  }
+
   if (
     [
       "failed",
       "cancelled",
+      "cancelled_by_owner",
+      "expired",
       "rejected",
       "closed",
       "urgent",
@@ -1054,67 +1104,315 @@ function FinanceTable({
   refund?: boolean;
 }) {
   const { data, error, refresh } = useRecord(action);
+  const [searchParams, setSearchParams] = useSearchParams();
   const [filter, setFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState<string>(
+    () => searchParams.get("status")?.toLowerCase() ?? "all",
+  );
+  const [selectedRow, setSelectedRow] = useState<Data | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
   useEffect(() => {
-    setCurrentPage(1);
-  }, [filter]);
+    const paramStatus = searchParams.get("status")?.toLowerCase() ?? "all";
+    setStatusFilter(paramStatus);
+  }, [searchParams]);
 
-  const rows = ((data?.rows ?? []) as Data[]).filter((row) => {
-    if (!filter.trim()) return true;
-    return [
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [filter, statusFilter]);
+
+  useEffect(() => {
+    if (!selectedRow) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setSelectedRow(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [selectedRow]);
+
+  async function copyRef(key: string, value: unknown) {
+    const text = String(value ?? "").trim();
+    if (!text) return;
+    try {
+      await navigator.clipboard?.writeText(text);
+      setCopiedKey(key);
+      window.setTimeout(() => setCopiedKey((current) => (current === key ? null : current)), 1500);
+    } catch {
+      // Clipboard unavailable in restricted WebViews.
+    }
+  }
+
+  function applyStatusFilter(next: string) {
+    setStatusFilter(next);
+    const updated = new URLSearchParams(searchParams);
+    if (next === "all") updated.delete("status");
+    else updated.set("status", next);
+    setSearchParams(updated, { replace: true });
+  }
+
+  const allRows = (data?.rows ?? []) as Data[];
+
+  const rows = useMemo(() => {
+    const allowedTokens =
+      statusFilter !== "all" && statusFilter !== "attention"
+        ? statusFilter
+            .split(",")
+            .map((token) => token.trim().toLowerCase())
+            .filter(Boolean)
+        : [];
+
+    return allRows.filter((row) => {
+      const normalizedStatus = String(refund ? row.status : row.paymentStatus ?? "").toLowerCase();
+      const bookingState = String(row.bookingStatus ?? "").toLowerCase();
+      const needsAttention =
+        Boolean(row.requiresReconciliation) ||
+        ["failed", "refund_pending", "submitting"].includes(normalizedStatus) ||
+        (normalizedStatus === "pending" && bookingState === "expired") ||
+        (normalizedStatus === "paid" && !row.razorpayPaymentId && !refund);
+
+      if (statusFilter === "attention" && !needsAttention) return false;
+      if (allowedTokens.length > 0 && !allowedTokens.includes(normalizedStatus)) return false;
+
+      if (!filter.trim()) return true;
+      return [
+        row.id,
+        row.bookingReference,
+        row.bookingId,
+        row.propertyName,
+        row.propertyCity,
+        row.unitName,
+        row.ownerName,
+        row.ownerEmail,
+        row.ownerPhone,
+        row.guestName,
+        row.guestEmail,
+        row.guestPhone,
+        row.paymentStatus,
+        row.bookingStatus,
+        row.status,
+        row.razorpayOrderId,
+        row.razorpayPaymentId,
+        row.refundId,
+      ]
+        .map((value) => String(value ?? ""))
+        .join(" ")
+        .toLowerCase()
+        .includes(filter.trim().toLowerCase());
+    });
+  }, [allRows, filter, refund, statusFilter]);
+
+  const summary = useMemo(() => {
+    return rows.reduce(
+      (acc, row) => {
+        const amt = Number(row.amountRupees) || 0;
+        const pStatus = String(refund ? row.status : row.paymentStatus ?? "").toLowerCase();
+        const bStatus = String(row.bookingStatus ?? "").toLowerCase();
+        acc.gross += amt;
+        if (["paid", "captured", "processed"].includes(pStatus)) {
+          acc.collected += amt;
+          acc.commission += Number(row.commissionAmount) || 0;
+          acc.hostNet +=
+            typeof row.hostNetAmount === "number"
+              ? row.hostNetAmount
+              : Math.max(0, amt - (Number(row.commissionAmount) || 0));
+        }
+        if (
+          row.requiresReconciliation ||
+          ["failed", "refund_pending", "submitting"].includes(pStatus) ||
+          (pStatus === "pending" && bStatus === "expired")
+        ) {
+          acc.attentionCount += 1;
+        }
+        return acc;
+      },
+      { gross: 0, collected: 0, commission: 0, hostNet: 0, attentionCount: 0 },
+    );
+  }, [rows, refund]);
+
+  function downloadFinanceCsv() {
+    if (!rows.length) return;
+    const headers = [
+      "Transaction ID",
+      "Created IST",
+      "Booking Reference",
+      "Booking ID",
+      "Property",
+      "Unit",
+      "Check-in",
+      "Check-out",
+      "Host Name",
+      "Host Email",
+      "Guest Name",
+      "Guest Email",
+      "Guest Phone",
+      "Gross Amount (INR)",
+      "Commission %",
+      "Platform Fee (INR)",
+      "Host Net (INR)",
+      refund ? "Refund Status" : "Payment Status",
+      "Booking Status",
+      "Razorpay Order ID",
+      "Razorpay Payment ID",
+      "Refund ID",
+    ];
+    const lines = rows.map((row) => [
       row.id,
+      formatISTDateTime(row.createdAt),
       row.bookingReference,
       row.bookingId,
-      row.paymentStatus,
-      row.bookingStatus,
-      row.status,
-      row.razorpayOrderId,
-      row.razorpayPaymentId,
-      row.refundId,
-    ]
-      .map((value) => String(value ?? ""))
-      .join(" ")
-      .toLowerCase()
-      .includes(filter.trim().toLowerCase());
-  });
+      row.propertyName ?? "",
+      row.unitName ?? "",
+      row.checkIn ?? "",
+      row.checkOut ?? "",
+      row.ownerName ?? "",
+      row.ownerEmail ?? "",
+      row.guestName ?? "",
+      row.guestEmail ?? "",
+      row.guestPhone ?? "",
+      row.amountRupees ?? 0,
+      row.commissionPercent ?? "",
+      row.commissionAmount ?? "",
+      row.hostNetAmount ?? "",
+      refund ? row.status : row.paymentStatus,
+      row.bookingStatus ?? "",
+      row.razorpayOrderId ?? "",
+      row.razorpayPaymentId ?? "",
+      row.refundId ?? "",
+    ]);
+    const csv = [headers, ...lines]
+      .map((line) => line.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(","))
+      .join("\r\n");
+    void exportTextFile({
+      fileName: `stayco-${action}-${new Date().toISOString().slice(0, 10)}.csv`,
+      content: csv,
+      mimeType: "text/csv;charset=utf-8",
+      title: `StayCo ${title} Export`,
+    });
+  }
 
   const columns = useMemo<ColumnDef<Data>[]>(
     () => [
       {
-        id: "id",
-        header: refund ? "Refund" : "Payment",
-        sortable: true,
-        sortKey: "id",
-        cell: ({ row }) => (
-          <div>
-            <p className="font-bold text-slate-900">{row.id}</p>
-            <p className="text-[10px] text-slate-400">{readable(row.createdAt)}</p>
-          </div>
-        ),
-      },
-      {
         id: "booking",
-        header: "Booking",
+        header: "Booking & Property",
         sortable: true,
         sortKey: "bookingReference",
+        cell: ({ row }) => {
+          const stayDates = formatStayRange(row.checkIn, row.checkOut);
+          return (
+            <div className="min-w-[180px] space-y-0.5">
+              <div className="flex items-center gap-1.5">
+                {row.bookingId ? (
+                  <Link
+                    to={`/admin/bookings/${row.bookingId}`}
+                    className="inline-flex items-center gap-1 font-bold text-[#1b2e4b] hover:underline"
+                  >
+                    <span>{row.bookingReference ?? row.bookingId}</span>
+                    <ExternalLink className="h-3 w-3 text-slate-400" />
+                  </Link>
+                ) : (
+                  <span className="font-bold text-slate-900">{row.bookingReference}</span>
+                )}
+              </div>
+              {row.propertyId ? (
+                <Link
+                  to={`/admin/properties/${row.propertyId}`}
+                  className="block text-xs font-semibold text-slate-800 hover:text-[#1b2e4b] hover:underline"
+                >
+                  {row.propertyName ?? "Property unavailable"}
+                </Link>
+              ) : row.propertyName ? (
+                <p className="text-xs font-semibold text-slate-700">{row.propertyName}</p>
+              ) : null}
+              <p className="text-[11px] text-slate-500">
+                {[row.unitName, stayDates, row.guests ? `${row.guests} guests` : null]
+                  .filter(Boolean)
+                  .join(" · ") || (
+                  <span className="font-mono text-[10px] text-slate-400">{row.bookingId}</span>
+                )}
+              </p>
+              <p className="text-[10px] text-slate-400">{formatISTDateTime(row.createdAt)}</p>
+            </div>
+          );
+        },
+      },
+      {
+        id: "parties",
+        header: "Host & Guest",
+        sortable: true,
+        sortKey: "ownerName",
         cell: ({ row }) => (
-          <div>
-            <p className="font-semibold text-slate-800">{row.bookingReference}</p>
-            <p className="font-mono text-[10px] text-slate-400">{row.bookingId}</p>
+          <div className="min-w-[190px] space-y-1.5 text-xs">
+            <div>
+              <span className="mr-1 inline-flex rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-600">
+                Host
+              </span>
+              {row.ownerId ? (
+                <Link
+                  to={`/admin/owners/${row.ownerId}`}
+                  className="font-semibold text-slate-900 hover:text-[#1b2e4b] hover:underline"
+                >
+                  {row.ownerName ?? row.ownerId}
+                </Link>
+              ) : (
+                <span className="font-semibold text-slate-700">
+                  {row.ownerName ?? "Not linked"}
+                </span>
+              )}
+              {(row.ownerEmail || row.ownerPhone) && (
+                <p className="truncate text-[11px] text-slate-500">
+                  {[row.ownerEmail, row.ownerPhone].filter(Boolean).join(" · ")}
+                </p>
+              )}
+            </div>
+            <div>
+              <span className="mr-1 inline-flex rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-blue-700">
+                Guest
+              </span>
+              {row.guestId ? (
+                <Link
+                  to={`/admin/guests/${row.guestId}`}
+                  className="font-medium text-slate-800 hover:text-[#1b2e4b] hover:underline"
+                >
+                  {row.guestName ?? row.guestId}
+                </Link>
+              ) : (
+                <span className="font-medium text-slate-700">
+                  {row.guestName ?? "Not linked"}
+                </span>
+              )}
+              {(row.guestEmail || row.guestPhone) && (
+                <p className="truncate text-[11px] text-slate-500">
+                  {[row.guestEmail, row.guestPhone].filter(Boolean).join(" · ")}
+                </p>
+              )}
+            </div>
           </div>
         ),
       },
       {
         accessorKey: "amountRupees",
-        header: "Amount",
+        header: "Amount & Split",
         sortable: true,
         cell: ({ row }) => (
-          <div>
+          <div className="min-w-[145px] space-y-0.5">
             <p className="font-bold text-slate-900">{money(row.amountRupees)}</p>
             <p className="text-[10px] text-slate-400">{row.currency ?? "INR"}</p>
+            {typeof row.hostNetAmount === "number" && !refund && (
+              <p className="text-[11px] text-slate-600">
+                Host net: <span className="font-semibold">{money(row.hostNetAmount)}</span>
+                {typeof row.commissionPercent === "number" && (
+                  <span className="text-slate-400"> · {row.commissionPercent}% fee</span>
+                )}
+              </p>
+            )}
+            {row.settlementStatus === "paid" && (
+              <span className="inline-flex rounded bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
+                Payout settled
+              </span>
+            )}
           </div>
         ),
       },
@@ -1123,44 +1421,122 @@ function FinanceTable({
         header: refund ? "Status" : "Payment status",
         sortable: true,
         sortKey: refund ? "status" : "paymentStatus",
-        cell: ({ row }) => (
-          <div>
-            <Badge value={refund ? row.status : row.paymentStatus} />
-            <p className="mt-0.5 text-[11px] text-slate-500">
-              Booking: {readable(row.bookingStatus)}
-            </p>
-          </div>
-        ),
+        cell: ({ row }) => {
+          const pStatus = String(refund ? row.status : row.paymentStatus ?? "").toLowerCase();
+          const bStatus = String(row.bookingStatus ?? "").toLowerCase();
+          const checkoutExpired = pStatus === "pending" && bStatus === "expired";
+          return (
+            <div className="min-w-[140px] space-y-1">
+              <Badge value={refund ? row.status : row.paymentStatus} />
+              <p className="text-[11px] text-slate-500">
+                Booking: <span className="font-medium capitalize">{readable(row.bookingStatus)}</span>
+              </p>
+              {checkoutExpired && (
+                <p className="text-[10px] font-medium text-amber-700">
+                  Hold expired before payment capture
+                </p>
+              )}
+              {row.requiresReconciliation && (
+                <p className="text-[10px] font-semibold text-rose-700">Needs reconciliation</p>
+              )}
+            </div>
+          );
+        },
       },
       {
         id: "provider",
-        header: refund ? "Provider reference" : "Provider references",
+        header: refund ? "Provider reference" : "Gateway & Details",
         cell: ({ row }) => (
-          <div className="font-mono text-[11px] text-slate-600">
-            {refund ? (
-              row.refundId ?? "Not recorded"
-            ) : (
-              <>
-                <p>Order: {row.razorpayOrderId ?? "Not recorded"}</p>
-                <p>Payment: {row.razorpayPaymentId ?? "Not recorded"}</p>
-              </>
-            )}
+          <div className="min-w-[190px] space-y-1.5">
+            <div className="font-mono text-[11px] text-slate-600 space-y-0.5">
+              {refund ? (
+                <p className="truncate max-w-[200px]" title={row.refundId ?? undefined}>
+                  Refund: {row.refundId ?? "Not recorded"}
+                </p>
+              ) : (
+                <>
+                  <div className="flex items-center gap-1">
+                    <span className="truncate max-w-[165px]" title={row.razorpayOrderId ?? undefined}>
+                      Order: {row.razorpayOrderId ?? "Not recorded"}
+                    </span>
+                    {row.razorpayOrderId && (
+                      <button
+                        type="button"
+                        onClick={() => void copyRef(`order-${row.id}`, row.razorpayOrderId)}
+                        aria-label={`Copy Razorpay order ID for ${row.bookingReference}`}
+                        className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                      >
+                        {copiedKey === `order-${row.id}` ? (
+                          <Check className="h-3 w-3 text-emerald-600" />
+                        ) : (
+                          <Copy className="h-3 w-3" />
+                        )}
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <span className="truncate max-w-[165px]" title={row.razorpayPaymentId ?? undefined}>
+                      Pay: {row.razorpayPaymentId ?? "Not recorded"}
+                    </span>
+                    {row.razorpayPaymentId && (
+                      <button
+                        type="button"
+                        onClick={() => void copyRef(`pay-${row.id}`, row.razorpayPaymentId)}
+                        aria-label={`Copy Razorpay payment ID for ${row.bookingReference}`}
+                        className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                      >
+                        {copiedKey === `pay-${row.id}` ? (
+                          <Check className="h-3 w-3 text-emerald-600" />
+                        ) : (
+                          <Copy className="h-3 w-3" />
+                        )}
+                      </button>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => setSelectedRow(row)}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-[#1b2e4b] transition hover:bg-slate-100"
+            >
+              <Eye className="h-3 w-3" />
+              <span>View breakdown</span>
+            </button>
           </div>
         ),
       },
     ],
-    [refund],
+    [copiedKey, refund],
   );
+
+  const statusChips = refund
+    ? [
+        { id: "all", label: "All" },
+        { id: "pending", label: "Pending" },
+        { id: "submitting", label: "Submitting" },
+        { id: "processed", label: "Processed" },
+      ]
+    : [
+        { id: "all", label: "All" },
+        { id: "paid", label: "Paid" },
+        { id: "pending,processing", label: "Pending" },
+        { id: "failed", label: "Failed" },
+        { id: "refund_pending", label: "Refund Pending" },
+        { id: "refunded,partially_refunded", label: "Refunded" },
+        { id: "attention", label: `Attention (${summary.attentionCount})` },
+      ];
 
   return (
     <Shell title={title} error={error}>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-xs text-slate-500">
           {refund
-            ? "Refund requests and provider outcomes requiring finance visibility."
-            : "Recorded gateway transactions linked to their booking and provider references."}
+            ? "Refund requests linked to booking, property, host, guest, and Razorpay refund references."
+            : "Live gateway ledger showing booking, property, host owner, guest, payout split, and Razorpay IDs."}
         </p>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
             onClick={refresh}
@@ -1168,6 +1544,15 @@ function FinanceTable({
           >
             <RefreshCw className="h-3.5 w-3.5 text-slate-400" />
             <span>Refresh</span>
+          </button>
+          <button
+            type="button"
+            onClick={downloadFinanceCsv}
+            disabled={!rows.length}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-xs hover:bg-slate-50 disabled:opacity-50"
+          >
+            <Download className="h-3.5 w-3.5 text-slate-400" />
+            <span>Export CSV</span>
           </button>
           <button
             type="button"
@@ -1186,18 +1571,39 @@ function FinanceTable({
         </div>
       </div>
 
-      {/* Filter Input */}
-      <div className="relative max-w-md">
-        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-        <input
-          role="textbox"
-          aria-label={`Filter loaded ${refund ? "refunds" : "payments"}`}
-          placeholder={`Filter loaded ${refund ? "refunds" : "payments"} by reference, booking or status`}
-          value={filter}
-          onChange={(event) => setFilter(event.target.value)}
-          className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-4 text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
-        />
-      </div>
+      {/* KPI Strip */}
+      {!refund && data && (
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Collected (Paid)
+            </span>
+            <p className="mt-1 text-2xl font-bold text-slate-900">{money(summary.collected)}</p>
+            <p className="text-xs text-slate-500">Across {rows.length} matching records</p>
+          </div>
+          <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Host Net Share
+            </span>
+            <p className="mt-1 text-2xl font-bold text-emerald-700">{money(summary.hostNet)}</p>
+            <p className="text-xs text-slate-500">Estimated payable after commission</p>
+          </div>
+          <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Platform Commission
+            </span>
+            <p className="mt-1 text-2xl font-bold text-[#1b2e4b]">{money(summary.commission)}</p>
+            <p className="text-xs text-slate-500">Total ledger volume: {money(summary.gross)}</p>
+          </div>
+          <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+              Needs Attention
+            </span>
+            <p className="mt-1 text-2xl font-bold text-amber-700">{summary.attentionCount}</p>
+            <p className="text-xs text-slate-500">Failed, expired-pending, or refund queued</p>
+          </div>
+        </div>
+      )}
 
       {/* Refund status KPI grid */}
       {refund && data?.counts && (
@@ -1216,6 +1622,40 @@ function FinanceTable({
           ))}
         </div>
       )}
+
+      {/* Search + Status Filter Chips */}
+      <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-xs lg:flex-row lg:items-center lg:justify-between">
+        <div className="relative w-full lg:max-w-md">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input
+            role="textbox"
+            aria-label={`Filter loaded ${refund ? "refunds" : "payments"}`}
+            placeholder={`Search ${refund ? "refunds" : "payments"} by property, host, guest, booking or Razorpay ID`}
+            value={filter}
+            onChange={(event) => setFilter(event.target.value)}
+            className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2 pl-9 pr-4 text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:border-[#1b2e4b] focus:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
+          />
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {statusChips.map((chip) => {
+            const active = statusFilter === chip.id;
+            return (
+              <button
+                key={chip.id}
+                type="button"
+                onClick={() => applyStatusFilter(chip.id)}
+                className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+                  active
+                    ? "bg-[#1b2e4b] text-white shadow-xs"
+                    : "border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
+                }`}
+              >
+                {chip.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
 
       {/* Main Table */}
       <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs">
@@ -1242,6 +1682,276 @@ function FinanceTable({
           }}
         />
       </div>
+
+      {/* Detailed Breakdown Modal */}
+      {selectedRow && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="finance-detail-title"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs"
+        >
+          <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-200 bg-white shadow-xl">
+            <div className="sticky top-0 z-10 flex items-start justify-between gap-4 border-b border-slate-200 bg-white px-5 py-4">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="rounded bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-600">
+                    {refund ? "Refund Record" : "Payment Ledger Entry"}
+                  </span>
+                  <Badge value={refund ? selectedRow.status : selectedRow.paymentStatus} />
+                </div>
+                <h2 id="finance-detail-title" className="mt-1.5 text-lg font-bold text-slate-900">
+                  {money(selectedRow.amountRupees)} · Booking {selectedRow.bookingReference}
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Recorded {formatISTDateTime(selectedRow.createdAt)} · ID{" "}
+                  <span className="font-mono text-slate-600">{selectedRow.id}</span>
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close transaction details"
+                onClick={() => setSelectedRow(null)}
+                className="rounded-xl border border-slate-200 p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-4 p-5">
+              {(selectedRow.requiresReconciliation ||
+                selectedRow.lastError ||
+                (String(selectedRow.paymentStatus ?? "").toLowerCase() === "pending" &&
+                  String(selectedRow.bookingStatus ?? "").toLowerCase() === "expired")) && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900">
+                  <p className="font-bold">Reconciliation & Status Context</p>
+                  <p className="mt-1 leading-relaxed">
+                    {selectedRow.lastError
+                      ? selectedRow.lastError
+                      : String(selectedRow.paymentStatus ?? "").toLowerCase() === "pending" &&
+                          String(selectedRow.bookingStatus ?? "").toLowerCase() === "expired"
+                        ? "Razorpay order was created when checkout opened, but the 15-minute hold expired without a captured payment."
+                        : "Flagged for manual reconciliation check against Razorpay dashboard."}
+                  </p>
+                </div>
+              )}
+
+              {/* Property & Booking Overview */}
+              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-500">
+                    <Building2 className="h-3.5 w-3.5" />
+                    <span>Property & Stay</span>
+                  </div>
+                  {selectedRow.bookingId && (
+                    <Link
+                      to={`/admin/bookings/${selectedRow.bookingId}`}
+                      onClick={() => setSelectedRow(null)}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#1b2e4b] hover:underline"
+                    >
+                      <span>Open full booking</span>
+                      <ExternalLink className="h-3 w-3" />
+                    </Link>
+                  )}
+                </div>
+                <div className="mt-2.5 grid gap-2 text-xs sm:grid-cols-2">
+                  <div>
+                    <p className="text-slate-500">Property</p>
+                    {selectedRow.propertyId ? (
+                      <Link
+                        to={`/admin/properties/${selectedRow.propertyId}`}
+                        onClick={() => setSelectedRow(null)}
+                        className="font-bold text-[#1b2e4b] hover:underline"
+                      >
+                        {selectedRow.propertyName ?? "Property unavailable"}
+                      </Link>
+                    ) : (
+                      <p className="font-bold text-slate-900">
+                        {selectedRow.propertyName ?? "Property unavailable"}
+                      </p>
+                    )}
+                    {selectedRow.propertyCity && (
+                      <p className="text-[11px] text-slate-500">{selectedRow.propertyCity}</p>
+                    )}
+                  </div>
+                  <div>
+                    <p className="text-slate-500">Stay & Room/Unit</p>
+                    <p className="font-semibold text-slate-900">
+                      {formatStayRange(selectedRow.checkIn, selectedRow.checkOut) ?? "Not recorded"}
+                    </p>
+                    <p className="text-[11px] text-slate-500">
+                      {[
+                        selectedRow.unitName,
+                        selectedRow.guests ? `${selectedRow.guests} guests` : null,
+                        `Booking status: ${readable(selectedRow.bookingStatus)}`,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Host & Guest Cards */}
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="rounded-xl border border-slate-200 p-4 text-xs space-y-1">
+                  <div className="flex items-center gap-1.5 font-bold uppercase tracking-wider text-slate-500">
+                    <User className="h-3.5 w-3.5" />
+                    <span>Property Host</span>
+                  </div>
+                  {selectedRow.ownerId ? (
+                    <Link
+                      to={`/admin/owners/${selectedRow.ownerId}`}
+                      onClick={() => setSelectedRow(null)}
+                      className="block pt-1 text-sm font-bold text-[#1b2e4b] hover:underline"
+                    >
+                      {selectedRow.ownerName ?? selectedRow.ownerId}
+                    </Link>
+                  ) : (
+                    <p className="pt-1 text-sm font-bold text-slate-900">
+                      {selectedRow.ownerName ?? "Not linked"}
+                    </p>
+                  )}
+                  <p className="text-slate-600">{selectedRow.ownerEmail ?? "No email"}</p>
+                  <p className="text-slate-600">{selectedRow.ownerPhone ?? "No phone"}</p>
+                  <p className="pt-1 text-[11px] text-slate-500">
+                    Payout status:{" "}
+                    <span className="font-semibold capitalize text-slate-800">
+                      {selectedRow.settlementStatus === "paid" ? "Settled" : "Not settled"}
+                    </span>
+                  </p>
+                </div>
+
+                <div className="rounded-xl border border-slate-200 p-4 text-xs space-y-1">
+                  <div className="flex items-center gap-1.5 font-bold uppercase tracking-wider text-slate-500">
+                    <User className="h-3.5 w-3.5" />
+                    <span>Guest</span>
+                  </div>
+                  {selectedRow.guestId ? (
+                    <Link
+                      to={`/admin/guests/${selectedRow.guestId}`}
+                      onClick={() => setSelectedRow(null)}
+                      className="block pt-1 text-sm font-bold text-[#1b2e4b] hover:underline"
+                    >
+                      {selectedRow.guestName ?? selectedRow.guestId}
+                    </Link>
+                  ) : (
+                    <p className="pt-1 text-sm font-bold text-slate-900">
+                      {selectedRow.guestName ?? "Not linked"}
+                    </p>
+                  )}
+                  <p className="text-slate-600">{selectedRow.guestEmail ?? "No email"}</p>
+                  <p className="text-slate-600">{selectedRow.guestPhone ?? "No phone"}</p>
+                </div>
+              </div>
+
+              {/* Financial Split Breakdown */}
+              <div className="rounded-xl border border-slate-200 p-4 text-xs">
+                <p className="font-bold uppercase tracking-wider text-slate-500">
+                  Amount & Commission Split
+                </p>
+                <dl className="mt-2.5 grid gap-2 sm:grid-cols-2">
+                  {selectedRow.quoteBreakdown?.baseSubtotal > 0 && (
+                    <div className="flex justify-between rounded-lg bg-slate-50 px-3 py-2">
+                      <dt className="text-slate-500">Base stay fare</dt>
+                      <dd className="font-semibold text-slate-900">
+                        {money(selectedRow.quoteBreakdown.baseSubtotal)}
+                      </dd>
+                    </div>
+                  )}
+                  {selectedRow.quoteBreakdown?.addOnsTotal > 0 && (
+                    <div className="flex justify-between rounded-lg bg-slate-50 px-3 py-2">
+                      <dt className="text-slate-500">Stay add-ons</dt>
+                      <dd className="font-semibold text-slate-900">
+                        {money(selectedRow.quoteBreakdown.addOnsTotal)}
+                      </dd>
+                    </div>
+                  )}
+                  {selectedRow.quoteBreakdown?.taxes > 0 && (
+                    <div className="flex justify-between rounded-lg bg-slate-50 px-3 py-2">
+                      <dt className="text-slate-500">Taxes (GST)</dt>
+                      <dd className="font-semibold text-slate-900">
+                        {money(selectedRow.quoteBreakdown.taxes)}
+                      </dd>
+                    </div>
+                  )}
+                  {selectedRow.quoteBreakdown?.serviceFee > 0 && (
+                    <div className="flex justify-between rounded-lg bg-slate-50 px-3 py-2">
+                      <dt className="text-slate-500">Service fee</dt>
+                      <dd className="font-semibold text-slate-900">
+                        {money(selectedRow.quoteBreakdown.serviceFee)}
+                      </dd>
+                    </div>
+                  )}
+                  {selectedRow.quoteBreakdown?.discountAmount > 0 && (
+                    <div className="flex justify-between rounded-lg bg-emerald-50 px-3 py-2">
+                      <dt className="text-emerald-700">Coupon discount</dt>
+                      <dd className="font-semibold text-emerald-700">
+                        -{money(selectedRow.quoteBreakdown.discountAmount)}
+                      </dd>
+                    </div>
+                  )}
+                  <div className="flex justify-between rounded-lg bg-slate-100 px-3 py-2 font-bold">
+                    <dt className="text-slate-700">Gross transaction</dt>
+                    <dd className="text-slate-900">{money(selectedRow.amountRupees)}</dd>
+                  </div>
+                  {typeof selectedRow.commissionAmount === "number" && (
+                    <div className="flex justify-between rounded-lg bg-slate-50 px-3 py-2">
+                      <dt className="text-slate-500">
+                        Platform commission ({selectedRow.commissionPercent ?? 0}%)
+                      </dt>
+                      <dd className="font-semibold text-slate-900">
+                        {money(selectedRow.commissionAmount)}
+                      </dd>
+                    </div>
+                  )}
+                  {typeof selectedRow.hostNetAmount === "number" && (
+                    <div className="flex justify-between rounded-lg bg-emerald-50 px-3 py-2 font-bold">
+                      <dt className="text-emerald-800">Estimated host net</dt>
+                      <dd className="text-emerald-800">{money(selectedRow.hostNetAmount)}</dd>
+                    </div>
+                  )}
+                </dl>
+              </div>
+
+              {/* Gateway References */}
+              <div className="rounded-xl border border-slate-200 p-4 text-xs">
+                <p className="font-bold uppercase tracking-wider text-slate-500">
+                  Razorpay & Verification Trail
+                </p>
+                <div className="mt-2 grid gap-2 font-mono text-[11px] sm:grid-cols-2">
+                  <div>
+                    <span className="font-sans text-slate-500">Order ID: </span>
+                    <span className="text-slate-900">
+                      {selectedRow.razorpayOrderId ?? "Not recorded"}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="font-sans text-slate-500">Payment ID: </span>
+                    <span className="text-slate-900">
+                      {selectedRow.razorpayPaymentId ?? "Not recorded"}
+                    </span>
+                  </div>
+                  {selectedRow.refundId && (
+                    <div>
+                      <span className="font-sans text-slate-500">Refund ID: </span>
+                      <span className="text-slate-900">{selectedRow.refundId}</span>
+                    </div>
+                  )}
+                  {selectedRow.verifiedBy && (
+                    <div>
+                      <span className="font-sans text-slate-500">Verified via: </span>
+                      <span className="font-sans font-semibold text-slate-800">
+                        {readable(selectedRow.verifiedBy)}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </Shell>
   );
 }
@@ -1266,6 +1976,9 @@ export function AdminPayoutsPage() {
   const [settlementNote, setSettlementNote] = useState("");
   const [settlementError, setSettlementError] = useState("");
   const [settlementBusy, setSettlementBusy] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [drillFilter, setDrillFilter] = useState<string>("all");
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
   const [expandedProperty, setExpandedProperty] = useState<string | null>(null);
@@ -1273,8 +1986,37 @@ export function AdminPayoutsPage() {
   const filteredRows = rows.filter((row) => {
     if (fromDate && String(row.checkOut) < fromDate) return false;
     if (toDate && String(row.checkIn) > toDate) return false;
+    if (statusFilter === "settled" && row.settlementStatus !== "paid") return false;
+    if (statusFilter !== "all" && statusFilter !== "settled" && row.payoutStatus !== statusFilter)
+      return false;
+    if (searchQuery.trim()) {
+      const haystack = [
+        row.reference,
+        row.id,
+        row.propertyName,
+        row.propertyCity,
+        row.unitName,
+        row.ownerName,
+        row.ownerEmail,
+        row.ownerPhone,
+        row.ownerId,
+        row.guestName,
+        row.guestEmail,
+        row.guestPhone,
+        row.settlementReference,
+      ]
+        .map((v) => String(v ?? ""))
+        .join(" ")
+        .toLowerCase();
+      if (!haystack.includes(searchQuery.trim().toLowerCase())) return false;
+    }
     return true;
   });
+
+  function togglePropertyDrilldown(propertyKey: string) {
+    setDrillFilter("all");
+    setExpandedProperty((current) => (current === propertyKey ? null : propertyKey));
+  }
 
   function beginSettlement(row: Data) {
     setSettling(row);
@@ -1342,28 +2084,44 @@ export function AdminPayoutsPage() {
   function downloadReport() {
     if (!filteredRows.length) return;
     const fields = [
-      "Booking",
+      "Booking Reference",
+      "Booking ID",
       "Property",
-      "Owner",
+      "Unit",
+      "Host Name",
+      "Host Email",
+      "Guest Name",
+      "Guest Email",
       "Check-in",
       "Check-out",
       "Gross",
+      "Commission %",
       "Commission",
-      "Owner net",
-      "Payout status",
-      "Payment status",
+      "Owner Net",
+      "Payout Status",
+      "Payment Status",
+      "Settlement Status",
+      "UTR Reference",
     ];
     const values = filteredRows.map((row) => [
       row.reference,
+      row.id,
       row.propertyName,
-      row.ownerId,
+      row.unitName ?? "",
+      row.ownerName ?? row.ownerId ?? "",
+      row.ownerEmail ?? "",
+      row.guestName ?? "",
+      row.guestEmail ?? "",
       row.checkIn,
       row.checkOut,
       row.gross,
+      row.commissionPercent ?? "",
       row.commission,
       row.net,
       row.payoutStatus,
       row.paymentStatus,
+      row.settlementStatus ?? "unpaid",
+      row.settlementReference ?? "",
     ]);
     const csv = [fields, ...values]
       .map((line) => line.map((value) => `"${String(value ?? "").replace(/"/g, '""')}"`).join(","))
@@ -1380,7 +2138,7 @@ export function AdminPayoutsPage() {
     <Shell title="Payouts" error={error}>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-xs text-slate-500">
-          Preview owner earnings after payment collection, checkout, commission, and refund holds.
+          Preview owner earnings after payment collection, checkout, commission, and refund holds. Click any property or booking count to inspect individual stays.
         </p>
         <div className="flex items-center gap-2">
           <button
@@ -1404,38 +2162,78 @@ export function AdminPayoutsPage() {
         </div>
       </div>
 
-      {/* Date Filter Toolbar */}
-      <div className="flex flex-wrap items-center gap-3 rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-xs">
-        <label className="flex items-center gap-1.5 text-xs font-medium text-slate-600">
-          <span>Stay date from</span>
-          <input
-            type="date"
-            value={fromDate}
-            onChange={(e) => setFromDate(e.target.value)}
-            className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-xs"
-          />
-        </label>
-        <label className="flex items-center gap-1.5 text-xs font-medium text-slate-600">
-          <span>Stay date to</span>
-          <input
-            type="date"
-            value={toDate}
-            onChange={(e) => setToDate(e.target.value)}
-            className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-xs"
-          />
-        </label>
-        {(fromDate || toDate) && (
-          <button
-            type="button"
-            onClick={() => {
-              setFromDate("");
-              setToDate("");
-            }}
-            className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-50"
-          >
-            Clear dates
-          </button>
-        )}
+      {/* Search, Status Pills & Date Filter Toolbar */}
+      <div className="space-y-3 rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-xs">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="relative w-full lg:max-w-sm">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            <input
+              type="search"
+              aria-label="Filter payouts by property, host, guest or booking"
+              placeholder="Search property, host, guest or booking ref"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-1.5 pl-9 pr-3 text-xs font-medium text-slate-800 placeholder:text-slate-400 focus:border-[#1b2e4b] focus:bg-white focus:outline-none"
+            />
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="flex items-center gap-1.5 text-xs font-medium text-slate-600">
+              <span>Stay date from</span>
+              <input
+                type="date"
+                value={fromDate}
+                onChange={(e) => setFromDate(e.target.value)}
+                className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-xs"
+              />
+            </label>
+            <label className="flex items-center gap-1.5 text-xs font-medium text-slate-600">
+              <span>Stay date to</span>
+              <input
+                type="date"
+                value={toDate}
+                onChange={(e) => setToDate(e.target.value)}
+                className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-xs"
+              />
+            </label>
+            {(fromDate || toDate || searchQuery || statusFilter !== "all") && (
+              <button
+                type="button"
+                onClick={() => {
+                  setFromDate("");
+                  setToDate("");
+                  setSearchQuery("");
+                  setStatusFilter("all");
+                }}
+                className="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+              >
+                Clear filters
+              </button>
+            )}
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          {[
+            { id: "all", label: "All" },
+            { id: "eligible", label: "Eligible" },
+            { id: "settled", label: "Settled" },
+            { id: "upcoming", label: "Upcoming" },
+            { id: "held", label: "Held / Cancelled" },
+            { id: "not_collected", label: "Not collected" },
+          ].map((pill) => (
+            <button
+              key={pill.id}
+              type="button"
+              onClick={() => setStatusFilter(pill.id)}
+              className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+                statusFilter === pill.id
+                  ? "bg-[#1b2e4b] text-white shadow-xs"
+                  : "border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100"
+              }`}
+            >
+              {pill.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       {!data ? (
@@ -1507,7 +2305,7 @@ export function AdminPayoutsPage() {
                 <thead className="bg-slate-50/80 font-semibold uppercase tracking-wider text-slate-600">
                   <tr>
                     {[
-                      "Property",
+                      "Property & Host",
                       "Bookings",
                       "Unpaid",
                       "Commission",
@@ -1541,15 +2339,25 @@ export function AdminPayoutsPage() {
 
                     const propertyKey = propertyName;
                     const expanded = expandedProperty === propertyKey;
+                    const firstRow = propertyRows[0] ?? {};
+                    const eligibleCount = propertyRows.filter(
+                      (r) => r.payoutStatus === "eligible",
+                    ).length;
+                    const unpaidEligibleCount = propertyRows.filter(
+                      (r) => r.payoutStatus === "eligible" && r.settlementStatus !== "paid",
+                    ).length;
+                    const settledCount = propertyRows.filter(
+                      (r) => r.settlementStatus === "paid",
+                    ).length;
                     const hasPayoutableRows = propertyRows.some(
                       (row) => row.payoutStatus === "eligible" || row.settlementStatus === "paid",
                     );
                     const propertyPayoutStatus =
                       propertyTotals.unpaid === 0 && hasPayoutableRows
                         ? "paid"
-                        : propertyRows.some((row) => row.payoutStatus === "eligible")
+                        : eligibleCount > 0
                           ? "eligible"
-                          : propertyRows[0]?.payoutStatus;
+                          : firstRow.payoutStatus;
                     const propertySettlementStatus =
                       propertyTotals.unpaid === 0 && hasPayoutableRows
                         ? "paid"
@@ -1559,30 +2367,78 @@ export function AdminPayoutsPage() {
                             ? "partial"
                             : "unpaid";
 
+                    const drilledRows = propertyRows.filter((row) => {
+                      if (drillFilter === "all") return true;
+                      if (drillFilter === "eligible_unpaid") {
+                        return row.payoutStatus === "eligible" && row.settlementStatus !== "paid";
+                      }
+                      if (drillFilter === "settled") return row.settlementStatus === "paid";
+                      return row.payoutStatus === drillFilter;
+                    });
+
                     return (
-                      <div key={propertyKey} className="contents">
-                        <tr className="hover:bg-slate-50/70 transition-colors">
+                      <Fragment key={propertyKey}>
+                        <tr className={`transition-colors ${expanded ? "bg-slate-50" : "hover:bg-slate-50/70"}`}>
                           <td className="px-4 py-3.5">
                             <button
                               type="button"
-                              onClick={() => setExpandedProperty(expanded ? null : propertyKey)}
-                              className="font-bold text-[#1b2e4b] hover:underline text-left"
+                              onClick={() => togglePropertyDrilldown(propertyKey)}
+                              aria-expanded={expanded}
+                              className="inline-flex items-center gap-1.5 font-bold text-[#1b2e4b] hover:underline text-left"
                             >
-                              {expanded ? "Hide " : "View "}
-                              {propertyName}
+                              <span>{propertyName}</span>
+                              <ChevronDown
+                                className={`h-3.5 w-3.5 text-slate-400 transition-transform ${expanded ? "rotate-180" : ""}`}
+                              />
                             </button>
-                            <p className="text-[10px] text-slate-400 font-mono">
-                              {propertyRows[0]?.ownerId ?? "Owner not recorded"}
-                            </p>
+                            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+                              <span>Host:</span>
+                              {firstRow.ownerId && firstRow.ownerId !== "Not recorded" ? (
+                                <Link
+                                  to={`/admin/owners/${firstRow.ownerId}`}
+                                  className="font-semibold text-slate-700 hover:text-[#1b2e4b] hover:underline"
+                                >
+                                  {firstRow.ownerName ?? firstRow.ownerId}
+                                </Link>
+                              ) : (
+                                <span>{firstRow.ownerName ?? "Owner not recorded"}</span>
+                              )}
+                              {firstRow.ownerPhone && (
+                                <span className="text-slate-400">· {firstRow.ownerPhone}</span>
+                              )}
+                            </div>
                           </td>
                           <td className="px-4 py-3.5">
-                            <p className="font-semibold">{propertyRows.length}</p>
-                            <p className="text-[10px] text-slate-400">
-                              {propertyRows.filter((r) => r.payoutStatus === "eligible").length} eligible
-                            </p>
+                            <button
+                              type="button"
+                              onClick={() => togglePropertyDrilldown(propertyKey)}
+                              aria-label={`${expanded ? "Hide" : "View"} ${propertyRows.length} booking details for ${propertyName}`}
+                              className={`inline-flex flex-col items-start rounded-xl border px-3 py-1.5 text-left transition ${
+                                expanded
+                                  ? "border-[#1b2e4b] bg-[#1b2e4b] text-white"
+                                  : "border-slate-200 bg-slate-50 text-slate-800 hover:border-[#1b2e4b]/40 hover:bg-slate-100"
+                              }`}
+                            >
+                              <span className="inline-flex items-center gap-1 font-bold">
+                                <Eye className="h-3 w-3" />
+                                <span>{propertyRows.length} bookings</span>
+                              </span>
+                              <span
+                                className={`text-[10px] ${
+                                  expanded ? "text-slate-200" : "text-slate-500"
+                                }`}
+                              >
+                                {eligibleCount} eligible · {expanded ? "Hide list" : "View details"}
+                              </span>
+                            </button>
                           </td>
                           <td className="px-4 py-3.5 font-bold text-slate-900">
                             {money(propertyTotals.unpaid)}
+                            {unpaidEligibleCount > 0 && (
+                              <p className="text-[10px] font-normal text-slate-500">
+                                {unpaidEligibleCount} awaiting UTR
+                              </p>
+                            )}
                           </td>
                           <td className="px-4 py-3.5">{money(propertyTotals.commission)}</td>
                           <td className="px-4 py-3.5 font-bold text-slate-900">
@@ -1593,167 +2449,289 @@ export function AdminPayoutsPage() {
                           </td>
                           <td className="px-4 py-3.5">
                             <Badge value={propertySettlementStatus} />
+                            {settledCount > 0 && (
+                              <p className="mt-0.5 text-[10px] text-slate-500">
+                                {settledCount}/{propertyRows.length} settled
+                              </p>
+                            )}
                           </td>
                         </tr>
 
                         {expanded && (
                           <tr>
-                            <td colSpan={7} className="bg-slate-50/50 p-4">
+                            <td colSpan={7} className="bg-slate-50/70 p-4">
                               <div className="rounded-xl border border-slate-200 bg-white overflow-hidden shadow-xs">
-                                <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
-                                  <thead className="bg-slate-50 font-semibold text-slate-600">
-                                    <tr>
-                                      <th className="px-3 py-2">Booking</th>
-                                      <th className="px-3 py-2">Dates</th>
-                                      <th className="px-3 py-2">Gross</th>
-                                      <th className="px-3 py-2">Commission</th>
-                                      <th className="px-3 py-2">GST</th>
-                                      <th className="px-3 py-2">Owner net</th>
-                                      <th className="px-3 py-2">Status</th>
-                                    </tr>
-                                  </thead>
-                                  <tbody className="divide-y divide-slate-100">
-                                    {propertyRows.map((row) => (
-                                      <div key={row.id} className="contents">
-                                        <tr className="hover:bg-slate-50">
-                                          <td className="px-3 py-2">
-                                            <p className="font-bold text-slate-900">{row.reference}</p>
-                                            <p className="font-mono text-[10px] text-slate-400">
-                                              {row.ownerId}
-                                            </p>
-                                          </td>
-                                          <td className="px-3 py-2">
-                                            {row.checkIn} to {row.checkOut}
-                                          </td>
-                                          <td className="px-3 py-2">{money(row.gross)}</td>
-                                          <td className="px-3 py-2">
-                                            {money(row.commission)}{" "}
-                                            <span className="text-[10px] text-slate-400">
-                                              ({row.commissionPercent}%)
-                                            </span>
-                                          </td>
-                                          <td className="px-3 py-2 text-[10px] text-slate-500">
-                                            <p>In: {money(row.gstIn)}</p>
-                                            <p>Out: {money(row.gstOut)}</p>
-                                            <p>Net: {money(row.gstNet)}</p>
-                                          </td>
-                                          <td className="px-3 py-2 font-bold text-slate-900">
-                                            {money(row.net)}
-                                          </td>
-                                          <td className="px-3 py-2 space-y-1">
-                                            <Badge
-                                              value={
-                                                row.settlementStatus === "paid" ? "paid" : row.payoutStatus
-                                              }
-                                            />
-                                            {row.settlementStatus === "paid" && (
-                                              <p className="text-[10px] font-mono text-slate-500">
-                                                Transfer: {row.settlementReference}
-                                              </p>
-                                            )}
-                                            {row.payoutStatus === "eligible" &&
-                                              row.settlementStatus !== "paid" && (
-                                                <button
-                                                  type="button"
-                                                  onClick={() => beginSettlement(row)}
-                                                  className="block rounded-lg border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-800 hover:bg-emerald-100"
-                                                >
-                                                  Mark paid
-                                                </button>
+                                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/80 px-4 py-2.5">
+                                  <div className="flex items-center gap-2 text-xs">
+                                    <span className="font-bold text-slate-900">
+                                      {propertyName} — Booking Ledger ({drilledRows.length} of{" "}
+                                      {propertyRows.length})
+                                    </span>
+                                    {firstRow.propertyId && (
+                                      <Link
+                                        to={`/admin/properties/${firstRow.propertyId}`}
+                                        className="inline-flex items-center gap-1 font-semibold text-[#1b2e4b] hover:underline"
+                                      >
+                                        <span>Open property</span>
+                                        <ExternalLink className="h-3 w-3" />
+                                      </Link>
+                                    )}
+                                  </div>
+                                  <div className="flex flex-wrap items-center gap-1.5">
+                                    {[
+                                      { id: "all", label: `All (${propertyRows.length})` },
+                                      {
+                                        id: "eligible_unpaid",
+                                        label: `Ready to pay (${unpaidEligibleCount})`,
+                                      },
+                                      { id: "settled", label: `Settled (${settledCount})` },
+                                      { id: "upcoming", label: "Upcoming" },
+                                      { id: "held", label: "Held" },
+                                    ].map((tab) => (
+                                      <button
+                                        key={tab.id}
+                                        type="button"
+                                        onClick={() => setDrillFilter(tab.id)}
+                                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition ${
+                                          drillFilter === tab.id
+                                            ? "bg-[#1b2e4b] text-white"
+                                            : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
+                                        }`}
+                                      >
+                                        {tab.label}
+                                      </button>
+                                    ))}
+                                  </div>
+                                </div>
+                                <div className="overflow-x-auto">
+                                  <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
+                                    <thead className="bg-slate-50 font-semibold text-slate-600">
+                                      <tr>
+                                        <th className="px-3 py-2.5">Booking & Unit</th>
+                                        <th className="px-3 py-2.5">Guest</th>
+                                        <th className="px-3 py-2.5">Stay Dates</th>
+                                        <th className="px-3 py-2.5">Gross & Fee</th>
+                                        <th className="px-3 py-2.5">GST</th>
+                                        <th className="px-3 py-2.5">Owner net</th>
+                                        <th className="px-3 py-2.5">Status & Settlement</th>
+                                      </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-100">
+                                      {drilledRows.map((row) => (
+                                        <Fragment key={row.id}>
+                                          <tr className="hover:bg-slate-50">
+                                            <td className="px-3 py-2.5">
+                                              <Link
+                                                to={`/admin/bookings/${row.id}`}
+                                                className="inline-flex items-center gap-1 font-bold text-[#1b2e4b] hover:underline"
+                                              >
+                                                <span>{row.reference}</span>
+                                                <ExternalLink className="h-3 w-3 text-slate-400" />
+                                              </Link>
+                                              {row.unitName && (
+                                                <p className="text-[11px] font-medium text-slate-700">
+                                                  {row.unitName}
+                                                </p>
                                               )}
-                                          </td>
-                                        </tr>
-
-                                        {settling?.id === row.id && (
-                                          <tr>
-                                            <td colSpan={7} className="bg-amber-50/50 p-4">
-                                              <div className="rounded-xl border border-amber-200 bg-white p-4 space-y-3">
-                                                <h3 className="text-xs font-bold text-slate-900">
-                                                  Record payout transfer
-                                                </h3>
-                                                <p className="text-xs text-slate-600">
-                                                  {row.propertyName} · Booking {row.reference}
+                                              <p className="text-[10px] capitalize text-slate-400">
+                                                Booking: {readable(row.bookingStatus)} · Payment:{" "}
+                                                {readable(row.paymentStatus)}
+                                              </p>
+                                            </td>
+                                            <td className="px-3 py-2.5">
+                                              {row.guestId ? (
+                                                <Link
+                                                  to={`/admin/guests/${row.guestId}`}
+                                                  className="font-semibold text-slate-900 hover:text-[#1b2e4b] hover:underline"
+                                                >
+                                                  {row.guestName ?? row.guestId}
+                                                </Link>
+                                              ) : (
+                                                <span className="font-semibold text-slate-800">
+                                                  {row.guestName ?? "Guest unavailable"}
+                                                </span>
+                                              )}
+                                              {(row.guestPhone || row.guestEmail) && (
+                                                <p className="text-[10px] text-slate-500">
+                                                  {[row.guestPhone, row.guestEmail]
+                                                    .filter(Boolean)
+                                                    .join(" · ")}
                                                 </p>
-                                                <div className="grid gap-3 sm:grid-cols-3">
-                                                  <label className="block text-xs font-semibold text-slate-700">
-                                                    Transfer reference
-                                                    <input
-                                                      aria-label="Transfer reference"
-                                                      value={settlementReference}
-                                                      onChange={(e) =>
-                                                        setSettlementReference(e.target.value)
-                                                      }
-                                                      placeholder="UTR / bank reference"
-                                                      className="mt-1 w-full rounded-lg border border-slate-200 p-2 text-xs"
-                                                    />
-                                                  </label>
-                                                  <label className="block text-xs font-semibold text-slate-700">
-                                                    Paid amount
-                                                    <input
-                                                      aria-label="Paid amount"
-                                                      type="number"
-                                                      min="0"
-                                                      step="0.01"
-                                                      value={settlementAmount}
-                                                      onChange={(e) =>
-                                                        setSettlementAmount(e.target.value)
-                                                      }
-                                                      className="mt-1 w-full rounded-lg border border-slate-200 p-2 text-xs"
-                                                    />
-                                                  </label>
-                                                  <label className="block text-xs font-semibold text-slate-700">
-                                                    Note
-                                                    <input
-                                                      aria-label="Settlement note"
-                                                      value={settlementNote}
-                                                      onChange={(e) =>
-                                                        setSettlementNote(e.target.value)
-                                                      }
-                                                      placeholder="Optional payment note"
-                                                      className="mt-1 w-full rounded-lg border border-slate-200 p-2 text-xs"
-                                                    />
-                                                  </label>
-                                                </div>
-                                                <div className="flex items-center gap-2 pt-1">
-                                                  <button
-                                                    type="button"
-                                                    onClick={confirmSettlement}
-                                                    disabled={settlementBusy}
-                                                    className="rounded-xl bg-[#1b2e4b] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#243d64] disabled:opacity-50"
-                                                  >
-                                                    {settlementBusy ? "Saving..." : "Mark payout paid"}
-                                                  </button>
-                                                  <button
-                                                    type="button"
-                                                    onClick={() => setSettling(null)}
-                                                    disabled={settlementBusy}
-                                                    className="rounded-xl border border-slate-300 px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                                                  >
-                                                    Cancel
-                                                  </button>
-                                                </div>
-                                                {settlementError && (
-                                                  <p role="alert" className="text-xs text-red-600">
-                                                    {settlementError}
+                                              )}
+                                            </td>
+                                            <td className="px-3 py-2.5">
+                                              <p className="font-medium text-slate-800">
+                                                {formatStayRange(row.checkIn, row.checkOut) ??
+                                                  `${row.checkIn} to ${row.checkOut}`}
+                                              </p>
+                                              {row.guests && (
+                                                <p className="text-[10px] text-slate-500">
+                                                  {row.guests} guests
+                                                </p>
+                                              )}
+                                            </td>
+                                            <td className="px-3 py-2.5">
+                                              <p className="font-semibold text-slate-900">
+                                                {money(row.gross)}
+                                              </p>
+                                              <p className="text-[10px] text-slate-500">
+                                                Fee: {money(row.commission)} ({row.commissionPercent}%)
+                                              </p>
+                                            </td>
+                                            <td className="px-3 py-2.5 text-[10px] text-slate-500">
+                                              <p>In: {money(row.gstIn)}</p>
+                                              <p>Out: {money(row.gstOut)}</p>
+                                              <p>Net: {money(row.gstNet)}</p>
+                                            </td>
+                                            <td className="px-3 py-2.5 font-bold text-emerald-700">
+                                              {money(row.net)}
+                                            </td>
+                                            <td className="px-3 py-2.5 space-y-1">
+                                              <Badge
+                                                value={
+                                                  row.settlementStatus === "paid"
+                                                    ? "paid"
+                                                    : row.payoutStatus
+                                                }
+                                              />
+                                              {row.settlementStatus === "paid" && (
+                                                <div className="text-[10px] text-slate-500">
+                                                  <p className="font-mono">
+                                                    UTR: {row.settlementReference}
                                                   </p>
-                                                )}
-                                                <p className="text-[10px] text-slate-400">
-                                                  The current date and your staff account will be
-                                                  recorded for audit.
-                                                </p>
+                                                  {row.settledAt && (
+                                                    <p>
+                                                      Paid {formatISTDateTime(row.settledAt)}
+                                                      {row.settledByName
+                                                        ? ` · ${row.settledByName}`
+                                                        : ""}
+                                                    </p>
+                                                  )}
+                                                </div>
+                                              )}
+                                              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                                                {row.payoutStatus === "eligible" &&
+                                                  row.settlementStatus !== "paid" && (
+                                                    <button
+                                                      type="button"
+                                                      onClick={() => beginSettlement(row)}
+                                                      className="rounded-lg border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-800 hover:bg-emerald-100"
+                                                    >
+                                                      Mark paid
+                                                    </button>
+                                                  )}
+                                                <Link
+                                                  to={`/admin/bookings/${row.id}`}
+                                                  className="rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-[#1b2e4b] hover:bg-slate-50"
+                                                >
+                                                  Open booking
+                                                </Link>
                                               </div>
                                             </td>
                                           </tr>
-                                        )}
-                                      </div>
-                                    ))}
-                                  </tbody>
-                                </table>
+
+                                          {settling?.id === row.id && (
+                                            <tr>
+                                              <td colSpan={7} className="bg-amber-50/50 p-4">
+                                                <div className="rounded-xl border border-amber-200 bg-white p-4 space-y-3">
+                                                  <h3 className="text-xs font-bold text-slate-900">
+                                                    Record payout transfer
+                                                  </h3>
+                                                  <p className="text-xs text-slate-600">
+                                                    {row.propertyName} · Booking {row.reference} · Host:{" "}
+                                                    {row.ownerName ?? row.ownerId}
+                                                  </p>
+                                                  <div className="grid gap-3 sm:grid-cols-3">
+                                                    <label className="block text-xs font-semibold text-slate-700">
+                                                      Transfer reference
+                                                      <input
+                                                        aria-label="Transfer reference"
+                                                        value={settlementReference}
+                                                        onChange={(e) =>
+                                                          setSettlementReference(e.target.value)
+                                                        }
+                                                        placeholder="UTR / bank reference"
+                                                        className="mt-1 w-full rounded-lg border border-slate-200 p-2 text-xs"
+                                                      />
+                                                    </label>
+                                                    <label className="block text-xs font-semibold text-slate-700">
+                                                      Paid amount
+                                                      <input
+                                                        aria-label="Paid amount"
+                                                        type="number"
+                                                        min="0"
+                                                        step="0.01"
+                                                        value={settlementAmount}
+                                                        onChange={(e) =>
+                                                          setSettlementAmount(e.target.value)
+                                                        }
+                                                        className="mt-1 w-full rounded-lg border border-slate-200 p-2 text-xs"
+                                                      />
+                                                    </label>
+                                                    <label className="block text-xs font-semibold text-slate-700">
+                                                      Note
+                                                      <input
+                                                        aria-label="Settlement note"
+                                                        value={settlementNote}
+                                                        onChange={(e) =>
+                                                          setSettlementNote(e.target.value)
+                                                        }
+                                                        placeholder="Optional payment note"
+                                                        className="mt-1 w-full rounded-lg border border-slate-200 p-2 text-xs"
+                                                      />
+                                                    </label>
+                                                  </div>
+                                                  <div className="flex items-center gap-2 pt-1">
+                                                    <button
+                                                      type="button"
+                                                      onClick={confirmSettlement}
+                                                      disabled={settlementBusy}
+                                                      className="rounded-xl bg-[#1b2e4b] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#243d64] disabled:opacity-50"
+                                                    >
+                                                      {settlementBusy ? "Saving..." : "Mark payout paid"}
+                                                    </button>
+                                                    <button
+                                                      type="button"
+                                                      onClick={() => setSettling(null)}
+                                                      disabled={settlementBusy}
+                                                      className="rounded-xl border border-slate-300 px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                                                    >
+                                                      Cancel
+                                                    </button>
+                                                  </div>
+                                                  {settlementError && (
+                                                    <p role="alert" className="text-xs text-red-600">
+                                                      {settlementError}
+                                                    </p>
+                                                  )}
+                                                  <p className="text-[10px] text-slate-400">
+                                                    The current date and your staff account will be
+                                                    recorded for audit.
+                                                  </p>
+                                                </div>
+                                              </td>
+                                            </tr>
+                                          )}
+                                        </Fragment>
+                                      ))}
+                                      {!drilledRows.length && (
+                                        <tr>
+                                          <td
+                                            colSpan={7}
+                                            className="px-4 py-6 text-center text-xs text-slate-500"
+                                          >
+                                            No bookings in this status filter for {propertyName}.
+                                          </td>
+                                        </tr>
+                                      )}
+                                    </tbody>
+                                  </table>
+                                </div>
                               </div>
                             </td>
                           </tr>
                         )}
-                      </div>
+                      </Fragment>
                     );
                   })}
                 </tbody>

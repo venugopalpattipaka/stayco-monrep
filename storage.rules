@@ -9,9 +9,9 @@ service firebase.storage {
     function ownsProperty(ownerId, propertyId) { return property(propertyId).data.ownerId == ownerId; }
     function safeImage() { return request.resource.contentType.matches('image/(jpeg|png|webp)'); }
     match /property-images/{ownerId}/{propertyId}/{fileName} {
-      allow read: if publishedProperty(propertyId);
-      allow create, update: if ownsProperty(ownerId, propertyId) && (isOwner(ownerId) || canReviewProperties()) && request.resource.size < 10 * 1024 * 1024 && safeImage();
-      allow delete: if ownsProperty(ownerId, propertyId) && (isOwner(ownerId) || canReviewProperties());
+      allow read: if publishedProperty(propertyId) || ownsProperty(ownerId, propertyId) || canReviewProperties();
+      allow create, update: if ownsProperty(ownerId, propertyId) && isOwner(ownerId) && request.resource.size < 10 * 1024 * 1024 && safeImage();
+      allow delete: if ownsProperty(ownerId, propertyId) && isOwner(ownerId);
     }
     match /user-uploads/{userId}/{fileName} {
       allow read: if signedIn() && (request.auth.uid == userId || canReviewProperties());

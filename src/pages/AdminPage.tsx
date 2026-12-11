@@ -4,6 +4,7 @@ import {
   adminOperation,
   getAdminDirectory,
   type AdminDirectory,
+  type AdminDirectoryBookingSummary,
 } from "@/services/operationsService";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { AdminManualCreateModal } from "@/components/AdminManualCreateModal";
@@ -14,13 +15,24 @@ import AdminEmailTest from "@/components/AdminEmailTest";
 import { Modal } from "@/components/Modal";
 import { isStaffRole, roleLabel } from "@/lib/roles";
 import type { UserRole } from "@/types/firestore";
-import { collection, doc, getDoc, getDocs, limit, orderBy, query } from "firebase/firestore";
+import { formatINR } from "@/utils/format";
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  orderBy,
+  query,
+  where,
+} from "firebase/firestore";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ColumnDef, ReusableTable } from "@/components/common/table";
 import {
   AlertCircle,
   Building2,
+  Calendar,
   CheckCircle2,
   ChevronRight,
   Clock,
@@ -28,6 +40,7 @@ import {
   ExternalLink,
   Filter,
   Globe,
+  History,
   PauseCircle,
   Plus,
   RefreshCw,
@@ -119,6 +132,14 @@ export function AdminPage({
   const [search, setSearch] = useState("");
   const [modalMode, setModalMode] = useState<"property" | "owner" | "staff" | null>(null);
   const [editingProperty, setEditingProperty] = useState<RecordRow | null>(null);
+  const [historyGuest, setHistoryGuest] = useState<{
+    id: string;
+    name: string;
+    email: string;
+    phone: string;
+    bookings: AdminDirectoryBookingSummary[];
+    loading: boolean;
+  } | null>(null);
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
   const [actionNote, setActionNote] = useState("");
   const [approvers, setApprovers] = useState<Record<string, string>>({});
@@ -296,6 +317,50 @@ export function AdminPage({
     }
   }
 
+  async function openGuestHistory(record: RecordRow) {
+    const name = String(record.data.displayName ?? record.data.name ?? record.id);
+    const email = String(record.data.email ?? "");
+    const phone = String(record.data.phone ?? record.data.mobileNumber ?? "");
+    const preloaded = Array.isArray(record.data.recentBookings)
+      ? (record.data.recentBookings as AdminDirectoryBookingSummary[])
+      : null;
+
+    if (preloaded) {
+      setHistoryGuest({ id: record.id, name, email, phone, bookings: preloaded, loading: false });
+      return;
+    }
+
+    setHistoryGuest({ id: record.id, name, email, phone, bookings: [], loading: true });
+    if (!firestore) {
+      setHistoryGuest((current) => (current ? { ...current, loading: false } : null));
+      return;
+    }
+    try {
+      const snap = await getDocs(
+        query(collection(firestore, "bookings"), where("guestId", "==", record.id), limit(50)),
+      );
+      const loaded: AdminDirectoryBookingSummary[] = snap.docs
+        .map((d) => {
+          const b = d.data();
+          return {
+            id: d.id,
+            reference: String(b.bookingReference ?? b.reference ?? d.id),
+            propertyId: typeof b.propertyId === "string" ? b.propertyId : null,
+            propertyName: String(b.propertyName ?? "StayCo Property"),
+            checkIn: String(b.checkIn ?? ""),
+            checkOut: String(b.checkOut ?? ""),
+            status: String(b.status ?? "pending"),
+            paymentStatus: String(b.paymentStatus ?? ""),
+            totalAmount: Number(b.totalAmount ?? 0) || 0,
+          };
+        })
+        .sort((a, b) => b.checkIn.localeCompare(a.checkIn));
+      setHistoryGuest({ id: record.id, name, email, phone, bookings: loaded, loading: false });
+    } catch {
+      setHistoryGuest((current) => (current ? { ...current, loading: false } : null));
+    }
+  }
+
   const statusFilters = (searchParams.get("status") ?? "").split(",").filter(Boolean);
   const visible = useMemo(() => {
     return records.filter((record) => {
@@ -317,20 +382,23 @@ export function AdminPage({
           header: "Account",
           sortable: true,
           sortKey: "data.displayName",
-          cell: ({ row }) =>
-            isStaffRole(userRole(row.data) as UserRole) ? (
+          cell: ({ row }) => {
+            const targetPath =
+              directory === "staff" || isStaffRole(userRole(row.data) as UserRole)
+                ? `/admin/staff/${row.id}`
+                : directory === "hosts" || userRole(row.data) === "owner"
+                  ? `/admin/owners/${row.id}`
+                  : `/admin/guests/${row.id}`;
+            return (
               <Link
-                to={`/admin/staff/${row.id}`}
+                to={targetPath}
                 className="inline-flex items-center gap-1.5 font-semibold text-[#1b2e4b] hover:underline"
               >
                 <span>{String(row.data.displayName ?? row.id)}</span>
                 <ExternalLink className="h-3 w-3 text-slate-400" />
               </Link>
-            ) : (
-              <span className="font-semibold text-slate-900">
-                {String(row.data.displayName ?? row.id)}
-              </span>
-            ),
+            );
+          },
         },
         {
           id: "status",
@@ -341,36 +409,84 @@ export function AdminPage({
         },
         {
           id: "role",
-          header: directory === "staff" ? "Staff role" : "Account type",
+          header:
+            directory === "staff"
+              ? "Staff role"
+              : directory === "guests"
+                ? "Booking History"
+                : "Account type",
           sortable: true,
-          sortKey: "data.role",
-          cell: ({ row }) => (
-            <span className="capitalize font-medium text-slate-700">
-              {directory === "hosts"
-                ? `Host · ${String(row.data.propertyCount ?? 0)} properties`
-                : directory === "guests"
-                  ? "Guest"
+          sortKey: directory === "guests" ? "data.bookingCount" : "data.role",
+          cell: ({ row }) => {
+            if (directory === "guests") {
+              const hasCount = typeof row.data.bookingCount === "number";
+              const count = Number(row.data.bookingCount ?? 0);
+              const totalSpent = Number(row.data.totalSpent ?? 0);
+              const lastBooking = row.data.lastBooking as
+                | { propertyName?: string; checkIn?: string }
+                | null
+                | undefined;
+              return (
+                <div className="space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => void openGuestHistory(row)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-[#1b2e4b] transition hover:border-[#1b2e4b]/40 hover:bg-slate-100"
+                  >
+                    <History className="h-3.5 w-3.5 text-slate-500" />
+                    <span>
+                      {hasCount
+                        ? `${count} ${count === 1 ? "booking" : "bookings"}${totalSpent > 0 ? ` · ${formatINR(totalSpent)}` : ""}`
+                        : "View bookings"}
+                    </span>
+                  </button>
+                  {lastBooking?.propertyName && (
+                    <p className="text-[11px] text-slate-500 truncate max-w-[210px]">
+                      Latest: {lastBooking.propertyName}
+                      {lastBooking.checkIn ? ` (${lastBooking.checkIn})` : ""}
+                    </p>
+                  )}
+                </div>
+              );
+            }
+            return (
+              <span className="capitalize font-medium text-slate-700">
+                {directory === "hosts"
+                  ? `Host · ${String(row.data.propertyCount ?? 0)} properties`
                   : roleLabel(userRole(row.data) as UserRole)}
-            </span>
-          ),
+              </span>
+            );
+          },
         },
         {
           id: "email",
-          header: "Email",
+          header: "Contact",
           sortable: true,
           sortKey: "data.email",
-          cell: ({ row }) => (
-            <span className="max-w-xs truncate text-slate-500 font-mono">
-              {String(row.data.email ?? "-")}
-            </span>
-          ),
+          cell: ({ row }) => {
+            const emailText = String(row.data.email ?? "").trim();
+            const phoneText = String(row.data.phone ?? row.data.mobileNumber ?? "").trim();
+            return (
+              <div className="max-w-xs space-y-0.5 text-xs">
+                <p className="truncate font-mono text-slate-600">{emailText || phoneText || "-"}</p>
+                {emailText && phoneText && (
+                  <p className="truncate font-mono text-[11px] text-slate-400">{phoneText}</p>
+                )}
+              </div>
+            );
+          },
         },
         {
           id: "controls",
           header: "Controls",
           cell: ({ row }) =>
-            renderControls(collectionName, row, busy, requestAction, (p) =>
-              navigate(`/admin/properties/${p.id}/edit`),
+            renderControls(
+              collectionName,
+              row,
+              busy,
+              requestAction,
+              (p) => navigate(`/admin/properties/${p.id}/edit`),
+              directory === "guests" ? (r) => void openGuestHistory(r) : undefined,
             ),
         },
       ];
@@ -758,6 +874,117 @@ export function AdminPage({
           />
         ))}
 
+      {/* Guest Bookings History Modal */}
+      {historyGuest && (
+        <Modal
+          title={`${historyGuest.name} — Bookings History`}
+          description={[historyGuest.email, historyGuest.phone].filter(Boolean).join(" · ") || "Guest reservation relationship & stay ledger"}
+          onClose={() => setHistoryGuest(null)}
+        >
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs">
+              <div className="flex flex-wrap items-center gap-4">
+                <span>
+                  Total bookings:{" "}
+                  <strong className="text-slate-900">{historyGuest.bookings.length}</strong>
+                </span>
+                <span>
+                  Paid / confirmed spend:{" "}
+                  <strong className="text-emerald-700">
+                    {formatINR(
+                      historyGuest.bookings
+                        .filter(
+                          (b) =>
+                            ["confirmed", "checked_in", "completed"].includes(b.status) ||
+                            b.paymentStatus === "paid",
+                        )
+                        .reduce((sum, b) => sum + b.totalAmount, 0),
+                    )}
+                  </strong>
+                </span>
+              </div>
+              <Link
+                to={`/admin/guests/${historyGuest.id}`}
+                onClick={() => setHistoryGuest(null)}
+                className="inline-flex items-center gap-1 font-bold text-[#1b2e4b] hover:underline"
+              >
+                <span>Open full guest profile</span>
+                <ExternalLink className="h-3 w-3" />
+              </Link>
+            </div>
+
+            {historyGuest.loading ? (
+              <p className="py-6 text-center text-xs text-slate-500">
+                Loading guest bookings history...
+              </p>
+            ) : historyGuest.bookings.length === 0 ? (
+              <p className="py-6 text-center text-xs text-slate-500">
+                No bookings linked to this guest account yet.
+              </p>
+            ) : (
+              <div className="max-h-[55vh] space-y-2.5 overflow-y-auto pr-1">
+                {historyGuest.bookings.map((booking) => (
+                  <div
+                    key={booking.id}
+                    className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-white p-3 text-xs sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div className="space-y-0.5 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Link
+                          to={`/admin/bookings/${booking.id}`}
+                          onClick={() => setHistoryGuest(null)}
+                          className="font-mono font-bold text-[#1b2e4b] hover:underline"
+                        >
+                          {booking.reference}
+                        </Link>
+                        <StatusBadge status={booking.status} />
+                        {booking.paymentStatus && (
+                          <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-slate-600">
+                            Pay: {booking.paymentStatus}
+                          </span>
+                        )}
+                      </div>
+                      {booking.propertyId ? (
+                        <Link
+                          to={`/admin/properties/${booking.propertyId}`}
+                          onClick={() => setHistoryGuest(null)}
+                          className="block truncate font-semibold text-slate-800 hover:text-[#1b2e4b] hover:underline"
+                        >
+                          {booking.propertyName}
+                        </Link>
+                      ) : (
+                        <p className="truncate font-semibold text-slate-800">
+                          {booking.propertyName}
+                        </p>
+                      )}
+                      <p className="inline-flex items-center gap-1 text-[11px] text-slate-500">
+                        <Calendar className="h-3 w-3" />
+                        <span>
+                          {booking.checkIn || "—"} → {booking.checkOut || "—"}
+                        </span>
+                      </p>
+                    </div>
+                    <div className="flex items-center justify-between gap-3 sm:flex-col sm:items-end sm:gap-1">
+                      <span className="text-sm font-bold text-slate-900">
+                        {formatINR(booking.totalAmount)}
+                      </span>
+                      <Link
+                        to={`/admin/bookings/${booking.id}`}
+                        onClick={() => setHistoryGuest(null)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-[#1b2e4b] hover:bg-slate-50"
+                      >
+                        <span>Inspect booking</span>
+                        <ExternalLink className="h-3 w-3" />
+                      </Link>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </Modal>
+      )}
+
       {/* Confirmation Modal */}
       {pendingAction && (
         <Modal
@@ -829,8 +1056,12 @@ function tableLabels(collectionName: string, directory?: UserDirectory) {
     return [
       "Account",
       "Account status",
-      directory === "staff" ? "Staff role" : "Account type",
-      "Email",
+      directory === "staff"
+        ? "Staff role"
+        : directory === "guests"
+          ? "Booking History"
+          : "Account type",
+      "Contact",
       "Controls",
     ];
   if (collectionName === "bookings") return ["Booking", "Booking status", "Property", "Controls"];
@@ -885,6 +1116,7 @@ function renderControls(
     requireReason?: boolean,
   ) => void,
   onEdit: (record: RecordRow) => void,
+  onInspectHistory?: (record: RecordRow) => void,
 ) {
   const disabled = busy === record.id;
   if (collectionName === "properties") {
@@ -1018,26 +1250,42 @@ function renderControls(
   }
 
   if (collectionName === "users") {
+    const accountStatus = String(record.data.status ?? "active").toLowerCase();
     return (
-      <div className="flex items-center gap-1.5">
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={() => requestAction(record.id, "account_status", "active")}
-          className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 transition hover:bg-emerald-100 disabled:opacity-50"
-        >
-          <CheckCircle2 className="h-3 w-3" />
-          <span>Activate</span>
-        </button>
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={() => requestAction(record.id, "account_status", "suspended", true)}
-          className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50"
-        >
-          <ShieldAlert className="h-3 w-3" />
-          <span>Suspend</span>
-        </button>
+      <div className="flex flex-wrap items-center gap-1.5">
+        {onInspectHistory && (
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => onInspectHistory(record)}
+            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-semibold text-[#1b2e4b] transition hover:bg-slate-100 disabled:opacity-50"
+          >
+            <History className="h-3 w-3" />
+            <span>History</span>
+          </button>
+        )}
+        {accountStatus !== "active" && (
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => requestAction(record.id, "account_status", "active")}
+            className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-800 transition hover:bg-emerald-100 disabled:opacity-50"
+          >
+            <CheckCircle2 className="h-3 w-3" />
+            <span>Activate</span>
+          </button>
+        )}
+        {accountStatus === "active" && (
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => requestAction(record.id, "account_status", "suspended", true)}
+            className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50"
+          >
+            <ShieldAlert className="h-3 w-3" />
+            <span>Suspend</span>
+          </button>
+        )}
       </div>
     );
   }

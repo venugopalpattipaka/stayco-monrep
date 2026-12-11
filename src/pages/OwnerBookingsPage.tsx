@@ -604,18 +604,20 @@ export function OwnerBookingsPage() {
                         </div>
                       </div>
 
-                      {/* Total Amount */}
-                      <div>
-                        <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
-                          Total Amount
-                        </p>
-                        <div className="mt-1.5">
-                          <p className="text-lg font-bold text-slate-900">
-                            ₹{Number(booking.totalAmount || 0).toLocaleString("en-IN")}
+                      {/* Total Amount (Owners & Admins only) */}
+                      {!isSupervisor && (
+                        <div>
+                          <p className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                            Total Amount
                           </p>
-                          <p className="text-xs text-slate-400">Total reservation value</p>
+                          <div className="mt-1.5">
+                            <p className="text-lg font-bold text-slate-900">
+                              ₹{Number(booking.totalAmount || 0).toLocaleString("en-IN")}
+                            </p>
+                            <p className="text-xs text-slate-400">Total reservation value</p>
+                          </div>
                         </div>
-                      </div>
+                      )}
                     </div>
 
                     {(booking.specialRequests || booking.estimatedArrivalTime || (booking.selectedAddOns && booking.selectedAddOns.length > 0)) && (
@@ -628,7 +630,7 @@ export function OwnerBookingsPage() {
                                 key={`${addon.title}-${idx}`}
                                 className="inline-flex items-center rounded-md bg-white px-2 py-0.5 text-[11px] font-semibold text-[#1b2e4b] border border-amber-200"
                               >
-                                {addon.title}{addon.quantity > 1 ? ` × ${addon.quantity}` : ""} (₹{Number(addon.amount || 0).toLocaleString("en-IN")})
+                                {addon.title}{addon.quantity > 1 ? ` × ${addon.quantity}` : ""}{!isSupervisor ? ` (₹${Number(addon.amount || 0).toLocaleString("en-IN")})` : ""}
                               </span>
                             ))}
                           </div>
@@ -898,17 +900,19 @@ export function OwnerBookingsPage() {
                 </div>
               )}
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-700">Amount (₹)</label>
-                <input
-                  type="number"
-                  min="0"
-                  value={newAmount}
-                  onChange={(e) => setNewAmount(Number(e.target.value))}
-                  placeholder="0"
-                  className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs text-slate-900 outline-none focus:border-[#1b2e4b] focus:ring-2 focus:ring-[#1b2e4b]/15"
-                />
-              </div>
+              {!isSupervisor && (
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700">Amount (₹)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={newAmount}
+                    onChange={(e) => setNewAmount(Number(e.target.value))}
+                    placeholder="0"
+                    className="mt-1.5 w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs text-slate-900 outline-none focus:border-[#1b2e4b] focus:ring-2 focus:ring-[#1b2e4b]/15"
+                  />
+                </div>
+              )}
 
               <div>
                 <label className="block text-xs font-semibold text-slate-700">Reason / Notes for Host</label>

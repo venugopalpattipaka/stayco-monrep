@@ -18,10 +18,18 @@ function getOptimizedThumbnail(src?: string): string {
   return src;
 }
 
+function getResponsiveSrcSet(src?: string): string | undefined {
+  if (!src || !src.includes("images.unsplash.com")) return undefined;
+  return [400, 640, 960]
+    .map((width) => `${src.replace(/w=\d+/, `w=${width}`).replace(/q=\d+/, "q=75")} ${width}w`)
+    .join(", ");
+}
+
 export function PropertyCard({ property, mode = "grid", search = "" }: PropertyCardProps) {
   const propertyLink = `/properties/${property.slug}${search}`;
   const displayedNightlyPrice = withCommission(property.pricePerNight, property.serviceFeePercent);
   const cardImage = getOptimizedThumbnail(property.images[0]);
+  const cardSrcSet = getResponsiveSrcSet(property.images[0]);
 
   if (mode === "list") {
     return (
@@ -36,6 +44,8 @@ export function PropertyCard({ property, mode = "grid", search = "" }: PropertyC
           >
             <img
               src={cardImage}
+              srcSet={cardSrcSet}
+              sizes="(max-width: 640px) 100vw, 288px"
               alt={property.title}
               loading="lazy"
               decoding="async"
@@ -184,6 +194,8 @@ export function PropertyCard({ property, mode = "grid", search = "" }: PropertyC
         >
           <img
             src={cardImage}
+            srcSet={cardSrcSet}
+            sizes="(max-width: 768px) 100vw, (max-width: 1280px) 50vw, 33vw"
             alt={property.title}
             loading="lazy"
             decoding="async"

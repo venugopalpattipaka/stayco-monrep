@@ -376,7 +376,7 @@ exports.acceptPropertyStaffInvitation = (0, https_1.onCall)({ region: REGION }, 
             callerEmail &&
             inv.inviteeEmail.toLowerCase().trim() === callerEmail &&
             (callerUser.emailVerified ||
-                callerUser.providerData.some((p) => p.providerId === "google.com" || p.providerId === "password")));
+                callerUser.providerData.some((p) => p.providerId === "google.com")));
         if (!phoneMatches && !emailMatches) {
             throw new https_1.HttpsError("permission-denied", "This invitation was sent to a different phone number or email. Please sign in with the invited phone or email to accept.");
         }
@@ -439,7 +439,12 @@ exports.acceptPropertyStaffInvitation = (0, https_1.onCall)({ region: REGION }, 
         const existingClaims = callerUser.customClaims || {};
         const existingRoles = Array.isArray(existingClaims.roles) ? existingClaims.roles : [];
         if (!existingRoles.includes("supervisor")) {
-            const updatedRoles = Array.from(new Set([...existingRoles, "supervisor"]));
+            const baseRoles = existingRoles.length
+                ? existingRoles
+                : existingClaims.role
+                    ? [String(existingClaims.role)]
+                    : [];
+            const updatedRoles = Array.from(new Set([...baseRoles, "supervisor"]));
             await (0, auth_1.getAuth)().setCustomUserClaims(callerUid, {
                 ...existingClaims,
                 role: existingClaims.role === "owner" ? "owner" : "supervisor",
@@ -939,8 +944,6 @@ exports.reviewBookingApprovalRequest = (0, https_1.onCall)({ region: REGION }, a
                         date: dStr,
                         status: "booked",
                         bookingId: newBookingRef.id,
-                        bookingDetailsName: guestDetails.fullName || "Guest",
-                        bookingPurpose: `Booking Ref: ${bookingRecord.bookingReference}`,
                         updatedAt: firestore_1.FieldValue.serverTimestamp(),
                     }, { merge: true });
                     cur.setUTCDate(cur.getUTCDate() + 1);
@@ -1048,8 +1051,12 @@ exports.reviewBookingApprovalRequest = (0, https_1.onCall)({ region: REGION }, a
             const bSnap = await bRef.get();
             if (!bSnap.exists)
                 throw new https_1.HttpsError("not-found", "Booking not found.");
-            if (bSnap.data()?.status === "cancelled") {
+            const bookingData = bSnap.data() ?? {};
+            if (bookingData.status === "cancelled") {
                 throw new https_1.HttpsError("failed-precondition", "Cannot confirm a cancelled booking.");
+            }
+            if (bookingData.bookingMode !== "request" && bookingData.paymentStatus !== "paid") {
+                throw new https_1.HttpsError("failed-precondition", "Cannot confirm an unpaid instant booking without completed payment.");
             }
             await bRef.update({
                 status: "confirmed",
@@ -1201,7 +1208,7 @@ exports.getSupervisorAssignedProperties = (0, https_1.onCall)({ region: REGION }
         const callerEmail = callerUser.email?.toLowerCase().trim() || "";
         const cleanCallerPhone = callerPhone.replace(/\D/g, "");
         const isCallerEmailVerified = Boolean(callerUser.emailVerified ||
-            callerUser.providerData.some((p) => p.providerId === "google.com" || p.providerId === "password"));
+            callerUser.providerData.some((p) => p.providerId === "google.com"));
         let matchedInvites = [];
         if (callerEmail && isCallerEmailVerified) {
             const emailInvites = await db

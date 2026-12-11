@@ -149,7 +149,12 @@ export class InventoryService {
     return tx ? work(tx) : this.db.runTransaction(work);
   }
   async createInventoryHold(
-    raw: InventoryRequest & { bookingId: string; idempotencyKey: string; expiresAt: Timestamp },
+    raw: InventoryRequest & {
+      bookingId: string;
+      idempotencyKey: string;
+      expiresAt: Timestamp;
+      renewExpired?: boolean;
+    },
     transaction?: FirebaseFirestore.Transaction,
   ) {
     const input = requestSchema
@@ -157,6 +162,7 @@ export class InventoryService {
         bookingId: documentIdSchema,
         idempotencyKey: z.string().min(16).max(128),
         expiresAt: z.instanceof(Timestamp),
+        renewExpired: z.boolean().optional(),
       })
       .parse(raw);
     return this.transact(async (tx) => {
@@ -186,13 +192,97 @@ export class InventoryService {
             "This booking already has a different allocation.",
           );
         const expiry = z.instanceof(Timestamp).parse(hold.get("expiresAt"));
-        const status = z.enum(["held", "confirmed"]).safeParse(hold.get("status"));
-        if (!status.success || (status.data === "held" && this.now() >= expiry.toMillis()))
+        const status = z.enum(["held", "confirmed", "expired"]).safeParse(hold.get("status"));
+        const isExpiredHold =
+          status.success &&
+          (status.data === "expired" || (status.data === "held" && this.now() >= expiry.toMillis()));
+        if (!status.success || (isExpiredHold && !input.renewExpired))
           throw new HttpsError("failed-precondition", "Inventory hold is no longer active.");
+        if (!isExpiredHold) {
+          return {
+            bookingId: input.bookingId,
+            status: status.data,
+            expiresAt: expiry.toDate().toISOString(),
+            inventoryVersion: 2,
+          };
+        }
+        if (input.expiresAt.toMillis() <= this.now())
+          throw new HttpsError("invalid-argument", "Hold deadline must be in the future.");
+        const type = await this.assertCatalogue(tx, input);
+        const capacity = input.unitId ? 1 : Number(type.get("quantity") ?? 0);
+        const nightsList = dates(input.checkIn, input.checkOut);
+        const dayRefs = nightsList.map((date) =>
+          this.db.doc(
+            `unitInventoryDays/${inventoryKey(input.propertyId, input.unitTypeId, input.unitId ?? null, date)}`,
+          ),
+        );
+        const allocRefs = nightsList.map((date) =>
+          this.db.doc(
+            `inventoryAllocations/${allocationKey(input.bookingId, input.unitTypeId, input.unitId ?? null, date)}`,
+          ),
+        );
+        const [daySnaps, allocSnaps] = await Promise.all([
+          Promise.all(dayRefs.map((r) => tx.get(r))),
+          Promise.all(allocRefs.map((r) => tx.get(r))),
+        ]);
+        const needRehold = status.data === "expired";
+        if (
+          needRehold &&
+          daySnaps.some((snap) => {
+            const v = snap.data() ?? {};
+            return (
+              Number(v.bookedQuantity ?? 0) +
+                Number(v.heldQuantity ?? 0) +
+                Number(v.blockedQuantity ?? 0) +
+                input.quantity >
+              capacity
+            );
+          })
+        )
+          throw new HttpsError("aborted", "Inventory is no longer available.");
+        tx.update(holdRef, {
+          status: "held",
+          expiresAt: input.expiresAt,
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+        for (let i = 0; i < nightsList.length; i += 1) {
+          if (needRehold) {
+            const v = daySnaps[i].data() ?? {};
+            tx.set(
+              dayRefs[i],
+              {
+                heldQuantity: Number(v.heldQuantity ?? 0) + input.quantity,
+                updatedAt: FieldValue.serverTimestamp(),
+              },
+              { merge: true },
+            );
+          }
+          if (allocSnaps[i].exists) {
+            tx.update(allocRefs[i], {
+              status: "held",
+              expiresAt: input.expiresAt,
+              updatedAt: FieldValue.serverTimestamp(),
+            });
+          } else {
+            tx.create(allocRefs[i], {
+              bookingId: input.bookingId,
+              propertyId: input.propertyId,
+              unitTypeId: input.unitTypeId,
+              unitId: input.unitId ?? null,
+              quantity: input.quantity,
+              date: nightsList[i],
+              status: "held",
+              expiresAt: input.expiresAt,
+              idempotencyKey: input.idempotencyKey,
+              createdAt: FieldValue.serverTimestamp(),
+              updatedAt: FieldValue.serverTimestamp(),
+            });
+          }
+        }
         return {
           bookingId: input.bookingId,
-          status: status.data,
-          expiresAt: expiry.toDate().toISOString(),
+          status: "held" as const,
+          expiresAt: input.expiresAt.toDate().toISOString(),
           inventoryVersion: 2,
         };
       }
@@ -298,7 +388,14 @@ export class InventoryService {
     }, transaction);
   }
   async createInventoryHolds(
-    raw: Array<InventoryRequest & { bookingId: string; idempotencyKey: string; expiresAt: Timestamp }>,
+    raw: Array<
+      InventoryRequest & {
+        bookingId: string;
+        idempotencyKey: string;
+        expiresAt: Timestamp;
+        renewExpired?: boolean;
+      }
+    >,
     transaction?: FirebaseFirestore.Transaction,
   ) {
     const inputs = raw.map((value) =>
@@ -307,6 +404,7 @@ export class InventoryService {
           bookingId: documentIdSchema,
           idempotencyKey: z.string().min(16).max(128),
           expiresAt: z.instanceof(Timestamp),
+          renewExpired: z.boolean().optional(),
         })
         .parse(value),
     );
@@ -336,27 +434,58 @@ export class InventoryService {
       const allocationSnapshots = await Promise.all(allocationRefs.flat().map((ref) => tx.get(ref)));
       let dayOffset = 0;
       let allocationOffset = 0;
-      inputs.forEach((input, index) => {
-        if (holds[index].exists || datesByInput[index].some((_, dateIndex) => allocationSnapshots[allocationOffset + dateIndex].exists))
-          throw new HttpsError("already-exists", "Existing allocations require reconciliation.");
+      const renewalModes = inputs.map((input, index) => {
+        const holdSnap = holds[index];
         const capacity = input.unitId ? 1 : Number(types[index].get("quantity") ?? 0);
-        datesByInput[index].forEach((_, dateIndex) => {
-          const value = daySnapshots[dayOffset + dateIndex].data() ?? {};
+        let mode: "new" | "extend_held" | "rehold_expired" = "new";
+        if (holdSnap.exists) {
+          const identity = JSON.stringify([
+            input.propertyId,
+            input.unitTypeId,
+            input.unitId ?? null,
+            input.quantity,
+            input.checkIn,
+            input.checkOut,
+          ]);
+          const holdStatus = String(holdSnap.get("status") ?? "");
           if (
-            Number(value.bookedQuantity ?? 0) +
-              Number(value.heldQuantity ?? 0) +
-              Number(value.blockedQuantity ?? 0) +
-              input.quantity > capacity
+            !input.renewExpired ||
+            holdSnap.get("identity") !== identity ||
+            holdSnap.get("idempotencyKey") !== input.idempotencyKey ||
+            !["held", "expired"].includes(holdStatus)
+          ) {
+            throw new HttpsError("already-exists", "Existing allocations require reconciliation.");
+          }
+          mode = holdStatus === "expired" ? "rehold_expired" : "extend_held";
+        } else if (
+          datesByInput[index].some(
+            (_, dateIndex) => allocationSnapshots[allocationOffset + dateIndex].exists,
           )
-            throw new HttpsError("aborted", "One or more selected units are no longer available.");
-        });
+        ) {
+          throw new HttpsError("already-exists", "Existing allocations require reconciliation.");
+        }
+        if (mode !== "extend_held") {
+          datesByInput[index].forEach((_, dateIndex) => {
+            const value = daySnapshots[dayOffset + dateIndex].data() ?? {};
+            if (
+              Number(value.bookedQuantity ?? 0) +
+                Number(value.heldQuantity ?? 0) +
+                Number(value.blockedQuantity ?? 0) +
+                input.quantity > capacity
+            )
+              throw new HttpsError("aborted", "One or more selected units are no longer available.");
+          });
+        }
         dayOffset += datesByInput[index].length;
         allocationOffset += datesByInput[index].length;
+        return mode;
       });
       dayOffset = 0;
+      allocationOffset = 0;
       for (let inputIndex = 0; inputIndex < inputs.length; inputIndex += 1) {
         const input = inputs[inputIndex];
         const holdRef = holdRefs[inputIndex];
+        const mode = renewalModes[inputIndex];
         const identity = JSON.stringify([
           input.propertyId,
           input.unitTypeId,
@@ -365,44 +494,64 @@ export class InventoryService {
           input.checkIn,
           input.checkOut,
         ]);
-        tx.create(holdRef, {
-          ...input,
-          unitId: input.unitId ?? null,
-          identity,
-          status: "held",
-          createdBy: this.actor.uid,
-          createdAt: FieldValue.serverTimestamp(),
-          updatedAt: FieldValue.serverTimestamp(),
-        });
-        const capacity = input.unitId ? 1 : Number(types[inputIndex].get("quantity") ?? 0);
-        datesByInput[inputIndex].forEach((date, dateIndex) => {
-          const value = daySnapshots[dayOffset + dateIndex].data() ?? {};
-          tx.set(dayRefs[inputIndex][dateIndex], {
-            propertyId: input.propertyId,
-            unitTypeId: input.unitTypeId,
+        if (mode === "new") {
+          tx.create(holdRef, {
+            ...input,
             unitId: input.unitId ?? null,
-            date,
-            capacity,
-            heldQuantity: Number(value.heldQuantity ?? 0) + input.quantity,
-            bookedQuantity: Number(value.bookedQuantity ?? 0),
-            blockedQuantity: Number(value.blockedQuantity ?? 0),
-            updatedAt: FieldValue.serverTimestamp(),
-          }, { merge: true });
-          tx.create(allocationRefs[inputIndex][dateIndex], {
-            bookingId: input.bookingId,
-            propertyId: input.propertyId,
-            unitTypeId: input.unitTypeId,
-            unitId: input.unitId ?? null,
-            quantity: input.quantity,
-            date,
+            identity,
             status: "held",
-            expiresAt: input.expiresAt,
-            idempotencyKey: input.idempotencyKey,
+            createdBy: this.actor.uid,
             createdAt: FieldValue.serverTimestamp(),
             updatedAt: FieldValue.serverTimestamp(),
           });
+        } else {
+          tx.update(holdRef, {
+            status: "held",
+            expiresAt: input.expiresAt,
+            updatedAt: FieldValue.serverTimestamp(),
+          });
+        }
+        const capacity = input.unitId ? 1 : Number(types[inputIndex].get("quantity") ?? 0);
+        datesByInput[inputIndex].forEach((date, dateIndex) => {
+          if (mode !== "extend_held") {
+            const value = daySnapshots[dayOffset + dateIndex].data() ?? {};
+            tx.set(dayRefs[inputIndex][dateIndex], {
+              propertyId: input.propertyId,
+              unitTypeId: input.unitTypeId,
+              unitId: input.unitId ?? null,
+              date,
+              capacity,
+              heldQuantity: Number(value.heldQuantity ?? 0) + input.quantity,
+              bookedQuantity: Number(value.bookedQuantity ?? 0),
+              blockedQuantity: Number(value.blockedQuantity ?? 0),
+              updatedAt: FieldValue.serverTimestamp(),
+            }, { merge: true });
+          }
+          const allocSnap = allocationSnapshots[allocationOffset + dateIndex];
+          if (allocSnap.exists) {
+            tx.update(allocationRefs[inputIndex][dateIndex], {
+              status: "held",
+              expiresAt: input.expiresAt,
+              updatedAt: FieldValue.serverTimestamp(),
+            });
+          } else {
+            tx.create(allocationRefs[inputIndex][dateIndex], {
+              bookingId: input.bookingId,
+              propertyId: input.propertyId,
+              unitTypeId: input.unitTypeId,
+              unitId: input.unitId ?? null,
+              quantity: input.quantity,
+              date,
+              status: "held",
+              expiresAt: input.expiresAt,
+              idempotencyKey: input.idempotencyKey,
+              createdAt: FieldValue.serverTimestamp(),
+              updatedAt: FieldValue.serverTimestamp(),
+            });
+          }
         });
         dayOffset += datesByInput[inputIndex].length;
+        allocationOffset += datesByInput[inputIndex].length;
       }
       return inputs.map((input) => ({
         bookingId: input.bookingId,
@@ -768,8 +917,6 @@ export const ownerAvailabilityBlock = onCall({ region: "asia-south1" }, async (r
       status: input.action === "block" ? "held" : "available",
       bookingId: null,
       blockReason: input.action === "block" ? "owner" : null,
-      bookingDetailsName: input.action === "block" ? input.bookingDetailsName ?? null : null,
-      bookingPurpose: input.action === "block" ? input.bookingPurpose ?? null : null,
       price: null,
       minimumStay: null,
       updatedAt: FieldValue.serverTimestamp(),

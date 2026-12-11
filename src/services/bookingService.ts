@@ -23,6 +23,7 @@ export async function startBooking(input: {
   checkOut: string;
   guests: number;
   guestDetails: GuestDetails;
+  idempotencyKey?: string;
   specialRequests?: string;
   estimatedArrivalTime?: string;
   couponCode?: string;

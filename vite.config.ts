@@ -31,8 +31,8 @@ export default defineConfig(({ mode }) => {
   return {
     cacheDir:
       process.env.STAYCO_E2E === "true"
-        ? path.join(process.env.TEMP ?? ".vite-e2e", `stayo-vite-${Date.now()}`)
-        : path.join(process.env.TEMP ?? ".vite", `stayo-vite-dev-${Date.now()}`),
+        ? path.join(process.env.TEMP ?? ".vite-e2e", "stayo-vite-e2e")
+        : path.join(process.env.TEMP ?? ".vite", "stayo-vite-dev"),
     base: process.env.FIGMA_PUBLIC_URL ? `${process.env.FIGMA_PUBLIC_URL}/` : "/",
     build: {
       chunkSizeWarningLimit: 1000,

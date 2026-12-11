@@ -8,6 +8,11 @@ import { useEffect, useState } from "react";
 type MobileSearchSheetProps = {
   open: boolean;
   initialDestination?: string;
+  initialCheckIn?: string;
+  initialCheckOut?: string;
+  initialAdults?: number;
+  initialChildren?: number;
+  initialInfants?: number;
   onClose: () => void;
   onSubmit: (queryString: string) => void;
 };
@@ -15,6 +20,11 @@ type MobileSearchSheetProps = {
 export function MobileSearchSheet({
   open,
   initialDestination = "",
+  initialCheckIn = "",
+  initialCheckOut = "",
+  initialAdults = 2,
+  initialChildren = 0,
+  initialInfants = 0,
   onClose,
   onSubmit,
 }: MobileSearchSheetProps) {
@@ -22,17 +32,22 @@ export function MobileSearchSheet({
     timeZone: indiaTimeZone,
   }).format(new Date());
   const [destination, setDestination] = useState(initialDestination);
-  const [checkIn, setCheckIn] = useState("");
-  const [checkOut, setCheckOut] = useState("");
-  const [adults, setAdults] = useState(2);
-  const [children, setChildren] = useState(0);
-  const [infants, setInfants] = useState(0);
+  const [checkIn, setCheckIn] = useState(initialCheckIn);
+  const [checkOut, setCheckOut] = useState(initialCheckOut);
+  const [adults, setAdults] = useState(initialAdults);
+  const [children, setChildren] = useState(initialChildren);
+  const [infants, setInfants] = useState(initialInfants);
   const [cities, setCities] = useState<ServiceCity[]>(fallbackServiceCities);
   const [dateError, setDateError] = useState("");
 
   useEffect(() => {
     if (!open) return;
     setDestination(initialDestination);
+    setCheckIn(initialCheckIn);
+    setCheckOut(initialCheckOut);
+    setAdults(initialAdults);
+    setChildren(initialChildren);
+    setInfants(initialInfants);
     setDateError("");
     void getEnabledServiceCities()
       .then((loaded) => {
@@ -45,7 +60,7 @@ export function MobileSearchSheet({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, initialDestination, onClose]);
+  }, [open, initialDestination, initialCheckIn, initialCheckOut, initialAdults, initialChildren, initialInfants, onClose]);
 
   if (!open) return null;
 

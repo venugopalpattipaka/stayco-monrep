@@ -53,6 +53,9 @@ export function SearchPage() {
     data,
     error,
     isLoading,
+    isLoadingMore,
+    hasMore,
+    loadMore,
     notice,
     locationMessage,
     blockedCount,
@@ -121,6 +124,11 @@ export function SearchPage() {
               <MobileSearchSheet
                 open={searchSheetOpen}
                 initialDestination={filters.destination}
+                initialCheckIn={filters.checkIn}
+                initialCheckOut={filters.checkOut}
+                initialAdults={guestBreakdown(searchParams)?.adults ?? Math.max(1, filters.guests || 2)}
+                initialChildren={guestBreakdown(searchParams)?.children ?? 0}
+                initialInfants={guestBreakdown(searchParams)?.infants ?? 0}
                 onClose={() => setSearchSheetOpen(false)}
                 onSubmit={(queryString) => {
                   setSearchSheetOpen(false);
@@ -437,6 +445,18 @@ export function SearchPage() {
               destination={filters.destination}
               onClearDates={() => update({ ...filters, checkIn: "", checkOut: "" })}
             />
+            {hasMore && !isLoading && (
+              <div className="mt-6 flex justify-center">
+                <button
+                  type="button"
+                  disabled={isLoadingMore}
+                  onClick={() => void loadMore()}
+                  className="inline-flex min-h-[42px] items-center justify-center rounded-xl border border-slate-300 bg-white px-5 py-2 text-xs font-bold text-[#1b2e4b] shadow-2xs transition hover:bg-slate-50 disabled:opacity-60"
+                >
+                  {isLoadingMore ? "Loading more stays..." : "Load more stays"}
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </section>

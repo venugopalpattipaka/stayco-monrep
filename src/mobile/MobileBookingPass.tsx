@@ -45,6 +45,10 @@ type MobileBookingPassProps = {
   cancellationCosts: Array<{ label: string; amount: number }>;
   isInvoiceAvailable: boolean;
   hasReviewed: boolean;
+  checkedIn?: boolean;
+  estimatedArrivalTime?: string;
+  specialRequests?: string;
+  bookingMode?: string;
   canPayNow?: boolean;
   payingNow?: boolean;
   onPayNow?: () => void;
@@ -113,6 +117,10 @@ export function MobileBookingPass({
   cancellationCosts,
   isInvoiceAvailable,
   hasReviewed,
+  checkedIn,
+  estimatedArrivalTime,
+  specialRequests,
+  bookingMode,
   canPayNow = false,
   payingNow = false,
   onPayNow,
@@ -228,9 +236,36 @@ export function MobileBookingPass({
         </div>
       ) : null}
 
+      {status === "payment_processing" ? (
+        <div className="rounded-2xl border border-blue-200 bg-blue-50 p-3.5 text-xs text-blue-900">
+          <p className="font-bold">Verifying your payment with bank...</p>
+          <p className="mt-1 leading-relaxed">
+            Your payment was received and is awaiting final confirmation. This updates automatically.
+          </p>
+        </div>
+      ) : null}
+
+      {status === "payment_failed" ? (
+        <div className="rounded-2xl border border-rose-200 bg-rose-50 p-3.5 text-xs text-rose-900">
+          <p className="font-bold">Payment unsuccessful</p>
+          <p className="mt-1 leading-relaxed">
+            No amount was captured for this booking. You can retry payment or pick another stay.
+          </p>
+        </div>
+      ) : null}
+
+      {status === "refunded" ? (
+        <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-3.5 text-xs text-emerald-900">
+          <p className="font-bold">Booking Refunded</p>
+          <p className="mt-1 leading-relaxed">
+            Your refund has been processed and will reflect in your original payment method.
+          </p>
+        </div>
+      ) : null}
+
       {status === "refund_pending" ? (
         <div className="rounded-2xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-900">
-          <p className="font-bold">Refund Pending</p>
+          <p className="font-bold">Hold Expired — Refund Pending</p>
           <p className="mt-1 leading-relaxed">
             Automatic refund of {formatINR(totalAmount)} initiated. Usually reflects in 5–7 business days.
           </p>
@@ -293,6 +328,24 @@ export function MobileBookingPass({
             {guestFullName ? (
               <p className="border-t border-slate-100 pt-2.5 text-xs text-slate-600">
                 Guest: <strong className="text-slate-900">{guestFullName}</strong>
+              </p>
+            ) : null}
+            {checkedIn ? (
+              <p className="text-xs font-semibold text-emerald-700">Check-in completed at property</p>
+            ) : null}
+            {bookingMode ? (
+              <p className="text-xs text-slate-600">
+                Booking mode: <strong className="capitalize text-slate-900">{bookingMode}</strong>
+              </p>
+            ) : null}
+            {estimatedArrivalTime ? (
+              <p className="text-xs text-slate-600">
+                Estimated arrival: <strong className="text-slate-900">{estimatedArrivalTime}</strong>
+              </p>
+            ) : null}
+            {specialRequests ? (
+              <p className="text-xs text-slate-600">
+                Special requests: <span className="italic text-slate-800">{specialRequests}</span>
               </p>
             ) : null}
           </section>

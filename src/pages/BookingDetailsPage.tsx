@@ -386,6 +386,10 @@ export function BookingDetailsPage() {
             cancellationCosts={cancellation.costs}
             isInvoiceAvailable={isInvoiceAvailable}
             hasReviewed={hasReviewed}
+            checkedIn={booking.checkedIn}
+            estimatedArrivalTime={booking.estimatedArrivalTime}
+            specialRequests={booking.specialRequests}
+            bookingMode={booking.bookingMode}
             canPayNow={isPayable}
             payingNow={payingNow}
             onPayNow={() => void handlePayNow()}
@@ -695,7 +699,7 @@ export function BookingDetailsPage() {
         </Suspense>
       )}
 
-      {booking.inventoryVersion === 2 ? <div className="booking-print-hide mt-5"><UnitBookingActions bookingId={bookingId} status={booking.status} /></div> : null}
+      {!isNativePlatform() && booking.inventoryVersion === 2 ? <div className="booking-print-hide mt-5"><UnitBookingActions bookingId={bookingId} status={booking.status} /></div> : null}
     </section>
   );
 

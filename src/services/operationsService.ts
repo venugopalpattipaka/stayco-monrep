@@ -5,13 +5,31 @@ import type { StaffPermission } from "@/lib/roles";
 import { httpsCallable } from "firebase/functions";
 
 export type AdminDirectory = "hosts" | "guests" | "staff";
+export type AdminDirectoryBookingSummary = {
+  id: string;
+  reference: string;
+  propertyId?: string | null;
+  propertyName: string;
+  checkIn: string;
+  checkOut: string;
+  status: string;
+  paymentStatus?: string;
+  totalAmount: number;
+};
+
 export type AdminDirectoryRecord = {
   id: string;
   displayName: string;
   email: string;
+  phone?: string;
   status: string;
   role: string;
   propertyCount: number;
+  bookingCount?: number;
+  confirmedBookingCount?: number;
+  totalSpent?: number;
+  lastBooking?: AdminDirectoryBookingSummary | null;
+  recentBookings?: AdminDirectoryBookingSummary[];
 };
 
 async function ensureAdminAuth(): Promise<User> {

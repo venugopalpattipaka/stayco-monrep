@@ -242,10 +242,14 @@ export const manageUnitCatalogue = onCall({ region: "asia-south1" }, async (requ
   if (!request.auth) throw new HttpsError("unauthenticated", "Sign in to manage units.");
   try {
     const user = await getAuth().getUser(request.auth.uid);
-    const roles = user.customClaims?.roles ?? [user.customClaims?.role];
+    const roles = Array.from(
+      new Set([
+        ...(Array.isArray(user.customClaims?.roles) ? user.customClaims.roles : []),
+        ...(user.customClaims?.role ? [user.customClaims.role] : []),
+      ]),
+    );
     if (
       user.disabled ||
-      !Array.isArray(roles) ||
       !roles.includes("owner") ||
       !request.auth.token.auth_time ||
       request.auth.token.auth_time * 1000 < Date.parse(user.tokensValidAfterTime ?? "1970-01-01")

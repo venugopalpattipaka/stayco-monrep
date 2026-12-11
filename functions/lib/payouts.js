@@ -10,7 +10,6 @@ const staffRoles = new Set([
     "super_admin",
     "operations_admin",
     "finance_admin",
-    "analyst",
 ]);
 function money(value) {
     return Number(value) || 0;

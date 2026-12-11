@@ -811,6 +811,7 @@ function renderCompactImages(
         />
         Choose images (max 10 MB each)
       </label>
+      <NativePhotoButtons onFiles={uploadFiles} />
       <div className="mt-4 grid gap-3 sm:grid-cols-3">
         {draft.images.map((image, index) => (
           <article
@@ -1647,6 +1648,7 @@ function renderStep(
           />
           Choose images (max 10 MB each)
         </label>
+        <NativePhotoButtons onFiles={uploadFiles} />
         <div className="mt-5 grid gap-3 sm:grid-cols-2">
           {draft.images.map((image, index) => (
             <article

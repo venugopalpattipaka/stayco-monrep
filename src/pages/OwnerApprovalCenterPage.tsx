@@ -255,7 +255,7 @@ export function OwnerApprovalCenterPage() {
                               </span>
                             </div>
                           )}
-                          {p.totalAmount != null && (
+                          {!isSupervisor && p.totalAmount != null && (
                             <div>
                               <span className="text-slate-500 block">Total Quoted:</span>
                               <span className="font-bold text-emerald-700">{formatINR(Number(p.totalAmount))}</span>

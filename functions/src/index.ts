@@ -8,7 +8,7 @@ import { onDocumentWritten } from "firebase-functions/firestore";
 import { onSchedule } from "firebase-functions/scheduler";
 import { defineSecret } from "firebase-functions/params";
 import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import Razorpay from "razorpay";
 import { z } from "zod";
 import { warn } from "firebase-functions/logger";
@@ -428,7 +428,7 @@ export const setUserRole = onCall({ region: "asia-south1" }, async (request) => 
     request.auth?.token.email_verified === true &&
     Boolean(configuredBootstrapEmail) &&
     String(request.auth?.token.email ?? "").toLowerCase() === configuredBootstrapEmail &&
-    true;
+    existingSuperAdmin.empty;
   if (request.auth?.token.role !== "super_admin" && !canBootstrap)
     throw new HttpsError("permission-denied", "Super Admin access is required.");
   await getAuth().setCustomUserClaims(result.data.uid, {
@@ -554,6 +554,7 @@ export const quoteStay = onCall({ region: "asia-south1" }, async (request) => {
 });
 
 const bookingSchema = quoteSchema.extend({
+  idempotencyKey: z.string().trim().min(12).max(128).optional(),
   couponCode: z.string().trim().max(32).optional(),
   specialRequests: z.string().trim().max(2000).optional(),
   estimatedArrivalTime: z.string().trim().max(64).optional(),
@@ -767,27 +768,63 @@ async function createPaymentOrder(bookingId: string, amount: number) {
 async function startPayment(bookingId: string) {
   const db = getFirestore();
   const bookingRef = db.collection("bookings").doc(bookingId);
-  const bookingSnapshot = await bookingRef.get();
-  if (!bookingSnapshot.exists) throw new HttpsError("not-found", "Booking not found.");
-  const booking = bookingSnapshot.data() ?? {};
-  if (!["payment_pending", "owner_accepted", "payment_processing"].includes(String(booking.status)))
-    throw new HttpsError("failed-precondition", "This booking cannot be paid for.");
-  if (String(booking.paymentStatus) === "paid")
-    throw new HttpsError("failed-precondition", "This booking is already paid.");
-  if (booking.holdExpiresAt instanceof Timestamp && booking.holdExpiresAt.toMillis() <= Date.now())
-    throw new HttpsError("failed-precondition", "This payment window has expired.");
-  if (booking.status === "payment_processing" && typeof booking.razorpayOrderId === "string" && booking.razorpayOrderId) {
+  const claim = await db.runTransaction(async (transaction) => {
+    const bookingSnapshot = await transaction.get(bookingRef);
+    if (!bookingSnapshot.exists) throw new HttpsError("not-found", "Booking not found.");
+    const booking = bookingSnapshot.data() ?? {};
+    if (!["payment_pending", "owner_accepted", "payment_processing"].includes(String(booking.status)))
+      throw new HttpsError("failed-precondition", "This booking cannot be paid for.");
+    if (String(booking.paymentStatus) === "paid")
+      throw new HttpsError("failed-precondition", "This booking is already paid.");
+    if (booking.holdExpiresAt instanceof Timestamp && booking.holdExpiresAt.toMillis() <= Date.now())
+      throw new HttpsError("failed-precondition", "This payment window has expired.");
+    if (typeof booking.razorpayOrderId === "string" && booking.razorpayOrderId) {
+      return {
+        mode: "existing" as const,
+        booking,
+        orderId: booking.razorpayOrderId,
+        amount: Math.round(asNumber(booking.totalAmount) * 100),
+      };
+    }
+    if (booking.orderState === "creating") {
+      throw new HttpsError(
+        "aborted",
+        "Payment preparation is already in progress. Please wait a moment and retry.",
+      );
+    }
+    transaction.update(bookingRef, {
+      orderState: "creating",
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    return {
+      mode: "create" as const,
+      booking,
+      orderId: "",
+      amount: Math.round(asNumber(booking.totalAmount) * 100),
+    };
+  });
+  if (claim.mode === "existing") {
     return {
       bookingId,
-      orderId: booking.razorpayOrderId,
-      amount: Math.round(asNumber(booking.totalAmount) * 100),
+      orderId: claim.orderId,
+      amount: claim.amount,
       currency: "INR",
       keyId: process.env.RAZORPAY_KEY_ID ?? "",
     };
   }
-  const order = await createPaymentOrder(bookingId, asNumber(booking.totalAmount));
+  const booking = claim.booking;
+  let order: { id: string; amount: number | string; currency: string };
+  try {
+    order = await createPaymentOrder(bookingId, asNumber(booking.totalAmount));
+  } catch (err) {
+    await bookingRef
+      .update({ orderState: FieldValue.delete(), updatedAt: FieldValue.serverTimestamp() })
+      .catch(() => undefined);
+    throw err;
+  }
   await bookingRef.update({
     status: "payment_processing",
+    orderState: "ready",
     razorpayOrderId: order.id,
     updatedAt: FieldValue.serverTimestamp(),
   });
@@ -835,10 +872,25 @@ export const createBooking = onCall(
     const input = parsed.data;
     const db = getFirestore();
     const propertyRef = db.collection("properties").doc(input.propertyId);
-    const bookingRef = db.collection("bookings").doc();
+    const deterministicId = input.idempotencyKey
+      ? `v1_${createHash("sha256").update(`${request.auth.uid}:${input.idempotencyKey}`).digest("hex").slice(0, 32)}`
+      : null;
+    const bookingRef = deterministicId
+      ? db.collection("bookings").doc(deterministicId)
+      : db.collection("bookings").doc();
     const holdRef = db.collection("bookingHolds").doc(bookingRef.id);
     let bookingMode = "request";
+    let reusedExisting = false;
     await db.runTransaction(async (transaction) => {
+      if (deterministicId) {
+        const existingSnap = await transaction.get(bookingRef);
+        if (existingSnap.exists) {
+          const existingData = existingSnap.data() ?? {};
+          bookingMode = String(existingData.bookingMode ?? "request");
+          reusedExisting = true;
+          return;
+        }
+      }
       const propertySnapshot = await transaction.get(propertyRef);
       if (!propertySnapshot.exists) throw new HttpsError("not-found", "Property not found.");
       const property = propertySnapshot.data() ?? {};
@@ -847,8 +899,34 @@ export const createBooking = onCall(
           "failed-precondition",
           "Select an individual unit before booking this property.",
         );
+      if (property.subscriptionRestrictionActive === true)
+        throw new HttpsError(
+          "failed-precondition",
+          "This property is currently unavailable for new bookings due to an expired subscription.",
+        );
       if (property.status !== "published" || property.approvalStatus !== "approved")
         throw new HttpsError("failed-precondition", "This property is not bookable.");
+      if (property.bookingMode !== "instant") {
+        const dupRequests = await transaction.get(
+          db
+            .collection("bookings")
+            .where("propertyId", "==", input.propertyId)
+            .where("guestId", "==", request.auth!.uid)
+            .where("status", "==", "requested")
+            .limit(10),
+        );
+        if (
+          (dupRequests?.docs ?? []).some((d) => {
+            const b = d.data();
+            return String(b.checkIn) < input.checkOut && String(b.checkOut) > input.checkIn;
+          })
+        ) {
+          throw new HttpsError(
+            "already-exists",
+            "You already have a pending booking request for these dates.",
+          );
+        }
+      }
       const quote = await calculateBookingQuote(property, input, transaction, input.propertyId);
       const inventory = await Promise.all(
         quote.dates.map((date) => transaction.get(inventoryReference(input.propertyId, date))),
@@ -926,6 +1004,12 @@ export const createBooking = onCall(
       }
     });
     const booking = (await bookingRef.get()).data() ?? {};
+    if (reusedExisting) {
+      if (bookingMode === "request") {
+        return { bookingId: bookingRef.id, mode: bookingMode };
+      }
+      return { ...(await startPayment(bookingRef.id)), mode: bookingMode };
+    }
     await event(
       db,
       bookingRef.id,
@@ -1142,6 +1226,17 @@ async function confirmPayment(
         status: "expired",
         updatedAt: FieldValue.serverTimestamp(),
       });
+      if (holdExpired || datesUnavailable) {
+        inventory.forEach((day) => {
+          if (String(day.data()?.bookingId) === bookingId && String(day.data()?.status) === "held") {
+            transaction.set(
+              day.ref,
+              { status: "available", bookingId: null, updatedAt: FieldValue.serverTimestamp() },
+              { merge: true },
+            );
+          }
+        });
+      }
       return { bookingId, status };
     }
 
@@ -1351,9 +1446,26 @@ export const razorpayWebhook = onRequest(
       .collection("paymentWebhooks")
       .doc(`${eventType}_${paymentId ?? orderId}`);
 
-    // Idempotency: skip if already processed successfully
-    const existing = await webhookMarkerRef.get();
-    if (existing.exists && existing.data()?.status === "completed") {
+    // Atomic idempotency claim: prevents concurrent duplicate webhook execution
+    const webhookClaim = await db.runTransaction(async (transaction) => {
+      const existing = await transaction.get(webhookMarkerRef);
+      if (existing.exists && existing.data()?.status === "completed") {
+        return "duplicate" as const;
+      }
+      transaction.set(
+        webhookMarkerRef,
+        {
+          event: eventType,
+          paymentId: paymentId ?? null,
+          orderId: orderId ?? null,
+          status: "processing",
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true },
+      );
+      return "process" as const;
+    });
+    if (webhookClaim === "duplicate") {
       response.status(200).send("Duplicate.");
       return;
     }
@@ -1369,24 +1481,33 @@ export const razorpayWebhook = onRequest(
         if (!refundPayments.empty) {
           const bId = refundPayments.docs[0].id;
           if (eventType === "refund.processed") {
-            await db.collection("bookings").doc(bId).update({
-              status: "refunded",
-              paymentStatus: "refunded",
-              updatedAt: FieldValue.serverTimestamp(),
-            });
-            await db.collection("payments").doc(bId).update({
-              status: "refunded",
-              updatedAt: FieldValue.serverTimestamp(),
-            });
-            await db.collection("unitRefunds").doc(bId).set(
-              {
-                status: "processed",
-                refundId: refund.id ?? null,
-                providerStatus: refund.status ?? "processed",
+            await db.runTransaction(async (transaction) => {
+              const bRef = db.collection("bookings").doc(bId);
+              const bSnap = await transaction.get(bRef);
+              const totalPaise = Math.round(asNumber(bSnap.data()?.totalAmount) * 100);
+              const refundedPaise = Number(refund.amount ?? totalPaise);
+              const paymentStatus =
+                totalPaise > 0 && refundedPaise < totalPaise ? "partially_refunded" : "refunded";
+              transaction.update(bRef, {
+                status: "refunded",
+                paymentStatus,
                 updatedAt: FieldValue.serverTimestamp(),
-              },
-              { merge: true },
-            );
+              });
+              transaction.update(db.collection("payments").doc(bId), {
+                status: paymentStatus,
+                updatedAt: FieldValue.serverTimestamp(),
+              });
+              transaction.set(
+                db.collection("unitRefunds").doc(bId),
+                {
+                  status: "processed",
+                  refundId: refund.id ?? null,
+                  providerStatus: refund.status ?? "processed",
+                  updatedAt: FieldValue.serverTimestamp(),
+                },
+                { merge: true },
+              );
+            });
           }
         }
       }
@@ -1430,14 +1551,32 @@ export const razorpayWebhook = onRequest(
         await confirmPayment(bookingId, orderId, paymentId, "webhook");
       }
     } else if (eventType === "payment.failed") {
-      await db.collection("bookings").doc(bookingId).update({
-        status: "payment_failed",
-        paymentStatus: "failed",
-        updatedAt: FieldValue.serverTimestamp(),
-      });
-      await db.collection("payments").doc(bookingId).update({
-        status: "failed",
-        updatedAt: FieldValue.serverTimestamp(),
+      // Never downgrade confirmed, paid, or refunded bookings on out-of-order failed events
+      await db.runTransaction(async (transaction) => {
+        const bRef = db.collection("bookings").doc(bookingId);
+        const bSnap = await transaction.get(bRef);
+        const bData = bSnap.data() ?? {};
+        const protectedStatuses = new Set([
+          "confirmed",
+          "checked_in",
+          "refund_pending",
+          "refunded",
+          "cancelled",
+          "cancelled_by_owner",
+        ]);
+        if (!bSnap.exists || protectedStatuses.has(String(bData.status)) || bData.paymentStatus === "paid") {
+          return;
+        }
+        transaction.update(bRef, {
+          status: "payment_failed",
+          paymentStatus: "failed",
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+        transaction.set(
+          db.collection("payments").doc(bookingId),
+          { status: "failed", updatedAt: FieldValue.serverTimestamp() },
+          { merge: true },
+        );
       });
     }
 
@@ -1461,44 +1600,109 @@ export const expireBookingHolds = onSchedule(
   { region: "asia-south1", schedule: "every 5 minutes" },
   async () => {
     const db = getFirestore();
-    const expired = await db
-      .collection("bookingHolds")
-      .where("status", "==", "held")
-      .where("expiresAt", "<=", Timestamp.now())
-      .get();
-    await Promise.all(
-      expired.docs.map(async (hold) => {
-        const value = hold.data();
-        if (value.inventoryVersion === 2) {
-          await unitBookingWorker().expire(String(value.bookingId));
-          return;
-        }
-        await db.runTransaction(async (transaction) => {
-          const bookingRef = db.collection("bookings").doc(String(value.bookingId));
-          const booking = await transaction.get(bookingRef);
-          if (!booking.exists || booking.data()?.status === "confirmed") return;
-          transaction.update(hold.ref, {
-            status: "expired",
-            updatedAt: FieldValue.serverTimestamp(),
-          });
-          transaction.update(bookingRef, {
-            status: "expired",
-            updatedAt: FieldValue.serverTimestamp(),
-          });
-          dateRange(String(value.checkIn), String(value.checkOut)).forEach((date) =>
-            transaction.set(
-              inventoryReference(String(value.propertyId), date),
-              {
-                status: "available",
-                bookingId: null,
-                updatedAt: FieldValue.serverTimestamp(),
-              },
-              { merge: true },
-            ),
-          );
-        });
-      }),
+    const health = db.doc("systemJobHealth/expireBookingHolds");
+    await health.set(
+      { lastStartedAt: FieldValue.serverTimestamp(), status: "running" },
+      { merge: true },
     );
+    try {
+      const expired = await db
+        .collection("bookingHolds")
+        .where("status", "==", "held")
+        .where("expiresAt", "<=", Timestamp.now())
+        .limit(100)
+        .get();
+      await Promise.all(
+        expired.docs.map(async (hold) => {
+          const value = hold.data();
+          if (value.inventoryVersion === 2) {
+            await unitBookingWorker().expire(String(value.bookingId));
+            return;
+          }
+          const datesList = dateRange(String(value.checkIn), String(value.checkOut));
+          await db.runTransaction(async (transaction) => {
+            const bookingRef = db.collection("bookings").doc(String(value.bookingId));
+            const dayRefs = datesList.map((date) => inventoryReference(String(value.propertyId), date));
+            const [booking, ...daySnaps] = await Promise.all([
+              transaction.get(bookingRef),
+              ...dayRefs.map((ref) => transaction.get(ref)),
+            ]);
+            const currentStatus = String(booking.data()?.status ?? "");
+            if (
+              !booking.exists ||
+              !["payment_pending", "payment_processing"].includes(currentStatus)
+            ) {
+              transaction.update(hold.ref, {
+                status: "expired",
+                updatedAt: FieldValue.serverTimestamp(),
+              });
+              return;
+            }
+            transaction.update(hold.ref, {
+              status: "expired",
+              updatedAt: FieldValue.serverTimestamp(),
+            });
+            transaction.update(bookingRef, {
+              status: "expired",
+              updatedAt: FieldValue.serverTimestamp(),
+            });
+            daySnaps.forEach((daySnap, i) => {
+              if (String(daySnap.data()?.bookingId) === String(value.bookingId)) {
+                transaction.set(
+                  dayRefs[i],
+                  {
+                    status: "available",
+                    bookingId: null,
+                    updatedAt: FieldValue.serverTimestamp(),
+                  },
+                  { merge: true },
+                );
+              }
+            });
+          });
+        }),
+      );
+      await health.set(
+        {
+          lastCompletedAt: FieldValue.serverTimestamp(),
+          status: "completed",
+          processedCount: expired.size,
+        },
+        { merge: true },
+      );
+    } catch (err) {
+      await health
+        .set(
+          {
+            status: "failed",
+            lastError: err instanceof Error ? err.message : String(err),
+            updatedAt: FieldValue.serverTimestamp(),
+          },
+          { merge: true },
+        )
+        .catch(() => undefined);
+      throw err;
+    }
+  },
+);
+
+export const healthz = onRequest(
+  { region: "asia-south1", maxInstances: 2 },
+  async (request, response) => {
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      response.status(405).send("Method Not Allowed");
+      return;
+    }
+    try {
+      await getFirestore().doc("settings/commission").get();
+      response.status(200).json({
+        ok: true,
+        region: "asia-south1",
+        timestamp: new Date().toISOString(),
+      });
+    } catch {
+      response.status(503).json({ ok: false, region: "asia-south1" });
+    }
   },
 );
 
@@ -1724,10 +1928,28 @@ export const adminOperation = onCall(
     throw new HttpsError("permission-denied", "Super Admin access is required.");
   if (input.action === "directory_list") {
     if (!input.directory) throw new HttpsError("invalid-argument", "Choose a user directory.");
-    const [users, properties, applications] = await Promise.all([
+    const [users, properties, applications, guestBookings] = await Promise.all([
       db.collection("users").get(),
-      db.collection("properties").select("ownerId").get(),
+      db.collection("properties").select("ownerId", "name", "title").get(),
       db.collection("ownerApplications").where("status", "==", "approved").get(),
+      input.directory === "guests"
+        ? db
+            .collection("bookings")
+            .select(
+              "guestId",
+              "bookingReference",
+              "reference",
+              "propertyId",
+              "propertyName",
+              "totalAmount",
+              "status",
+              "paymentStatus",
+              "checkIn",
+              "checkOut",
+              "createdAt",
+            )
+            .get()
+        : Promise.resolve(null),
     ]);
     const authUsers: UserRecord[] = [];
     let pageToken: string | undefined;
@@ -1738,11 +1960,88 @@ export const adminOperation = onCall(
     } while (pageToken);
     const profiles = new Map(users.docs.map((user) => [user.id, user.data()]));
     const propertyCounts = new Map<string, number>();
+    const propertyNames = new Map<string, string>();
     for (const property of properties.docs) {
-      const ownerId = property.data().ownerId;
+      const pData = property.data();
+      const ownerId = pData.ownerId;
       if (typeof ownerId === "string")
         propertyCounts.set(ownerId, (propertyCounts.get(ownerId) ?? 0) + 1);
+      const pName = String(pData.name ?? pData.title ?? "").trim();
+      if (pName) propertyNames.set(property.id, pName);
     }
+
+    type GuestBookingSummary = {
+      id: string;
+      reference: string;
+      propertyId: string | null;
+      propertyName: string;
+      checkIn: string;
+      checkOut: string;
+      status: string;
+      paymentStatus: string;
+      totalAmount: number;
+      sortAt: number;
+    };
+    const guestBookingMap = new Map<
+      string,
+      {
+        bookingCount: number;
+        confirmedBookingCount: number;
+        totalSpent: number;
+        items: GuestBookingSummary[];
+      }
+    >();
+    if (guestBookings) {
+      for (const bDoc of guestBookings.docs) {
+        const b = bDoc.data();
+        const gId = typeof b.guestId === "string" ? b.guestId : "";
+        if (!gId) continue;
+        const propId = typeof b.propertyId === "string" ? b.propertyId : null;
+        const pName =
+          String(b.propertyName ?? "").trim() ||
+          (propId ? propertyNames.get(propId) : undefined) ||
+          "StayCo Property";
+        const amount = Number(b.totalAmount ?? 0) || 0;
+        const bStatus = String(b.status ?? "pending");
+        const pStatus = String(b.paymentStatus ?? "pending");
+        const isConfirmedOrPaid =
+          ["confirmed", "checked_in", "completed"].includes(bStatus) || pStatus === "paid";
+        const sortAt =
+          b.createdAt instanceof Timestamp
+            ? b.createdAt.toMillis()
+            : typeof b.checkIn === "string" && b.checkIn
+              ? Date.parse(`${b.checkIn}T00:00:00Z`) || 0
+              : 0;
+        const bucket = guestBookingMap.get(gId) ?? {
+          bookingCount: 0,
+          confirmedBookingCount: 0,
+          totalSpent: 0,
+          items: [],
+        };
+        bucket.bookingCount += 1;
+        if (isConfirmedOrPaid) {
+          bucket.confirmedBookingCount += 1;
+          bucket.totalSpent += amount;
+        }
+        bucket.items.push({
+          id: bDoc.id,
+          reference: String(b.bookingReference ?? b.reference ?? bDoc.id),
+          propertyId: propId,
+          propertyName: pName,
+          checkIn: String(b.checkIn ?? ""),
+          checkOut: String(b.checkOut ?? ""),
+          status: bStatus,
+          paymentStatus: pStatus,
+          totalAmount: amount,
+          sortAt,
+        });
+        guestBookingMap.set(gId, bucket);
+      }
+      for (const bucket of guestBookingMap.values()) {
+        bucket.items.sort((a, b) => b.sortAt - a.sortAt);
+      }
+    }
+
     const approvedApplicants = new Set(
       applications.docs
         .map((application) => application.data().userId)
@@ -1760,6 +2059,10 @@ export const adminOperation = onCall(
           !staff && (role === "owner" || propertyCount > 0 || approvedApplicants.has(account.uid));
         const included =
           input.directory === "staff" ? staff : input.directory === "hosts" ? host : !staff;
+        const gSummary = guestBookingMap.get(account.uid);
+        const recentBookings = gSummary
+          ? gSummary.items.slice(0, 25).map(({ sortAt: _, ...rest }) => rest)
+          : [];
         return {
           included,
           id: account.uid,
@@ -1767,14 +2070,30 @@ export const adminOperation = onCall(
             account.displayName?.trim() ||
             String(profile.displayName ?? account.email?.split("@")[0] ?? "Guest"),
           email: account.email ?? String(profile.email ?? ""),
+          phone:
+            account.phoneNumber ??
+            String(profile.mobileNumber ?? profile.phone ?? profile.phoneNumber ?? ""),
           status: account.disabled ? "suspended" : String(profile.status ?? "active"),
           role: host ? "owner" : staff ? role : "guest",
           propertyCount,
+          ...(input.directory === "guests"
+            ? {
+                bookingCount: gSummary?.bookingCount ?? 0,
+                confirmedBookingCount: gSummary?.confirmedBookingCount ?? 0,
+                totalSpent: gSummary?.totalSpent ?? 0,
+                lastBooking: recentBookings[0] ?? null,
+                recentBookings,
+              }
+            : {}),
         };
       })
       .filter((record) => record.included)
       .map(({ included: _, ...record }) => record)
-      .sort((left, right) => left.email.localeCompare(right.email));
+      .sort((left, right) => {
+        const countDiff = Number(right.bookingCount ?? 0) - Number(left.bookingCount ?? 0);
+        if (countDiff !== 0) return countDiff;
+        return left.email.localeCompare(right.email);
+      });
     return { ok: true, records };
   }
   let auditSummary: Record<string, string> = {};

@@ -85,6 +85,17 @@ function getWeekendDates(today: string, offsetWeeks = 0): [string, string] {
   return [start, end];
 }
 
+function cancellationSummaryText(policy?: string): string {
+  const lower = (policy ?? "").toLowerCase();
+  if (lower.includes("strict")) {
+    return "Strict policy: Non-refundable within 7 days of check-in; partial refunds may apply earlier per listing terms.";
+  }
+  if (lower.includes("moderate")) {
+    return "Moderate policy: Full refund up to 5 days prior to check-in minus processing fees.";
+  }
+  return "Flexible policy: Cancel up to 48 hours prior to check-in for a full refund minus processing fees.";
+}
+
 export function MobilePropertyDetail({
   property,
   galleryImages,
@@ -275,12 +286,14 @@ export function MobilePropertyDetail({
             <Bath className="h-3.5 w-3.5 text-slate-400" />
             {property.bathrooms} bath
           </span>
-          {property.checkIn ? (
+          {property.checkIn || property.checkOut ? (
             <>
               <span>·</span>
               <span className="inline-flex items-center gap-1">
                 <Clock className="h-3.5 w-3.5 text-slate-400" />
-                In {property.checkIn}
+                {property.checkIn ? `In ${property.checkIn}` : ""}
+                {property.checkIn && property.checkOut ? " · " : ""}
+                {property.checkOut ? `Out ${property.checkOut}` : ""}
               </span>
             </>
           ) : null}
@@ -347,7 +360,7 @@ export function MobilePropertyDetail({
       </div>
 
       {/* Sticky Segmented Section Tabs (Eliminates Long Scrolling!) */}
-      <div className="sticky top-14 z-20 border-y border-slate-200/90 bg-white/95 backdrop-blur-md">
+      <div className="sticky top-[calc(3.5rem+var(--safe-area-top))] z-20 border-y border-slate-200/90 bg-white/95 backdrop-blur-md">
         <div
           role="tablist"
           aria-label="Property sections"
@@ -461,10 +474,18 @@ export function MobilePropertyDetail({
                     </div>
                   ) : null}
                   {addOnsCalc.addOnsTotal > 0 ? (
-                    <div className="flex justify-between text-emerald-700">
-                      <dt>Add-ons ({addOnsCalc.lines.length})</dt>
-                      <dd className="font-bold">+{formatINR(addOnsCalc.addOnsTotal)}</dd>
-                    </div>
+                    <>
+                      <div className="flex justify-between text-emerald-700">
+                        <dt>Add-ons ({addOnsCalc.lines.length})</dt>
+                        <dd className="font-bold">+{formatINR(addOnsCalc.addOnsTotal)}</dd>
+                      </div>
+                      <div className="flex justify-between border-t border-slate-100 pt-1.5 text-slate-900">
+                        <dt className="font-bold">Total with add-ons</dt>
+                        <dd className="font-extrabold text-[var(--color-navy)]">
+                          {formatINR(estimatedGrandTotal ?? estimate.total + addOnsCalc.addOnsTotal)}
+                        </dd>
+                      </div>
+                    </>
                   ) : null}
                 </dl>
               </div>
@@ -663,7 +684,7 @@ export function MobilePropertyDetail({
                     Cancellation: {property.cancellationPolicy || "Flexible Cancellation"}
                   </p>
                   <p className="mt-1 text-xs text-slate-600">
-                    Cancel up to 48 hours prior to check-in for a full refund minus processing fees.
+                    {cancellationSummaryText(property.cancellationPolicy)}
                   </p>
                 </div>
               </section>
@@ -682,7 +703,7 @@ export function MobilePropertyDetail({
                     Cancellation: {property.cancellationPolicy || "Flexible Cancellation"}
                   </p>
                   <p className="mt-1 text-xs text-slate-600">
-                    Cancel up to 48 hours prior to check-in for a full refund minus processing fees.
+                    {cancellationSummaryText(property.cancellationPolicy)}
                   </p>
                 </div>
               </section>

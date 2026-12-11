@@ -459,4 +459,80 @@ describe("Firestore access rules", () => {
       }),
     );
   });
+
+  emulatorTest("restricts bookingMessages to participants and prevents spoofing", async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), "bookings", "chat-booking-1"), {
+        guestId: "chat-guest",
+        ownerId: "chat-owner",
+        propertyId: "chat-prop",
+        status: "confirmed",
+      });
+    });
+    const anonDb = testEnv.unauthenticatedContext().firestore();
+    const guestDb = testEnv.authenticatedContext("chat-guest", { role: "guest" }).firestore();
+    const outsiderDb = testEnv.authenticatedContext("chat-outsider", { role: "guest" }).firestore();
+
+    await assertSucceeds(
+      setDoc(doc(guestDb, "bookingMessages", "msg-1"), {
+        bookingId: "chat-booking-1",
+        propertyId: "chat-prop",
+        senderId: "chat-guest",
+        senderRole: "guest",
+        recipientId: "chat-owner",
+        text: "Hello host!",
+      }),
+    );
+    await assertSucceeds(getDoc(doc(guestDb, "bookingMessages", "msg-1")));
+    await assertFails(getDoc(doc(anonDb, "bookingMessages", "msg-1")));
+    await assertFails(getDoc(doc(outsiderDb, "bookingMessages", "msg-1")));
+    await assertFails(
+      setDoc(doc(outsiderDb, "bookingMessages", "msg-2"), {
+        bookingId: "chat-booking-1",
+        senderId: "chat-outsider",
+        senderRole: "admin",
+        text: "Forged admin message",
+      }),
+    );
+    await assertFails(
+      setDoc(doc(guestDb, "bookingMessages", "msg-3"), {
+        bookingId: "chat-booking-1",
+        senderId: "chat-owner",
+        senderRole: "admin",
+        text: "Spoofed senderRole",
+      }),
+    );
+  });
+
+  emulatorTest("blocks owner tampering with commissionPercent, pending reviews privacy, and active checkout holds", async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), "properties", "tamper-prop"), {
+        ownerId: "tamper-owner",
+        status: "draft",
+      });
+      await setDoc(doc(context.firestore(), "availabilityDays", "held-checkout-day"), {
+        propertyId: "tamper-prop",
+        status: "held",
+        bookingId: "active-booking-1",
+      });
+      await setDoc(doc(context.firestore(), "reviews", "pending-rev"), {
+        authorId: "rev-author",
+        propertyId: "tamper-prop",
+        bookingId: "b1",
+        status: "pending",
+        body: "Nice",
+      });
+    });
+
+    const ownerDb = testEnv.authenticatedContext("tamper-owner", { role: "owner" }).firestore();
+    const outsiderDb = testEnv.authenticatedContext("other-guest", { role: "guest" }).firestore();
+    const authorDb = testEnv.authenticatedContext("rev-author", { role: "guest" }).firestore();
+
+    await assertFails(updateDoc(doc(ownerDb, "properties", "tamper-prop"), { commissionPercent: 0 }));
+    await assertFails(
+      updateDoc(doc(ownerDb, "availabilityDays", "held-checkout-day"), { status: "available" }),
+    );
+    await assertFails(getDoc(doc(outsiderDb, "reviews", "pending-rev")));
+    await assertSucceeds(getDoc(doc(authorDb, "reviews", "pending-rev")));
+  });
 });

@@ -1,3 +1,4 @@
+import { isNativePlatform } from "@/platform";
 import { hasStaffPermission, roleLabel } from "@/lib/roles";
 import { adminNavigation, type AdminNavigationItem, type AdminSection } from "@/lib/adminNavigation";
 import { useAuth } from "@/features/auth/AuthProvider";
@@ -6,6 +7,7 @@ import { NotificationCenter } from "@/components/NotificationCenter";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import {
+  ArrowLeft,
   ChevronRight,
   ExternalLink,
   LogOut,
@@ -116,6 +118,16 @@ export function AdminLayout({ children }: { children: ReactNode }) {
           >
             <Menu className="h-5 w-5" />
           </button>
+
+          {isNativePlatform() && (
+            <Link
+              to="/"
+              className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-[#1b2e4b]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>App</span>
+            </Link>
+          )}
 
           {/* Logo */}
           <Link

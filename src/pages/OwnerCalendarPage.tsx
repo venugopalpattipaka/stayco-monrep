@@ -790,37 +790,44 @@ export function OwnerCalendarPage() {
               {/* Live Unit Baseline Specs Chip */}
               {activeUnitInfo && (
                 <div className="hidden md:inline-flex items-center gap-2 rounded-xl bg-slate-50 border border-slate-200/80 px-2.5 py-1.5 text-xs font-semibold text-slate-700">
-                  <span className="flex items-center gap-0.5 font-bold text-slate-900">
-                    <IndianRupee className="h-3 w-3 text-slate-500" />
-                    ₹{activeUnitInfo.price}/night
-                  </span>
-                  <span className="text-slate-300">·</span>
+                  {!isSupervisor && (
+                    <>
+                      <span className="flex items-center gap-0.5 font-bold text-slate-900">
+                        <IndianRupee className="h-3 w-3 text-slate-500" />
+                        ₹{activeUnitInfo.price}/night
+                      </span>
+                      <span className="text-slate-300">·</span>
+                    </>
+                  )}
                   <span>{activeUnitInfo.guests} Guests</span>
                   <span className="text-slate-300">·</span>
                   <span>{activeUnitInfo.bedrooms} BR</span>
                 </div>
               )}
 
-              {/* Edit Unit Settings Button (Real-Time PMS Feature) */}
-              <button
-                type="button"
-                onClick={() => setIsUnitModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-[#1b2e4b] shadow-2xs hover:bg-slate-50 hover:border-slate-300 transition cursor-pointer active:scale-98"
-                title="Edit base price, capacity, and unit settings"
-              >
-                <Pencil className="h-3.5 w-3.5 text-blue-600" />
-                <span>Edit Unit</span>
-              </button>
+              {/* Edit Unit Settings & Listing Controls (Owner only) */}
+              {!isSupervisor && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setIsUnitModalOpen(true)}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-[#1b2e4b] shadow-2xs hover:bg-slate-50 hover:border-slate-300 transition cursor-pointer active:scale-98"
+                    title="Edit base price, capacity, and unit settings"
+                  >
+                    <Pencil className="h-3.5 w-3.5 text-blue-600" />
+                    <span>Edit Unit</span>
+                  </button>
 
-              {/* Manage Listing Link */}
-              <Link
-                to={`/host/properties/${propertyId}/edit`}
-                className="inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition"
-                title="Manage photos, amenities, and full listing details"
-              >
-                <SlidersHorizontal className="h-3 w-3" />
-                <span className="hidden sm:inline">Manage Listing</span>
-              </Link>
+                  <Link
+                    to={`/host/properties/${propertyId}/edit`}
+                    className="inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition"
+                    title="Manage photos, amenities, and full listing details"
+                  >
+                    <SlidersHorizontal className="h-3 w-3" />
+                    <span className="hidden sm:inline">Manage Listing</span>
+                  </Link>
+                </>
+              )}
             </div>
 
             {/* Right: Modern Single-Row Status Legend */}
@@ -858,15 +865,17 @@ export function OwnerCalendarPage() {
                 </div>
 
                 <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setICalModalOpen(true)}
-                    className="mr-1 inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 transition active:scale-98 cursor-pointer"
-                    title="Sync with Airbnb, Booking.com, and iCal"
-                  >
-                    <RefreshCw className="h-3 w-3 text-blue-600" />
-                    <span>Sync iCal</span>
-                  </button>
+                  {!isSupervisor && (
+                    <button
+                      type="button"
+                      onClick={() => setICalModalOpen(true)}
+                      className="mr-1 inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 transition active:scale-98 cursor-pointer"
+                      title="Sync with Airbnb, Booking.com, and iCal"
+                    >
+                      <RefreshCw className="h-3 w-3 text-blue-600" />
+                      <span>Sync iCal</span>
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => setCalendarMonth(new Date())}
@@ -1272,7 +1281,7 @@ export function OwnerCalendarPage() {
                         </span>
                       </div>
                     )}
-                    {(selected as any).booking?.totalAmount && (
+                    {!isSupervisor && (selected as any).booking?.totalAmount && (
                       <div className="flex justify-between border-b border-slate-100 py-1.5">
                         <span className="text-slate-500">Booking Value:</span>
                         <span className="font-bold text-slate-900">₹{Number((selected as any).booking.totalAmount).toLocaleString("en-IN")}</span>

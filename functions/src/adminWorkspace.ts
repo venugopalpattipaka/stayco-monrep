@@ -232,6 +232,234 @@ export const adminWorkspace = onCall(
         bookingStatus: bookingData.status ?? "unknown",
       };
     }
+
+    async function batchGetDocs(paths: string[]) {
+      const unique = [...new Set(paths.filter(Boolean))];
+      const map = new Map<string, FirebaseFirestore.DocumentSnapshot>();
+      if (!unique.length) return map;
+      for (let i = 0; i < unique.length; i += 100) {
+        const chunkRefs = unique.slice(i, i + 100).map((docPath) => db.doc(docPath));
+        const snaps =
+          typeof db.getAll === "function"
+            ? await db.getAll(...chunkRefs)
+            : await Promise.all(chunkRefs.map((ref) => ref.get()));
+        snaps.forEach((snap) => map.set(snap.ref.path, snap));
+      }
+      return map;
+    }
+
+    async function batchGetAuthUsers(uids: string[]) {
+      const unique = [...new Set(uids.filter(Boolean))];
+      const map = new Map<string, { displayName?: string; email?: string; phoneNumber?: string }>();
+      if (!unique.length) return map;
+      try {
+        const auth = getAuth();
+        for (let i = 0; i < unique.length; i += 100) {
+          const batch = unique.slice(i, i + 100).map((uid) => ({ uid }));
+          const res = await auth.getUsers(batch);
+          res.users.forEach((u) => {
+            map.set(u.uid, {
+              displayName: u.displayName || undefined,
+              email: u.email || undefined,
+              phoneNumber: u.phoneNumber || undefined,
+            });
+          });
+        }
+      } catch {
+        // Offline emulators or tests without Auth credentials fall back to Firestore profiles.
+      }
+      return map;
+    }
+
+    async function enrichFinanceDocs(
+      docs: FirebaseFirestore.QueryDocumentSnapshot[],
+      kind: "payment" | "refund",
+    ) {
+      const bookingPaths: string[] = [];
+      const settlementPaths: string[] = [];
+      docs.forEach((doc) => {
+        const value = doc.data() ?? {};
+        const bId = typeof value.bookingId === "string" && value.bookingId ? value.bookingId : doc.id;
+        bookingPaths.push(`bookings/${bId}`);
+        settlementPaths.push(`payoutSettlements/${bId}`);
+      });
+      const [bookingMap, settlementMap, commissionSnap] = await Promise.all([
+        batchGetDocs(bookingPaths),
+        batchGetDocs(settlementPaths),
+        db.doc("settings/commission").get(),
+      ]);
+      const defaultCommissionPercent = Number(commissionSnap.data()?.defaultCommissionPercent ?? 8);
+
+      const propertyPaths: string[] = [];
+      const userIds: string[] = [];
+      bookingMap.forEach((snap) => {
+        if (!snap.exists) return;
+        const b = snap.data() ?? {};
+        if (typeof b.propertyId === "string" && b.propertyId) propertyPaths.push(`properties/${b.propertyId}`);
+        if (typeof b.ownerId === "string" && b.ownerId) userIds.push(b.ownerId);
+        if (typeof b.guestId === "string" && b.guestId) userIds.push(b.guestId);
+      });
+      const propertyMap = await batchGetDocs(propertyPaths);
+      propertyMap.forEach((snap) => {
+        const propOwner = snap.data()?.ownerId;
+        if (typeof propOwner === "string" && propOwner) userIds.push(propOwner);
+      });
+      docs.forEach((doc) => {
+        const g = doc.data()?.guestId;
+        if (typeof g === "string" && g) userIds.push(g);
+      });
+
+      const [userMap, authMap] = await Promise.all([
+        batchGetDocs(userIds.map((uid) => `users/${uid}`)),
+        batchGetAuthUsers(userIds),
+      ]);
+
+      return docs.map((doc) => {
+        const value = doc.data() ?? {};
+        const bookingId =
+          typeof value.bookingId === "string" && value.bookingId ? value.bookingId : doc.id;
+        const bookingData = bookingMap.get(`bookings/${bookingId}`)?.data() ?? {};
+        const propertyId =
+          typeof bookingData.propertyId === "string" && bookingData.propertyId
+            ? bookingData.propertyId
+            : null;
+        const property = propertyId ? propertyMap.get(`properties/${propertyId}`)?.data() ?? null : null;
+        const settlement = settlementMap.get(`payoutSettlements/${bookingId}`)?.data() ?? null;
+
+        const ownerId =
+          typeof bookingData.ownerId === "string" && bookingData.ownerId
+            ? bookingData.ownerId
+            : typeof property?.ownerId === "string" && property.ownerId
+              ? property.ownerId
+              : null;
+        const guestId =
+          typeof bookingData.guestId === "string" && bookingData.guestId
+            ? bookingData.guestId
+            : typeof value.guestId === "string" && value.guestId
+              ? value.guestId
+              : null;
+
+        const ownerProfile = ownerId ? userMap.get(`users/${ownerId}`)?.data() : undefined;
+        const ownerAuth = ownerId ? authMap.get(ownerId) : undefined;
+        const guestProfile = guestId ? userMap.get(`users/${guestId}`)?.data() : undefined;
+        const guestAuth = guestId ? authMap.get(guestId) : undefined;
+        const guestDetails =
+          bookingData.guestDetails && typeof bookingData.guestDetails === "object"
+            ? (bookingData.guestDetails as Record<string, unknown>)
+            : {};
+
+        const ownerName =
+          ownerProfile?.displayName ||
+          ownerProfile?.fullName ||
+          ownerProfile?.name ||
+          property?.ownerName ||
+          ownerAuth?.displayName ||
+          ownerAuth?.email ||
+          (ownerId ? `Host (${ownerId.slice(0, 6)})` : "Host unavailable");
+        const ownerEmail = ownerProfile?.email || ownerAuth?.email || null;
+        const ownerPhone = ownerProfile?.phone || ownerProfile?.phoneNumber || ownerAuth?.phoneNumber || null;
+
+        const guestName =
+          (typeof guestDetails.fullName === "string" && guestDetails.fullName) ||
+          guestProfile?.displayName ||
+          guestProfile?.fullName ||
+          guestProfile?.name ||
+          guestAuth?.displayName ||
+          guestAuth?.email ||
+          (guestId ? `Guest (${guestId.slice(0, 6)})` : "Guest unavailable");
+        const guestEmail =
+          (typeof guestDetails.email === "string" && guestDetails.email) ||
+          guestProfile?.email ||
+          guestAuth?.email ||
+          null;
+        const guestPhone =
+          (typeof guestDetails.phone === "string" && guestDetails.phone) ||
+          guestProfile?.phone ||
+          guestProfile?.phoneNumber ||
+          guestAuth?.phoneNumber ||
+          null;
+
+        const amountRupees =
+          kind === "refund"
+            ? (Number(value.amount) || 0) / 100
+            : Number(value.amountRupees ?? (Number(value.amount) || 0) / 100) || 0;
+
+        const isZeroCommission =
+          bookingData.subscriptionCovered === true ||
+          property?.subscriptionStatus === "active" ||
+          property?.subscriptionStatus === "trialing" ||
+          property?.commissionPercent === 0;
+        const commissionPercent = isZeroCommission
+          ? 0
+          : Number(
+              bookingData.commissionPercent ?? property?.commissionPercent ?? defaultCommissionPercent,
+            );
+        const commissionAmount = Math.round((amountRupees * commissionPercent) / 100);
+        const hostNetAmount = Math.max(0, amountRupees - commissionAmount);
+
+        const quoteBreakdown =
+          bookingData.quote &&
+          typeof bookingData.quote === "object" &&
+          bookingData.quote.breakdown &&
+          typeof bookingData.quote.breakdown === "object"
+            ? (bookingData.quote.breakdown as Record<string, unknown>)
+            : {};
+
+        const unitNamesList = Array.isArray(bookingData.unitSelections)
+          ? bookingData.unitSelections
+              .map((u: Record<string, unknown>) => u?.unitName)
+              .filter(Boolean)
+          : [];
+        const unitName =
+          bookingData.unitName ??
+          (unitNamesList.length ? unitNamesList.join(", ") : null);
+
+        return {
+          id: doc.id,
+          ...(serial(value) as Record<string, unknown>),
+          bookingId,
+          bookingReference:
+            bookingData.bookingReference ?? bookingData.reference ?? value.bookingId ?? doc.id,
+          amountRupees,
+          currency: value.currency ?? "INR",
+          paymentStatus: value.status ?? bookingData.paymentStatus ?? "unknown",
+          bookingStatus: bookingData.status ?? "unknown",
+          propertyId,
+          propertyName:
+            property?.name || property?.title || bookingData.propertyName || "Property unavailable",
+          propertyCity:
+            [property?.city, property?.state].filter(Boolean).join(", ") || null,
+          unitName,
+          ownerId,
+          ownerName,
+          ownerEmail,
+          ownerPhone,
+          guestId,
+          guestName,
+          guestEmail,
+          guestPhone,
+          checkIn: bookingData.checkIn ?? null,
+          checkOut: bookingData.checkOut ?? null,
+          guests: bookingData.guestCount ?? bookingData.guests ?? null,
+          bookingMode: bookingData.bookingMode ?? null,
+          commissionPercent,
+          commissionAmount,
+          hostNetAmount,
+          settlementStatus: settlement?.status ?? null,
+          quoteBreakdown: {
+            baseSubtotal: Number(quoteBreakdown.baseSubtotal ?? bookingData.baseSubtotal ?? 0) || 0,
+            taxes: Number(quoteBreakdown.taxes ?? bookingData.taxes ?? bookingData.gstOutAmount ?? 0) || 0,
+            serviceFee: Number(quoteBreakdown.serviceFee ?? bookingData.serviceFee ?? 0) || 0,
+            addOnsTotal: Number(bookingData.addOnsTotal ?? quoteBreakdown.addOnsTotal ?? 0) || 0,
+            discountAmount:
+              Number(bookingData.discountAmount ?? quoteBreakdown.discountAmount ?? 0) || 0,
+          },
+          requiresReconciliation: Boolean(value.requiresReconciliation),
+          lastError: typeof value.lastError === "string" ? value.lastError : null,
+          verifiedBy: typeof value.verifiedBy === "string" ? value.verifiedBy : null,
+        };
+      });
+    }
     if (p.action === "bookings") {
       let q = db
         .collection("bookings")
@@ -250,36 +478,19 @@ export const adminWorkspace = onCall(
     }
     if (p.action === "payments") {
       const snapshot = await db.collection("payments").limit(200).get();
-      const rows = await Promise.all(snapshot.docs.map(paymentRow));
-      rows.sort((a, b) => String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? "")));
+      const rows = await enrichFinanceDocs(snapshot.docs, "payment");
+      rows.sort((a, b) => String((b as Record<string, unknown>).createdAt ?? "").localeCompare(String((a as Record<string, unknown>).createdAt ?? "")));
       return { rows, next: null };
     }
     if (p.action === "refunds") {
       const snapshot = await db.collection("unitRefunds").limit(200).get();
-      const rows = await Promise.all(
-        snapshot.docs.map(async (doc) => {
-          const value = doc.data();
-          const booking =
-            typeof value.bookingId === "string"
-              ? await db.doc(`bookings/${value.bookingId}`).get()
-              : null;
-          const bookingData = booking?.data() ?? {};
-          return {
-            id: doc.id,
-            ...serial(value),
-            bookingReference:
-              bookingData.bookingReference ?? bookingData.reference ?? value.bookingId ?? doc.id,
-            amountRupees: (Number(value.amount) || 0) / 100,
-            bookingStatus: bookingData.status ?? "unknown",
-          };
-        }),
-      );
-      rows.sort((a, b) => String(b.createdAt ?? "").localeCompare(String(a.createdAt ?? "")));
+      const rows = await enrichFinanceDocs(snapshot.docs, "refund");
+      rows.sort((a, b) => String((b as Record<string, unknown>).createdAt ?? "").localeCompare(String((a as Record<string, unknown>).createdAt ?? "")));
       return {
         rows,
         counts: rows.reduce(
           (result, row) => {
-            const key = String(row.status ?? "unknown");
+            const key = String((row as Record<string, unknown>).status ?? "unknown");
             result[key] = (result[key] ?? 0) + 1;
             return result;
           },
@@ -294,77 +505,166 @@ export const adminWorkspace = onCall(
       const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(
         new Date(),
       );
-      const rows = await Promise.all(
-        snapshot.docs.map(async (doc) => {
-          const booking = doc.data();
-          const [propertySnapshot, settlementSnapshot] = await Promise.all([
-            typeof booking.propertyId === "string"
-              ? db.doc(`properties/${booking.propertyId}`).get()
-              : Promise.resolve(null),
-            db.doc(`payoutSettlements/${doc.id}`).get(),
-          ]);
-          const property = propertySnapshot?.data() ?? null;
-          const settlement = settlementSnapshot?.data() ?? {};
-          const gross = Number(booking.totalAmount) || 0;
-          // StayCo Policy: 0% booking commission for subscription-backed / trialing properties
-          const isZeroCommission =
-            booking.subscriptionCovered === true ||
-            property?.subscriptionStatus === "active" ||
-            property?.subscriptionStatus === "trialing" ||
-            property?.commissionPercent === 0;
-          const commissionPercent = isZeroCommission
-            ? 0
-            : Number(booking.commissionPercent ?? property?.commissionPercent ?? defaultCommissionPercent);
-          const commission = Math.round((gross * commissionPercent) / 100);
-          const quoteBreakdown =
-            booking.quote &&
-            typeof booking.quote === "object" &&
-            booking.quote.breakdown &&
-            typeof booking.quote.breakdown === "object"
-              ? booking.quote.breakdown
-              : {};
-          const gstOut =
-            Number(booking.gstOutAmount ?? quoteBreakdown.taxes ?? booking.taxes ?? 0) || 0;
-          const gstIn = Number(booking.gstInAmount ?? 0) || 0;
-          const held =
-            ["refund_pending", "refunded", "cancelled", "cancelled_by_owner"].includes(
-              String(booking.status),
-            ) || ["refunded", "partially_refunded"].includes(String(booking.paymentStatus));
-          const paid = booking.paymentStatus === "paid";
-          const checkedOut = typeof booking.checkOut === "string" && booking.checkOut <= today;
-          const payoutStatus = held
-            ? "held"
-            : !paid
-              ? "not_collected"
-              : checkedOut
-                ? "eligible"
-                : "upcoming";
-          return {
-            id: doc.id,
-            reference: booking.bookingReference ?? booking.reference ?? doc.id,
-            propertyName: property?.name ?? property?.title ?? "Property unavailable",
-            ownerId: booking.ownerId ?? property?.ownerId ?? "Not recorded",
-            checkIn: booking.checkIn ?? "Not recorded",
-            checkOut: booking.checkOut ?? "Not recorded",
-            bookingStatus: booking.status ?? "unknown",
-            paymentStatus: booking.paymentStatus ?? "unknown",
-            gross,
-            commissionPercent,
-            commission,
-            net: Math.max(0, gross - commission),
-            gstOut,
-            gstIn,
-            gstNet: Math.max(0, gstOut - gstIn),
-            payoutStatus,
-            settlementStatus: settlement.status ?? "unpaid",
-            settlementReference: settlement.transferReference ?? "",
-            settlementAmount: Number(settlement.amount ?? 0) || 0,
-            settledAt: serial(settlement.paidAt ?? null),
-            settledByName: settlement.paidByName ?? "",
-            settlementNote: settlement.note ?? "",
-          };
-        }),
-      );
+
+      const propPaths: string[] = [];
+      const settlementPaths: string[] = [];
+      const userIds: string[] = [];
+      snapshot.docs.forEach((doc) => {
+        const b = doc.data();
+        settlementPaths.push(`payoutSettlements/${doc.id}`);
+        if (typeof b.propertyId === "string" && b.propertyId) propPaths.push(`properties/${b.propertyId}`);
+        if (typeof b.ownerId === "string" && b.ownerId) userIds.push(b.ownerId);
+        if (typeof b.guestId === "string" && b.guestId) userIds.push(b.guestId);
+      });
+      const [propertyMap, settlementMap] = await Promise.all([
+        batchGetDocs(propPaths),
+        batchGetDocs(settlementPaths),
+      ]);
+      propertyMap.forEach((snap) => {
+        const owner = snap.data()?.ownerId;
+        if (typeof owner === "string" && owner) userIds.push(owner);
+      });
+      const [userMap, authMap] = await Promise.all([
+        batchGetDocs(userIds.map((uid) => `users/${uid}`)),
+        batchGetAuthUsers(userIds),
+      ]);
+
+      const rows = snapshot.docs.map((doc) => {
+        const booking = doc.data();
+        const propertyId =
+          typeof booking.propertyId === "string" && booking.propertyId ? booking.propertyId : null;
+        const property = propertyId ? propertyMap.get(`properties/${propertyId}`)?.data() ?? null : null;
+        const settlement = settlementMap.get(`payoutSettlements/${doc.id}`)?.data() ?? {};
+        const ownerId =
+          typeof booking.ownerId === "string" && booking.ownerId
+            ? booking.ownerId
+            : typeof property?.ownerId === "string" && property.ownerId
+              ? property.ownerId
+              : null;
+        const guestId =
+          typeof booking.guestId === "string" && booking.guestId ? booking.guestId : null;
+
+        const ownerProfile = ownerId ? userMap.get(`users/${ownerId}`)?.data() : undefined;
+        const ownerAuth = ownerId ? authMap.get(ownerId) : undefined;
+        const guestProfile = guestId ? userMap.get(`users/${guestId}`)?.data() : undefined;
+        const guestAuth = guestId ? authMap.get(guestId) : undefined;
+        const guestDetails =
+          booking.guestDetails && typeof booking.guestDetails === "object"
+            ? (booking.guestDetails as Record<string, unknown>)
+            : {};
+
+        const ownerName =
+          ownerProfile?.displayName ||
+          ownerProfile?.fullName ||
+          ownerProfile?.name ||
+          property?.ownerName ||
+          ownerAuth?.displayName ||
+          ownerAuth?.email ||
+          (ownerId ? `Host (${ownerId.slice(0, 6)})` : "Host unavailable");
+        const ownerEmail = ownerProfile?.email || ownerAuth?.email || null;
+        const ownerPhone =
+          ownerProfile?.phone || ownerProfile?.phoneNumber || ownerAuth?.phoneNumber || null;
+
+        const guestName =
+          (typeof guestDetails.fullName === "string" && guestDetails.fullName) ||
+          guestProfile?.displayName ||
+          guestProfile?.fullName ||
+          guestProfile?.name ||
+          guestAuth?.displayName ||
+          guestAuth?.email ||
+          (guestId ? `Guest (${guestId.slice(0, 6)})` : "Guest unavailable");
+        const guestEmail =
+          (typeof guestDetails.email === "string" && guestDetails.email) ||
+          guestProfile?.email ||
+          guestAuth?.email ||
+          null;
+        const guestPhone =
+          (typeof guestDetails.phone === "string" && guestDetails.phone) ||
+          guestProfile?.phone ||
+          guestProfile?.phoneNumber ||
+          guestAuth?.phoneNumber ||
+          null;
+
+        const unitNamesList = Array.isArray(booking.unitSelections)
+          ? booking.unitSelections
+              .map((u: Record<string, unknown>) => u?.unitName)
+              .filter(Boolean)
+          : [];
+        const unitName =
+          booking.unitName ?? (unitNamesList.length ? unitNamesList.join(", ") : null);
+
+        const gross = Number(booking.totalAmount) || 0;
+        // StayCo Policy: 0% booking commission for subscription-backed / trialing properties
+        const isZeroCommission =
+          booking.subscriptionCovered === true ||
+          property?.subscriptionStatus === "active" ||
+          property?.subscriptionStatus === "trialing" ||
+          property?.commissionPercent === 0;
+        const commissionPercent = isZeroCommission
+          ? 0
+          : Number(
+              booking.commissionPercent ?? property?.commissionPercent ?? defaultCommissionPercent,
+            );
+        const commission = Math.round((gross * commissionPercent) / 100);
+        const quoteBreakdown =
+          booking.quote &&
+          typeof booking.quote === "object" &&
+          booking.quote.breakdown &&
+          typeof booking.quote.breakdown === "object"
+            ? booking.quote.breakdown
+            : {};
+        const gstOut =
+          Number(booking.gstOutAmount ?? quoteBreakdown.taxes ?? booking.taxes ?? 0) || 0;
+        const gstIn = Number(booking.gstInAmount ?? 0) || 0;
+        const held =
+          ["refund_pending", "refunded", "cancelled", "cancelled_by_owner"].includes(
+            String(booking.status),
+          ) || ["refunded", "partially_refunded"].includes(String(booking.paymentStatus));
+        const paid = booking.paymentStatus === "paid";
+        const checkedOut = typeof booking.checkOut === "string" && booking.checkOut <= today;
+        const payoutStatus = held
+          ? "held"
+          : !paid
+            ? "not_collected"
+            : checkedOut
+              ? "eligible"
+              : "upcoming";
+        return {
+          id: doc.id,
+          reference: booking.bookingReference ?? booking.reference ?? doc.id,
+          propertyId,
+          propertyName: property?.name ?? property?.title ?? "Property unavailable",
+          propertyCity: [property?.city, property?.state].filter(Boolean).join(", ") || null,
+          unitName,
+          ownerId: ownerId ?? "Not recorded",
+          ownerName,
+          ownerEmail,
+          ownerPhone,
+          guestId,
+          guestName,
+          guestEmail,
+          guestPhone,
+          guests: booking.guestCount ?? booking.guests ?? null,
+          checkIn: booking.checkIn ?? "Not recorded",
+          checkOut: booking.checkOut ?? "Not recorded",
+          bookingStatus: booking.status ?? "unknown",
+          paymentStatus: booking.paymentStatus ?? "unknown",
+          gross,
+          commissionPercent,
+          commission,
+          net: Math.max(0, gross - commission),
+          gstOut,
+          gstIn,
+          gstNet: Math.max(0, gstOut - gstIn),
+          payoutStatus,
+          settlementStatus: settlement.status ?? "unpaid",
+          settlementReference: settlement.transferReference ?? "",
+          settlementAmount: Number(settlement.amount ?? 0) || 0,
+          settledAt: serial(settlement.paidAt ?? null),
+          settledByName: settlement.paidByName ?? "",
+          settlementNote: settlement.note ?? "",
+        };
+      });
       rows.sort((a, b) => String(b.checkOut).localeCompare(String(a.checkOut)));
       return {
         rows,

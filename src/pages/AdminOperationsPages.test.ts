@@ -6,6 +6,7 @@ import { MemoryRouter } from "react-router-dom";
 import {
   AdminBookingsPage,
   AdminPaymentsPage,
+  AdminPayoutsPage,
   AdminReportsPage,
   AdminSupportDetailPage,
   AdminSystemHealthPage,
@@ -104,7 +105,7 @@ describe("Admin operational screens", () => {
     mount(AdminBookingsPage);
     expect((await screen.findByRole("alert")).textContent).toContain("does not permit");
   });
-  it("filters payments by booking and provider references", async () => {
+  it("filters payments by booking, host, property, status chip and opens transaction breakdown", async () => {
     api.mockResolvedValue({
       data: {
         rows: [
@@ -112,16 +113,44 @@ describe("Admin operational screens", () => {
             id: "payment-1",
             bookingReference: "STAYCO-001",
             bookingId: "booking-1",
-            amountRupees: 6480,
+            propertyId: "prop-1",
+            propertyName: "Vruksha Vihaar Nature Stay",
+            propertyCity: "Hanamkonda, Telangana",
+            unitName: "2 BHK Cottage",
+            ownerId: "owner-1",
+            ownerName: "Venugopal Rao",
+            ownerEmail: "host@example.com",
+            guestId: "guest-1",
+            guestName: "Ananya Reddy",
+            guestEmail: "ananya@example.com",
+            checkIn: "2026-12-10",
+            checkOut: "2026-12-12",
+            guests: 4,
+            amountRupees: 12960,
+            commissionPercent: 8,
+            commissionAmount: 1037,
+            hostNetAmount: 11923,
             paymentStatus: "paid",
             bookingStatus: "confirmed",
             razorpayOrderId: "order_abc123",
             razorpayPaymentId: "pay_xyz789",
+            quoteBreakdown: {
+              baseSubtotal: 12000,
+              taxes: 960,
+              serviceFee: 0,
+              addOnsTotal: 0,
+              discountAmount: 0,
+            },
           },
           {
             id: "payment-2",
             bookingReference: "STAYCO-002",
             bookingId: "booking-2",
+            propertyId: "prop-2",
+            propertyName: "Mango County Stay",
+            ownerId: "owner-2",
+            ownerName: "Ramesh Kumar",
+            guestName: "Vikram Singh",
             amountRupees: 9720,
             paymentStatus: "failed",
             bookingStatus: "payment_pending",
@@ -131,9 +160,30 @@ describe("Admin operational screens", () => {
     });
     mount(AdminPaymentsPage);
     expect(await screen.findByText("STAYCO-001")).toBeTruthy();
+    expect(screen.getByText("Vruksha Vihaar Nature Stay")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Venugopal Rao" }).getAttribute("href")).toBe(
+      "/admin/owners/owner-1",
+    );
+    expect(screen.getByRole("link", { name: "Ananya Reddy" }).getAttribute("href")).toBe(
+      "/admin/guests/guest-1",
+    );
+
+    // Search by provider reference or host name
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "order_abc123" } });
     expect(screen.getByText("STAYCO-001")).toBeTruthy();
     expect(screen.queryByText("STAYCO-002")).toBeNull();
+
+    // Clear search and test View breakdown modal
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "" } });
+    fireEvent.click(screen.getAllByRole("button", { name: /View breakdown/i })[0]);
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(screen.getByText(/Platform commission \(8%\)/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Close transaction details" }));
+
+    // Status filter pill ("Failed")
+    fireEvent.click(screen.getByRole("button", { name: "Failed" }));
+    expect(screen.queryByText("STAYCO-001")).toBeNull();
+    expect(screen.getByText("STAYCO-002")).toBeTruthy();
   });
   it("keeps internal notes and requester messages separate and sends optimistic version", async () => {
     api.mockResolvedValue({
@@ -200,6 +250,83 @@ describe("Admin operational screens", () => {
       date: "2026-10-01",
     });
     expect(screen.getByText(/Booking value:/)).toBeTruthy();
+  });
+  it("drills down from payouts bookings count to show individual guest, unit and booking links", async () => {
+    api.mockResolvedValue({
+      data: {
+        rows: [
+          {
+            id: "bk-1",
+            reference: "STAYCO-101",
+            propertyId: "prop-1",
+            propertyName: "Vruksha Vihaar Nature Stay",
+            unitName: "1 BHK Cottage",
+            ownerId: "owner-1",
+            ownerName: "Venugopal Rao",
+            ownerPhone: "9876543210",
+            guestId: "guest-1",
+            guestName: "Srinivas G",
+            guestEmail: "srinivas@example.com",
+            guests: 2,
+            checkIn: "2026-12-01",
+            checkOut: "2026-12-02",
+            bookingStatus: "confirmed",
+            paymentStatus: "paid",
+            gross: 5400,
+            commissionPercent: 8,
+            commission: 432,
+            net: 4968,
+            gstOut: 0,
+            gstIn: 0,
+            gstNet: 0,
+            payoutStatus: "eligible",
+            settlementStatus: "unpaid",
+          },
+          {
+            id: "bk-2",
+            reference: "STAYCO-102",
+            propertyId: "prop-1",
+            propertyName: "Vruksha Vihaar Nature Stay",
+            unitName: "2 BHK Cottage",
+            ownerId: "owner-1",
+            ownerName: "Venugopal Rao",
+            guestId: "guest-2",
+            guestName: "Deepak K",
+            guests: 4,
+            checkIn: "2026-12-20",
+            checkOut: "2026-12-22",
+            bookingStatus: "confirmed",
+            paymentStatus: "paid",
+            gross: 12960,
+            commissionPercent: 8,
+            commission: 1037,
+            net: 11923,
+            gstOut: 0,
+            gstIn: 0,
+            gstNet: 0,
+            payoutStatus: "upcoming",
+            settlementStatus: "unpaid",
+          },
+        ],
+        defaultCommissionPercent: 8,
+      },
+    });
+    mount(AdminPayoutsPage);
+    expect(await screen.findByText("Venugopal Rao")).toBeTruthy();
+    const bookingsTrigger = screen.getByRole("button", {
+      name: /View 2 booking details for Vruksha Vihaar Nature Stay/i,
+    });
+    fireEvent.click(bookingsTrigger);
+    expect(screen.getByRole("link", { name: "STAYCO-101" }).getAttribute("href")).toBe(
+      "/admin/bookings/bk-1",
+    );
+    expect(screen.getByRole("link", { name: "Srinivas G" }).getAttribute("href")).toBe(
+      "/admin/guests/guest-1",
+    );
+    expect(screen.getByText("1 BHK Cottage")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Ready to pay \(1\)/i }));
+    expect(screen.getByRole("link", { name: "STAYCO-101" })).toBeTruthy();
+    expect(screen.queryByRole("link", { name: "STAYCO-102" })).toBeNull();
   });
   it("does not claim missing job heartbeats are healthy", async () => {
     api.mockResolvedValue({

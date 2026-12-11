@@ -40,9 +40,11 @@ type GuestProfile = {
 type GuestBookingSummary = {
   id: string;
   bookingReference?: string;
+  propertyId?: string | null;
   propertyName: string;
   totalAmount: number;
   status: string;
+  paymentStatus?: string;
   checkIn: string;
   checkOut: string;
 };
@@ -75,9 +77,11 @@ export function AdminGuestDetailPage() {
         if (active) {
           setProfile({
             id: userSnap.id,
-            displayName: String(uData.displayName ?? "Unnamed Guest"),
+            displayName: String(uData.displayName ?? uData.fullName ?? uData.name ?? "Unnamed Guest"),
             email: String(uData.email ?? "No email"),
-            mobileNumber: String(uData.mobileNumber ?? "Not provided"),
+            mobileNumber: String(
+              uData.mobileNumber ?? uData.phone ?? uData.phoneNumber ?? "Not provided",
+            ),
             status: String(uData.status ?? "active"),
             role: String(uData.role ?? "guest"),
             guestRecordId: uData.guestRecordId,
@@ -94,14 +98,17 @@ export function AdminGuestDetailPage() {
           const data = d.data();
           bks.push({
             id: d.id,
-            bookingReference: data.bookingReference,
+            bookingReference: data.bookingReference ?? data.reference,
+            propertyId: typeof data.propertyId === "string" ? data.propertyId : null,
             propertyName: String(data.propertyName || "StayCo Property"),
             totalAmount: Number(data.totalAmount || 0),
             status: String(data.status || "pending"),
+            paymentStatus: typeof data.paymentStatus === "string" ? data.paymentStatus : undefined,
             checkIn: String(data.checkIn || ""),
             checkOut: String(data.checkOut || ""),
           });
         });
+        bks.sort((a, b) => b.checkIn.localeCompare(a.checkIn));
         if (active) setBookings(bks);
       } catch (err) {
         if (active) {
@@ -137,10 +144,16 @@ export function AdminGuestDetailPage() {
   };
 
   const totalSpent = bookings
-    .filter((b) => b.status === "confirmed" || b.status === "completed")
+    .filter(
+      (b) =>
+        ["confirmed", "checked_in", "completed"].includes(b.status) ||
+        b.paymentStatus === "paid",
+    )
     .reduce((sum, b) => sum + b.totalAmount, 0);
 
-  const completedStays = bookings.filter((b) => b.status === "completed").length;
+  const completedStays = bookings.filter((b) =>
+    ["completed", "checked_out"].includes(b.status),
+  ).length;
   const initial = (profile?.displayName || profile?.email || "G").charAt(0).toUpperCase();
 
   return (
@@ -288,10 +301,32 @@ export function AdminGuestDetailPage() {
                   <tbody className="divide-y divide-slate-100">
                     {bookings.map((b) => (
                       <tr key={b.id} className="hover:bg-slate-50/50">
-                        <td className="p-3 font-mono font-bold text-[#1b2e4b]">{b.bookingReference || b.id.slice(0, 8)}</td>
-                        <td className="p-3 font-medium text-slate-800">{b.propertyName}</td>
+                        <td className="p-3 font-mono font-bold text-[#1b2e4b]">
+                          <Link to={`/admin/bookings/${b.id}`} className="hover:underline">
+                            {b.bookingReference || b.id.slice(0, 8)}
+                          </Link>
+                        </td>
+                        <td className="p-3 font-medium text-slate-800">
+                          {b.propertyId ? (
+                            <Link
+                              to={`/admin/properties/${b.propertyId}`}
+                              className="text-[#1b2e4b] hover:underline"
+                            >
+                              {b.propertyName}
+                            </Link>
+                          ) : (
+                            b.propertyName
+                          )}
+                        </td>
                         <td className="p-3 text-slate-600">{b.checkIn} → {b.checkOut}</td>
-                        <td className="p-3 font-semibold text-slate-900">{formatINR(b.totalAmount)}</td>
+                        <td className="p-3 font-semibold text-slate-900">
+                          <p>{formatINR(b.totalAmount)}</p>
+                          {b.paymentStatus && (
+                            <p className="text-[10px] font-medium uppercase text-slate-400">
+                              {b.paymentStatus}
+                            </p>
+                          )}
+                        </td>
                         <td className="p-3">
                           <span
                             className={`rounded-full px-2 py-0.5 font-bold uppercase text-[10px] ${
