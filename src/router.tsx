@@ -1,8 +1,6 @@
 import { lazy, type ComponentType, type LazyExoticComponent } from "react";
 import { AppLayout } from "@/layouts/AppLayout";
 import { ProtectedRoute } from "@/features/auth/ProtectedRoute";
-import { OwnerRoute } from "@/features/auth/OwnerRoute";
-import { AdminRoute } from "@/features/auth/AdminRoute";
 import { createBrowserRouter, Navigate } from "react-router-dom";
 
 const lazyNamed = <T extends Record<string, unknown>, K extends keyof T>(
@@ -10,6 +8,9 @@ const lazyNamed = <T extends Record<string, unknown>, K extends keyof T>(
   key: K,
 ): LazyExoticComponent<ComponentType<any>> =>
   lazy(() => loader().then((module) => ({ default: module[key] as ComponentType<any> })));
+
+const OwnerRoute = lazyNamed(() => import("@/features/auth/OwnerRoute"), "OwnerRoute");
+const AdminRoute = lazyNamed(() => import("@/features/auth/AdminRoute"), "AdminRoute");
 
 const AboutPage = lazyNamed(() => import("@/pages/AboutPage"), "AboutPage");
 const AdminMailTemplatesPage = lazy(() => import("@/pages/AdminMailTemplatesPage"));

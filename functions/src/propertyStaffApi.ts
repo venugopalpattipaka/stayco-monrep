@@ -493,7 +493,7 @@ export const acceptPropertyStaffInvitation = onCall({ region: REGION }, async (r
         callerEmail &&
         inv.inviteeEmail.toLowerCase().trim() === callerEmail &&
         (callerUser.emailVerified ||
-          callerUser.providerData.some((p) => p.providerId === "google.com" || p.providerId === "password")),
+          callerUser.providerData.some((p) => p.providerId === "google.com")),
     );
 
     if (!phoneMatches && !emailMatches) {
@@ -572,7 +572,12 @@ export const acceptPropertyStaffInvitation = onCall({ region: REGION }, async (r
     const existingClaims = callerUser.customClaims || {};
     const existingRoles = Array.isArray(existingClaims.roles) ? (existingClaims.roles as string[]) : [];
     if (!existingRoles.includes("supervisor")) {
-      const updatedRoles = Array.from(new Set([...existingRoles, "supervisor"]));
+      const baseRoles = existingRoles.length
+        ? existingRoles
+        : existingClaims.role
+          ? [String(existingClaims.role)]
+          : [];
+      const updatedRoles = Array.from(new Set([...baseRoles, "supervisor"]));
       await getAuth().setCustomUserClaims(callerUid, {
         ...existingClaims,
         role: existingClaims.role === "owner" ? "owner" : "supervisor",
@@ -1201,8 +1206,6 @@ export const reviewBookingApprovalRequest = onCall({ region: REGION }, async (re
               date: dStr,
               status: "booked",
               bookingId: newBookingRef.id,
-              bookingDetailsName: guestDetails.fullName || "Guest",
-              bookingPurpose: `Booking Ref: ${bookingRecord.bookingReference}`,
               updatedAt: FieldValue.serverTimestamp(),
             },
             { merge: true },
@@ -1318,8 +1321,15 @@ export const reviewBookingApprovalRequest = onCall({ region: REGION }, async (re
       const bRef = db.doc(`bookings/${reqData.bookingId}`);
       const bSnap = await bRef.get();
       if (!bSnap.exists) throw new HttpsError("not-found", "Booking not found.");
-      if (bSnap.data()?.status === "cancelled") {
+      const bookingData = bSnap.data() ?? {};
+      if (bookingData.status === "cancelled") {
         throw new HttpsError("failed-precondition", "Cannot confirm a cancelled booking.");
+      }
+      if (bookingData.bookingMode !== "request" && bookingData.paymentStatus !== "paid") {
+        throw new HttpsError(
+          "failed-precondition",
+          "Cannot confirm an unpaid instant booking without completed payment.",
+        );
       }
       await bRef.update({
         status: "confirmed",
@@ -1525,7 +1535,7 @@ export const getSupervisorAssignedProperties = onCall({ region: REGION }, async 
     const cleanCallerPhone = callerPhone.replace(/\D/g, "");
     const isCallerEmailVerified = Boolean(
       callerUser.emailVerified ||
-      callerUser.providerData.some((p) => p.providerId === "google.com" || p.providerId === "password")
+      callerUser.providerData.some((p) => p.providerId === "google.com")
     );
 
     let matchedInvites: FirebaseFirestore.QueryDocumentSnapshot[] = [];

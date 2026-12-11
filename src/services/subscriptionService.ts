@@ -350,9 +350,10 @@ export async function adminAdjustTrial(input: {
         : input.action === "reduce"
           ? "reduction"
           : "custom_date",
-    days: input.days,
-    customDate: input.customDate,
-    reason: input.reason,
+    // Omit undefined optional keys so Firebase httpsCallable never serializes them as JSON null.
+    ...(typeof input.days === "number" && Number.isFinite(input.days) ? { days: input.days } : {}),
+    ...(input.customDate ? { customDate: input.customDate } : {}),
+    reason: input.reason.trim(),
   });
   return result.data as {
     success: boolean;
@@ -388,8 +389,8 @@ export async function adminReactivateProperty(input: {
   const result = await fn({
     action: "reactivate_property",
     propertyId: input.propertyId,
-    reason: input.reason,
-    extendDays: input.extendTrialDays,
+    ...(input.reason?.trim() ? { reason: input.reason.trim() } : {}),
+    ...(typeof input.extendTrialDays === "number" ? { extendDays: input.extendTrialDays } : {}),
   });
   return result.data as {
     success: boolean;
@@ -408,7 +409,7 @@ export async function adminUpdateTrialPolicy(input: {
   const result = await fn({
     action: "update_trial_policy",
     defaultTrialDays: input.defaultTrialDays,
-    gracePeriodDays: input.gracePeriodDays,
+    ...(typeof input.gracePeriodDays === "number" ? { gracePeriodDays: input.gracePeriodDays } : {}),
   });
   return result.data as {
     success: boolean;

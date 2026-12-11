@@ -58,6 +58,7 @@ export function memoryFirestore() {
       const tx = {
         get: async (ref: any) => {
           if (writes.length) throw new Error("Read after write");
+          if (typeof ref?.get === "function" && !ref?.path) return ref.get();
           return snapshot(ref);
         },
         set: (ref: any, data: any, options?: any) => {

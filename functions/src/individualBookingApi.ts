@@ -366,11 +366,28 @@ export const individualBooking = onCall(
 export const processIndividualRefunds = onSchedule(
   { region: "asia-south1", schedule: "every 5 minutes", secrets: paymentSecrets },
   async () => {
-    const refunds = await getFirestore()
-      .collection("unitRefunds")
-      .where("status", "in", ["pending", "submitted"])
-      .limit(50)
-      .get();
-    for (const refund of refunds.docs) await unitBookingWorker().processRefund(refund.id);
+    const db = getFirestore();
+    const health = db.doc("systemJobHealth/processIndividualRefunds");
+    await health.set({ lastStartedAt: new Date().toISOString(), status: "running" }, { merge: true });
+    try {
+      const refunds = await db
+        .collection("unitRefunds")
+        .where("status", "in", ["pending", "submitted"])
+        .limit(50)
+        .get();
+      for (const refund of refunds.docs) await unitBookingWorker().processRefund(refund.id);
+      await health.set(
+        { lastCompletedAt: new Date().toISOString(), status: "completed", processedCount: refunds.size },
+        { merge: true },
+      );
+    } catch (err) {
+      await health
+        .set(
+          { status: "failed", lastError: err instanceof Error ? err.message : String(err) },
+          { merge: true },
+        )
+        .catch(() => undefined);
+      throw err;
+    }
   },
 );

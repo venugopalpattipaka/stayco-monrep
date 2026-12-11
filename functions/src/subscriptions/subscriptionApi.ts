@@ -3,7 +3,7 @@ import { FieldValue, getFirestore } from "firebase-admin/firestore";
 import { HttpsError, onCall, onRequest } from "firebase-functions/https";
 import { onSchedule } from "firebase-functions/scheduler";
 import Razorpay from "razorpay";
-import { createHmac } from "node:crypto";
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { paymentSecrets, webhookSecrets } from "../paymentSecrets.js";
 import {
@@ -31,11 +31,13 @@ function getRazorpayClient() {
 
 function verifySignature(orderId: string, paymentId: string, signature: string) {
   const secret = process.env.RAZORPAY_KEY_SECRET;
-  if (!secret) return false;
+  if (!secret || !signature) return false;
   const expected = createHmac("sha256", secret)
     .update(`${orderId}|${paymentId}`)
     .digest("hex");
-  return expected === signature;
+  const a = Buffer.from(expected, "utf8");
+  const b = Buffer.from(signature, "utf8");
+  return a.length === b.length && timingSafeEqual(a, b);
 }
 
 // ==========================================
@@ -154,6 +156,13 @@ export const verifySubscriptionPayment = onCall(
     const rzpPayment = await rzp.payments.fetch(razorpayPaymentId);
     if (rzpPayment.status !== "captured") {
       throw new HttpsError("failed-precondition", `Payment is in ${rzpPayment.status} status, not captured.`);
+    }
+    const expectedPaise = Math.round(Number(paymentData.totalAmount) * 100);
+    if (
+      Number(rzpPayment.amount) !== expectedPaise ||
+      rzpPayment.currency !== (paymentData.currency || "INR")
+    ) {
+      throw new HttpsError("failed-precondition", "Captured payment amount or currency mismatch.");
     }
 
     const now = new Date();
@@ -347,9 +356,9 @@ export const subscriptionAdminOperation = onCall(
       const schema = z.object({
         propertyId: z.string().min(1),
         adjustmentType: z.enum(["extension", "reduction", "custom_date"]),
-        days: z.number().int().optional(),
-        customDate: z.string().optional(),
-        reason: z.string().min(3, "Reason is mandatory for audit trail."),
+        days: z.number().int().nullish(),
+        customDate: z.string().nullish(),
+        reason: z.string().trim().min(3, "Reason is mandatory for audit trail."),
       });
       const parsed = schema.safeParse(request.data);
       if (!parsed.success) {
@@ -375,6 +384,9 @@ export const subscriptionAdminOperation = onCall(
       } else if (adjustmentType === "custom_date") {
         if (!customDate) throw new HttpsError("invalid-argument", "Custom date is required.");
         newTrialEnd = new Date(customDate);
+        if (Number.isNaN(newTrialEnd.getTime())) {
+          throw new HttpsError("invalid-argument", "Custom date is invalid.");
+        }
       }
 
       // Update property record
@@ -527,7 +539,9 @@ export const razorpaySubscriptionWebhook = onRequest(
       .update(request.rawBody)
       .digest("hex");
 
-    if (expectedSig !== signature) {
+    const sigA = Buffer.from(expectedSig, "utf8");
+    const sigB = Buffer.from(signature, "utf8");
+    if (sigA.length !== sigB.length || !timingSafeEqual(sigA, sigB)) {
       response.status(400).send("Invalid webhook signature");
       return;
     }
@@ -552,14 +566,32 @@ export const razorpaySubscriptionWebhook = onRequest(
       const hostId = notes.hostId;
       if (hostId) {
         const subId = `sub_${hostId}`;
+        const subRef = db.collection("hostSubscriptions").doc(subId);
+        const existingSub = (await subRef.get()).data();
+        const paymentRecord = payment?.order_id
+          ? (await db.collection("subscriptionPayments").doc(String(payment.order_id)).get()).data()
+          : undefined;
+        const billingCycle = String(
+          notes.billingCycle || paymentRecord?.billingCycle || existingSub?.billingCycle || "monthly",
+        );
         const now = new Date();
         const periodEnd = new Date(now);
-        periodEnd.setMonth(periodEnd.getMonth() + 1);
+        if (billingCycle === "annual") {
+          periodEnd.setFullYear(periodEnd.getFullYear() + 1);
+        } else {
+          periodEnd.setMonth(periodEnd.getMonth() + 1);
+        }
+        const existingEndMs = existingSub?.currentPeriodEnd
+          ? Date.parse(String(existingSub.currentPeriodEnd))
+          : 0;
+        const nextPeriodEndIso =
+          existingEndMs > periodEnd.getTime() ? String(existingSub?.currentPeriodEnd) : periodEnd.toISOString();
 
-        await db.collection("hostSubscriptions").doc(subId).set(
+        await subRef.set(
           {
             status: "active",
-            currentPeriodEnd: periodEnd.toISOString(),
+            billingCycle,
+            currentPeriodEnd: nextPeriodEndIso,
             lastPaymentId: payment?.id,
             updatedAt: FieldValue.serverTimestamp(),
           },
@@ -602,11 +634,19 @@ export const subscriptionTrialRemindersJob = onSchedule(
   },
   async () => {
     const db = getFirestore();
-    const now = new Date();
+    const health = db.doc("systemJobHealth/subscriptionTrialRemindersJob");
+    await health.set(
+      { lastStartedAt: FieldValue.serverTimestamp(), status: "running" },
+      { merge: true },
+    );
+    try {
+    const todayIst = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+    const todayIstMs = Date.parse(`${todayIst}T00:00:00+05:30`);
 
     const trialingSnap = await db
       .collection("hostSubscriptions")
       .where("status", "==", "trialing")
+      .limit(500)
       .get();
 
     for (const docSnap of trialingSnap.docs) {
@@ -614,9 +654,11 @@ export const subscriptionTrialRemindersJob = onSchedule(
       const trialEndStr = sub.trialEnd || sub.currentPeriodEnd;
       if (!trialEndStr) continue;
 
-      const trialEndDate = new Date(trialEndStr);
-      const diffMs = trialEndDate.getTime() - now.getTime();
-      const daysRemaining = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
+      const trialEndIst = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(
+        new Date(trialEndStr),
+      );
+      const trialEndIstMs = Date.parse(`${trialEndIst}T00:00:00+05:30`);
+      const daysRemaining = Math.round((trialEndIstMs - todayIstMs) / (1000 * 60 * 60 * 24));
 
       // Reminders at 15, 7, 3, 1 days remaining
       if ([15, 7, 3, 1].includes(daysRemaining)) {
@@ -659,6 +701,27 @@ export const subscriptionTrialRemindersJob = onSchedule(
           { merge: true },
         );
       }
+    }
+      await health.set(
+        {
+          lastCompletedAt: FieldValue.serverTimestamp(),
+          status: "completed",
+          processedCount: trialingSnap.size,
+        },
+        { merge: true },
+      );
+    } catch (err) {
+      await health
+        .set(
+          {
+            status: "failed",
+            lastError: err instanceof Error ? err.message : String(err),
+            updatedAt: FieldValue.serverTimestamp(),
+          },
+          { merge: true },
+        )
+        .catch(() => undefined);
+      throw err;
     }
   },
 );

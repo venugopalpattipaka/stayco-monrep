@@ -248,6 +248,85 @@ for (const mode of ["memory", "emulator"] as const) {
       expect((await read(day()))?.heldQuantity).toBe(0);
       expect((await read(`bookings/${bookingId}`))?.status).toBe("expired");
     });
+    it("refunds payment arriving exactly at expiry boundary before scheduled expiry runs", async () => {
+      const { bookingId } = await service.create(request());
+      await service.startPayment(bookingId);
+      now += 900000;
+      const outcome = await worker().confirm(bookingId, orderId, "pay_boundary");
+      expect(outcome).toEqual({ bookingId, status: "refund_pending" });
+      await worker().expire(bookingId);
+      await worker().confirm(bookingId, orderId, "pay_boundary");
+      expect(await read(day())).toMatchObject({ heldQuantity: 0, bookedQuantity: 0 });
+      expect(await read(`bookings/${bookingId}`)).toMatchObject({
+        status: "refund_pending",
+        paymentStatus: "paid",
+        razorpayPaymentId: "pay_boundary",
+      });
+      await worker().processRefund(bookingId);
+      await worker().processRefund(bookingId);
+      expect(refundCalls).toBe(1);
+      expect((await read(`bookings/${bookingId}`))?.status).toBe("refunded");
+    });
+    it("preserves confirmed booking when confirmation wins right before expiry", async () => {
+      const { bookingId } = await service.create(request());
+      await service.startPayment(bookingId);
+      now += 899999;
+      const outcome = await service.confirm(bookingId, orderId, "pay_ontime");
+      expect(outcome).toEqual({ bookingId, status: "confirmed" });
+      now += 1;
+      await worker().expire(bookingId);
+      expect(await read(day())).toMatchObject({ heldQuantity: 0, bookedQuantity: 1 });
+      expect(await read(`bookings/${bookingId}`)).toMatchObject({
+        status: "confirmed",
+        paymentStatus: "paid",
+      });
+    });
+    it("rolls back partial multi-unit hold when one unit hold expires before confirmation", async () => {
+      const secondUnitId = `u${randomUUID()}`;
+      await db.doc(`propertyUnits/${secondUnitId}`).set({
+        propertyId,
+        unitTypeId,
+        name: "Cottage 2",
+        maxGuests: 4,
+        status: "available",
+      });
+      const multi = await service.createMultiple({
+        propertyId,
+        checkIn: "2030-01-10",
+        checkOut: "2030-01-12",
+        guests: 2,
+        unitSelections: [
+          { unitTypeId, unitId },
+          { unitTypeId, unitId: secondUnitId },
+        ],
+        idempotencyKey: randomUUID(),
+        acceptedTerms: true,
+        acceptedCancellation: true,
+        guestDetails: { fullName: "Test Guest", email: "guest@example.test", phone: "1234567890" },
+      });
+      await service.startPayment(multi.bookingId);
+      const allocIds = (await read(`bookings/${multi.bookingId}`))?.allocationBookingIds as string[];
+      await db
+        .doc(`inventoryAllocations/${allocIds[1]}_${unitTypeId}_${secondUnitId}_2030-01-10`)
+        .update({ status: "expired" });
+      await db
+        .doc(`inventoryAllocations/${allocIds[1]}_${unitTypeId}_${secondUnitId}_2030-01-11`)
+        .update({ status: "expired" });
+      await db.doc(`inventoryHolds/${allocIds[1]}`).update({ status: "expired" });
+      await db
+        .doc(`unitInventoryDays/${propertyId}_${unitTypeId}_${secondUnitId}_2030-01-10`)
+        .update({ heldQuantity: 0 });
+      await db
+        .doc(`unitInventoryDays/${propertyId}_${unitTypeId}_${secondUnitId}_2030-01-11`)
+        .update({ heldQuantity: 0 });
+
+      const outcome = await worker().confirm(multi.bookingId, orderId, "pay_multi_late");
+      expect(outcome).toEqual({ bookingId: multi.bookingId, status: "refund_pending" });
+      expect((await read(day()))?.bookedQuantity).toBe(0);
+      expect((await read(`unitInventoryDays/${propertyId}_${unitTypeId}_${secondUnitId}_2030-01-10`))?.bookedQuantity).toBe(0);
+      await worker().processRefund(multi.bookingId);
+      expect(refundCalls).toBe(1);
+    });
     it("refunds late capture without confirming or taking reallocated inventory", async () => {
       const { bookingId } = await service.create(request());
       await service.startPayment(bookingId);
@@ -363,7 +442,47 @@ for (const mode of ["memory", "emulator"] as const) {
           worker().expire(bookingId),
         ]);
         expect(await read(day())).toMatchObject({ heldQuantity: 0, bookedQuantity: 0 });
-        expect((await read(`bookings/${bookingId}`))?.status).toBe("refund_pending");
+        expect(await read(`bookings/${bookingId}`)).toMatchObject({
+          status: "refund_pending",
+          paymentStatus: "paid",
+          razorpayPaymentId: "pay_test",
+        });
+        await Promise.all([worker().processRefund(bookingId), worker().processRefund(bookingId)]);
+        expect(refundCalls).toBe(1);
+        expect((await read(`bookings/${bookingId}`))?.status).toBe("refunded");
+      }, 30000);
+      it("never creates duplicate confirmed bookings or negative inventory across deadline races and new bookings", async () => {
+        const first = await service.create(request());
+        await service.startPayment(first.bookingId);
+        now += 900000;
+        await Promise.all([
+          worker().confirm(first.bookingId, orderId, "pay_first_late"),
+          worker().expire(first.bookingId),
+        ]);
+        const second = await new IndividualBookingService(
+          db,
+          { uid: "guest-2", role: "guest" },
+          gateway,
+          () => now,
+        ).create({ ...request(), idempotencyKey: randomUUID() });
+        const secondOrder = await new IndividualBookingService(
+          db,
+          { uid: "guest-2", role: "guest" },
+          gateway,
+          () => now,
+        ).startPayment(second.bookingId);
+        await worker().confirm(second.bookingId, secondOrder.orderId, "pay_second");
+
+        const dayState = await read(day());
+        expect(Number(dayState?.heldQuantity ?? 0)).toBeGreaterThanOrEqual(0);
+        expect(Number(dayState?.bookedQuantity ?? 0)).toBe(1);
+        const confirmedForUnit = await db
+          .collection("bookings")
+          .where("unitId", "==", unitId)
+          .where("status", "==", "confirmed")
+          .get();
+        expect(confirmedForUnit.size).toBe(1);
+        expect(confirmedForUnit.docs[0].id).toBe(second.bookingId);
       }, 30000);
       it("settles cancellation versus payment and creates one refund", async () => {
         const { bookingId } = await service.create(request());

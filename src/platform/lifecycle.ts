@@ -42,8 +42,13 @@ export function initMobileLifecycle(options: {
   // 2. Android Hardware Back Button: dismiss open dialogs first, else navigate back, else exit on root
   if (getPlatform() === "android") {
     void App.addListener("backButton", ({ canGoBack }) => {
-      // If an accessible modal/dialog is open, trigger Escape to close it gracefully
-      const openDialog = document.querySelector('[role="dialog"], dialog[open]');
+      // If an accessible modal/dialog is open, close native <dialog> or trigger Escape
+      const nativeDialog = document.querySelector("dialog[open]") as HTMLDialogElement | null;
+      if (nativeDialog) {
+        nativeDialog.close();
+        return;
+      }
+      const openDialog = document.querySelector('[role="dialog"]');
       if (openDialog) {
         window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
         return;

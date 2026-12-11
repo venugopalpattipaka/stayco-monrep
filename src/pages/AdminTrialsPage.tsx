@@ -115,8 +115,8 @@ export function AdminTrialsPage() {
   // Submit trial adjustments
   const handleSubmitAction = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!reason.trim()) {
-      toast.error("A mandatory audit reason is required for compliance.");
+    if (reason.trim().length < 3) {
+      toast.error("Please enter an audit reason of at least 3 characters.");
       return;
     }
 
@@ -129,42 +129,42 @@ export function AdminTrialsPage() {
           action: actionType,
           days,
           customDate: actionType === "custom_date" ? customDate : undefined,
-          reason,
+          reason: reason.trim(),
         });
 
         if (res.success) {
-          toast.success(res.message);
+          toast.success(res.message || "Property trial updated successfully.");
           setActionType(null);
           void loadData();
         } else {
-          toast.error(res.message);
+          toast.error(res.message || "Failed to update trial.");
         }
       } else if (actionType === "deactivate") {
         const res = await adminDeactivateProperty({
           propertyId: selectedProperty.propertyId,
-          reason,
+          reason: reason.trim(),
         });
 
         if (res.success) {
-          toast.success(res.message);
+          toast.success(res.message || "Property deactivated successfully.");
           setActionType(null);
           void loadData();
         } else {
-          toast.error(res.message);
+          toast.error(res.message || "Failed to deactivate property.");
         }
       } else if (actionType === "reactivate") {
         const res = await adminReactivateProperty({
           propertyId: selectedProperty.propertyId,
-          reason,
+          reason: reason.trim(),
           extendTrialDays: 30,
         });
 
         if (res.success) {
-          toast.success(res.message);
+          toast.success(res.message || "Property reactivated successfully.");
           setActionType(null);
           void loadData();
         } else {
-          toast.error(res.message);
+          toast.error(res.message || "Failed to reactivate property.");
         }
       }
     } catch (err: any) {
@@ -185,11 +185,11 @@ export function AdminTrialsPage() {
       });
 
       if (res.success) {
-        toast.success(res.message);
+        toast.success(res.message || "Global trial policy saved.");
         setActionType(null);
         void loadData();
       } else {
-        toast.error(res.message);
+        toast.error(res.message || "Failed to save global trial policy.");
       }
     } catch (err: any) {
       toast.error(err.message || "Failed to update global trial policy.");

@@ -48,6 +48,34 @@ export const supportedAuthMethods: AuthMethod[] = isGoogleAuthEnabled
   : ["email"];
 let phoneConfirmation: ConfirmationResult | null = null;
 let phoneVerifier: RecaptchaVerifier | null = null;
+let phoneFlowGeneration = 0;
+const phoneChallengeListeners = new Set<(visible: boolean) => void>();
+
+function notifyPhoneChallenge(visible: boolean) {
+  phoneChallengeListeners.forEach((listener) => listener(visible));
+}
+
+export function subscribePhoneVerificationPrompt(listener: (visible: boolean) => void) {
+  phoneChallengeListeners.add(listener);
+  return () => {
+    phoneChallengeListeners.delete(listener);
+  };
+}
+
+export function resetPhoneVerifier(containerId = "phone-recaptcha") {
+  phoneFlowGeneration += 1;
+  try {
+    phoneVerifier?.clear();
+  } catch {
+    // ignore stale verifier clear error
+  }
+  phoneVerifier = null;
+  phoneConfirmation = null;
+  notifyPhoneChallenge(false);
+  if (typeof document !== "undefined") {
+    document.getElementById(containerId)?.replaceChildren();
+  }
+}
 
 function required() {
   if (!firebaseAuth || !firestore || !isFirebaseConfigured)
@@ -77,11 +105,12 @@ export function readableAuthError(error: unknown) {
     "auth/quota-exceeded":
       "SMS sign-in has reached its limit. Please wait and try again later.",
     "auth/captcha-check-failed":
-      "The security check could not be completed. Refresh the page and try again.",
-    "auth/invalid-app-credential":
-      "Firebase could not verify this browser for SMS sign-in. Refresh the page and try again.",
+      "The security check could not be completed. Please try again and complete the 'I'm not a robot' check if shown.",
+    "auth/invalid-app-credential": isNativePlatform()
+      ? "Mobile verification could not be completed for this app build. Please try again or sign in with Email or Google."
+      : "This browser could not complete automatic SMS verification. Please complete the 'I'm not a robot' check if shown, allow third-party cookies for Google verification, or continue with Email / Google.",
     "auth/missing-app-credential":
-      "The SMS security check did not load. Refresh the page and try again.",
+      "The SMS security check did not load. Please retry or continue with Email / Google.",
     "auth/app-not-authorized":
       "This staging website is not authorised for phone sign-in. Add its domain in Firebase Authentication settings.",
     "auth/recaptcha-not-enabled":
@@ -176,9 +205,97 @@ export async function signInWithGoogle() {
   await createUserDocument(user);
   return user;
 }
+const RECAPTCHA_FALLBACK_CODES = new Set([
+  "auth/invalid-app-credential",
+  "auth/captcha-check-failed",
+  "auth/missing-app-credential",
+]);
+
+function shouldFallbackToVisibleRecaptcha(error: unknown): boolean {
+  const code =
+    error && typeof error === "object" && "code" in error
+      ? String((error as { code: unknown }).code)
+      : "";
+  if (RECAPTCHA_FALLBACK_CODES.has(code)) return true;
+  if (error instanceof Error && error.message.includes("took too long")) return true;
+  return false;
+}
+
+function clearVerifierMount(container: HTMLElement | null) {
+  try {
+    phoneVerifier?.clear();
+  } catch {
+    // ignore stale verifier clear error
+  }
+  phoneVerifier = null;
+  if (container) container.replaceChildren();
+}
+
+async function requestPhoneCodeWithRecaptcha(
+  phoneNumber: string,
+  container: HTMLElement | null,
+  containerId: string,
+  size: "invisible" | "normal",
+  timeoutMs: number,
+  generation: number,
+): Promise<ConfirmationResult> {
+  clearVerifierMount(container);
+  let target: HTMLElement | string = containerId;
+  if (container && typeof document !== "undefined") {
+    const mountNode = document.createElement("div");
+    container.replaceChildren(mountNode);
+    target = mountNode;
+  }
+
+  const verifier = new RecaptchaVerifier(firebaseAuth!, target, {
+    size,
+    "expired-callback": () => {
+      if (phoneVerifier === verifier) {
+        clearVerifierMount(container);
+      }
+    },
+  });
+  phoneVerifier = verifier;
+
+  let timer: number | undefined;
+  try {
+    await verifier.render();
+    if (generation !== phoneFlowGeneration) {
+      throw new Error("Verification was cancelled.");
+    }
+    const confirmation = await Promise.race([
+      signInWithPhoneNumber(firebaseAuth!, phoneNumber, verifier),
+      new Promise<never>((_, reject) => {
+        timer = window.setTimeout(
+          () =>
+            reject(
+              new Error(
+                size === "invisible"
+                  ? "Mobile verification took too long to start. Try again."
+                  : "Security check timed out. Please tick 'I'm not a robot' and try again.",
+              ),
+            ),
+          timeoutMs,
+        );
+      }),
+    ]);
+    if (generation !== phoneFlowGeneration) {
+      throw new Error("Verification was cancelled.");
+    }
+    return confirmation;
+  } finally {
+    if (timer !== undefined) window.clearTimeout(timer);
+  }
+}
+
+export type SendPhoneCodeOptions = {
+  onChallengePrompt?: (visible: boolean) => void;
+};
+
 export async function sendPhoneSignUpCode(
   phoneNumber: string,
   containerId: string,
+  options?: SendPhoneCodeOptions,
 ): Promise<"code_sent" | "auto_signed_in"> {
   required();
   if (!isPhoneAuthEnabled)
@@ -191,36 +308,59 @@ export async function sendPhoneSignUpCode(
     }
     return "code_sent";
   }
-  try {
-    phoneVerifier?.clear();
-  } catch {
-    // ignore stale verifier clear error
-  }
+
+  const generation = ++phoneFlowGeneration;
   const container = typeof document !== "undefined" ? document.getElementById(containerId) : null;
-  if (container) container.replaceChildren();
-  phoneVerifier = new RecaptchaVerifier(firebaseAuth!, containerId, { size: "invisible" });
+  phoneConfirmation = null;
+
   try {
-    await phoneVerifier.render();
-    phoneConfirmation = await Promise.race([
-      signInWithPhoneNumber(firebaseAuth!, phoneNumber, phoneVerifier),
-      new Promise<never>((_, reject) =>
-        window.setTimeout(
-          () => reject(new Error("Mobile verification took too long to start. Try again.")),
-          30_000,
-        ),
-      ),
-    ]);
+    phoneConfirmation = await requestPhoneCodeWithRecaptcha(
+      phoneNumber,
+      container,
+      containerId,
+      "invisible",
+      25_000,
+      generation,
+    );
+    clearVerifierMount(container);
+    options?.onChallengePrompt?.(false);
+    notifyPhoneChallenge(false);
     return "code_sent";
-  } catch (error) {
-    try {
-      phoneVerifier.clear();
-    } catch {
-      // ignore clear error
+  } catch (invisibleError) {
+    clearVerifierMount(container);
+    if (generation !== phoneFlowGeneration) {
+      throw invisibleError;
     }
-    if (container) container.replaceChildren();
-    phoneVerifier = null;
-    phoneConfirmation = null;
-    throw error;
+    if (!shouldFallbackToVisibleRecaptcha(invisibleError)) {
+      phoneConfirmation = null;
+      throw invisibleError;
+    }
+
+    // Strict browsers (Edge Tracking Prevention, third-party cookie restrictions, etc.)
+    // often block silent invisible reCAPTCHA and trigger auth/invalid-app-credential.
+    // Automatically fall back to the interactive checkbox widget so the user can verify directly.
+    options?.onChallengePrompt?.(true);
+    notifyPhoneChallenge(true);
+    try {
+      phoneConfirmation = await requestPhoneCodeWithRecaptcha(
+        phoneNumber,
+        container,
+        containerId,
+        "normal",
+        120_000,
+        generation,
+      );
+      clearVerifierMount(container);
+      options?.onChallengePrompt?.(false);
+      notifyPhoneChallenge(false);
+      return "code_sent";
+    } catch (visibleError) {
+      clearVerifierMount(container);
+      options?.onChallengePrompt?.(false);
+      notifyPhoneChallenge(false);
+      phoneConfirmation = null;
+      throw visibleError;
+    }
   }
 }
 export async function confirmPhoneSignUp(code: string, displayName?: string) {
@@ -249,7 +389,7 @@ export async function sendVerification() {
 }
 export async function signOutUser() {
   required();
-  await unregisterNativePushNotifications();
+  await unregisterNativePushNotifications(firebaseAuth!.currentUser?.uid, firestore);
   await signOutNative();
   await signOut(firebaseAuth!);
 }

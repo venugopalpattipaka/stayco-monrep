@@ -6,9 +6,11 @@ import { isNativePlatform } from "@/platform";
 import {
   confirmPhoneSignUp,
   readableAuthError,
+  resetPhoneVerifier,
   sendEmailOtp,
   sendPhoneSignUpCode,
   signInWithGoogle,
+  subscribePhoneVerificationPrompt,
   verifyEmailOtp,
 } from "@/services/authService";
 import {
@@ -79,6 +81,7 @@ export function LoginPage() {
   const [phoneMode, setPhoneMode] = useState(false);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [needsCaptchaCheck, setNeedsCaptchaCheck] = useState(false);
   const planParam = params.get("plan");
   const cycleParam = params.get("cycle") || "monthly";
   const selectedPlanConfig = planParam && (SUBSCRIPTION_PLANS as any)[planParam];
@@ -92,6 +95,14 @@ export function LoginPage() {
   useEffect(() => {
     if (user && !isLoading) navigate(destination, { replace: true });
   }, [destination, isLoading, navigate, user]);
+
+  useEffect(() => {
+    const unsubscribe = subscribePhoneVerificationPrompt?.(setNeedsCaptchaCheck);
+    return () => {
+      unsubscribe?.();
+      resetPhoneVerifier?.("phone-recaptcha");
+    };
+  }, []);
 
   if (user) return null;
 
@@ -174,6 +185,9 @@ export function LoginPage() {
         navigate(loginDestination(params.get("redirect"), isStaff, isHost, isSupervisor), { replace: true });
       }
     } catch (reason) {
+      if (reason instanceof Error && reason.message === "Verification was cancelled.") {
+        return;
+      }
       const msg = readableAuthError(reason);
       setError(msg);
       toast.error(msg);
@@ -197,6 +211,9 @@ export function LoginPage() {
         toast.success("New verification code sent to your email.");
       }
     } catch (reason) {
+      if (reason instanceof Error && reason.message === "Verification was cancelled.") {
+        return;
+      }
       const msg = readableAuthError(reason);
       setError(msg);
       toast.error(msg);
@@ -304,8 +321,6 @@ export function LoginPage() {
               void submit();
             }}
           >
-            <div id="phone-recaptcha" className="my-0.5 flex justify-center" />
-
             {step === "identifier" ? (
               <>
                 {/* Method Selector Segmented Tabs */}
@@ -313,6 +328,8 @@ export function LoginPage() {
                   <button
                     type="button"
                     onClick={() => {
+                      resetPhoneVerifier?.("phone-recaptcha");
+                      setNeedsCaptchaCheck(false);
                       setAuthMethod("email");
                       setIdentifier("");
                       setCode("");
@@ -330,6 +347,8 @@ export function LoginPage() {
                   <button
                     type="button"
                     onClick={() => {
+                      resetPhoneVerifier?.("phone-recaptcha");
+                      setNeedsCaptchaCheck(false);
                       setAuthMethod("phone");
                       setIdentifier("");
                       setCode("");
@@ -469,6 +488,17 @@ export function LoginPage() {
               </>
             )}
 
+            {/* Security Check Fallback Prompt & Mount */}
+            {needsCaptchaCheck ? (
+              <div
+                role="status"
+                className="rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-2 text-xs text-amber-950"
+              >
+                Complete the <span className="font-semibold">I'm not a robot</span> check below to send your SMS code.
+              </div>
+            ) : null}
+            <div id="phone-recaptcha" className="my-0.5 flex justify-center" />
+
             {/* Error Alert Box */}
             {error ? (
               <div
@@ -511,6 +541,8 @@ export function LoginPage() {
             <button
               type="button"
               onClick={() => {
+                resetPhoneVerifier?.("phone-recaptcha");
+                setNeedsCaptchaCheck(false);
                 setStep("identifier");
                 setCode("");
                 setError("");

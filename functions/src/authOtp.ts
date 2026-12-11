@@ -133,26 +133,34 @@ export const verifyEmailOtp = onCall(
     const email = normalizedEmail(parsed.data.email);
     const db = getFirestore();
     const ref = db.doc(`emailOtpChallenges/${challengeId(email)}`);
-    const snapshot = await ref.get();
-    const data = snapshot.data();
-    if (!snapshot.exists || !data || Number(data.expiresAtMs) < Date.now()) {
-      throw new HttpsError("deadline-exceeded", "That code has expired. Request a new one.");
-    }
-    const attempts = Number(data.attempts ?? 0);
-    if (attempts >= maxAttempts) throw new HttpsError("resource-exhausted", "Too many attempts. Request a new code.");
-    const expected = Buffer.from(String(data.codeHash ?? ""), "hex");
-    const actual = Buffer.from(codeHash(email, String(data.salt ?? ""), parsed.data.code), "hex");
-    if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
-      await db.runTransaction(async (transaction) => {
-        const current = await transaction.get(ref);
-        const currentData = current.data();
-        const currentAttempts = Number(currentData?.attempts ?? 0);
-        if (!current.exists || !currentData || currentAttempts >= maxAttempts) return;
-        transaction.update(ref, { attempts: currentAttempts + 1 });
-      });
+    const otpVerification = await db.runTransaction(async (transaction) => {
+      const snapshot = await transaction.get(ref);
+      const data = snapshot.data();
+      if (!snapshot.exists || !data || Number(data.expiresAtMs) < Date.now()) {
+        return { ok: false as const, reason: "expired" as const };
+      }
+      const attempts = Number(data.attempts ?? 0);
+      if (attempts >= maxAttempts) {
+        return { ok: false as const, reason: "exhausted" as const };
+      }
+      const expected = Buffer.from(String(data.codeHash ?? ""), "hex");
+      const actual = Buffer.from(codeHash(email, String(data.salt ?? ""), parsed.data.code), "hex");
+      if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
+        transaction.update(ref, { attempts: attempts + 1 });
+        return { ok: false as const, reason: "invalid" as const };
+      }
+      transaction.delete(ref);
+      return { ok: true as const };
+    });
+    if (!otpVerification.ok) {
+      if (otpVerification.reason === "expired") {
+        throw new HttpsError("deadline-exceeded", "That code has expired. Request a new one.");
+      }
+      if (otpVerification.reason === "exhausted") {
+        throw new HttpsError("resource-exhausted", "Too many attempts. Request a new code.");
+      }
       throw new HttpsError("permission-denied", "That code is not correct.");
     }
-    await ref.delete();
     const auth = getAuth();
     let account;
     let isNewUser = false;
@@ -164,8 +172,15 @@ export const verifyEmailOtp = onCall(
         isNewUser = true;
       } else throw error;
     }
+    if (account.disabled) {
+      throw new HttpsError("permission-denied", "This account has been disabled.");
+    }
     const userRef = db.doc(`users/${account.uid}`);
     const profile = await userRef.get();
+    const profileStatus = String(profile.data()?.status ?? "");
+    if (profile.exists && (profileStatus === "disabled" || profileStatus === "suspended")) {
+      throw new HttpsError("permission-denied", "This account has been suspended.");
+    }
     // The configured bootstrap account must be promoted even if another
     // Super Admin record already exists (for example from an earlier setup).
     // This keeps the production recovery account deterministic and idempotent.

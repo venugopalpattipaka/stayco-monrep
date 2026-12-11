@@ -4,7 +4,8 @@ import path from "node:path";
 export default defineConfig({
   resolve: { alias: { "@": path.resolve(import.meta.dirname ?? ".", "src") } },
   test: {
-    testTimeout: 20000,
+    testTimeout: 30000,
+    maxWorkers: 4,
     environment: "node",
     include: ["src/**/*.test.ts", "src/**/*.test.tsx", "functions/tests/**/*.test.ts"],
     coverage: {

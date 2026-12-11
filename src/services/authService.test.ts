@@ -8,7 +8,9 @@ const mocks = vi.hoisted(() => {
     email: "guest@example.com",
     getIdToken: mockGetIdToken,
   };
-  return { mockGetIdToken, mockUser };
+  const verifierInstances: Array<{ size: string; clear: ReturnType<typeof vi.fn>; render: ReturnType<typeof vi.fn> }> = [];
+  const signInWithPhoneNumber = vi.fn();
+  return { mockGetIdToken, mockUser, verifierInstances, signInWithPhoneNumber };
 });
 
 vi.mock("@/lib/firebase", () => ({
@@ -18,12 +20,22 @@ vi.mock("@/lib/firebase", () => ({
   firestore: {},
   isFirebaseConfigured: true,
   isGoogleAuthEnabled: true,
-  isPhoneAuthEnabled: false,
+  isPhoneAuthEnabled: true,
   firebaseFunctions: {},
 }));
 
 vi.mock("firebase/auth", () => ({
   signInWithCustomToken: vi.fn().mockResolvedValue({ user: mocks.mockUser }),
+  signInWithPhoneNumber: mocks.signInWithPhoneNumber,
+  RecaptchaVerifier: class MockRecaptchaVerifier {
+    size: string;
+    clear = vi.fn();
+    render = vi.fn().mockResolvedValue(1);
+    constructor(_auth: unknown, _target: unknown, opts: { size?: string } = {}) {
+      this.size = opts.size ?? "normal";
+      mocks.verifierInstances.push(this);
+    }
+  },
 }));
 
 vi.mock("firebase/functions", () => ({
@@ -38,7 +50,14 @@ vi.mock("firebase/functions", () => ({
   ),
 }));
 
-import { readableAuthError, supportedAuthMethods, verifyEmailOtp } from "./authService";
+import {
+  readableAuthError,
+  resetPhoneVerifier,
+  sendPhoneSignUpCode,
+  subscribePhoneVerificationPrompt,
+  supportedAuthMethods,
+  verifyEmailOtp,
+} from "./authService";
 
 describe("authService", () => {
   it("exposes supported auth methods", () => {
@@ -50,6 +69,34 @@ describe("authService", () => {
     expect(readableAuthError({ code: "auth/invalid-credential" })).toContain("not recognised");
     expect(readableAuthError({ code: "auth/network-request-failed" })).toContain("connection");
     expect(readableAuthError({ code: "auth/too-many-requests" })).toContain("Too many attempts");
+    expect(readableAuthError({ code: "auth/invalid-app-credential" })).toContain("I'm not a robot");
+  });
+
+  it("falls back to visible reCAPTCHA when invisible verification returns auth/invalid-app-credential", async () => {
+    mocks.verifierInstances.length = 0;
+    mocks.signInWithPhoneNumber.mockReset();
+
+    const mount = document.createElement("div");
+    mount.id = "phone-recaptcha-test";
+    document.body.appendChild(mount);
+
+    const states: boolean[] = [];
+    const unsubscribe = subscribePhoneVerificationPrompt((visible) => states.push(visible));
+
+    mocks.signInWithPhoneNumber
+      .mockRejectedValueOnce({ code: "auth/invalid-app-credential" })
+      .mockResolvedValueOnce({ confirm: vi.fn() });
+
+    try {
+      const outcome = await sendPhoneSignUpCode("+919876543210", "phone-recaptcha-test");
+      expect(outcome).toBe("code_sent");
+      expect(mocks.verifierInstances.map((v) => v.size)).toEqual(["invisible", "normal"]);
+      expect(states).toEqual([true, false]);
+    } finally {
+      unsubscribe();
+      resetPhoneVerifier("phone-recaptcha-test");
+      mount.remove();
+    }
   });
 
   it("verifies email OTP without redundant forced network token refresh", async () => {

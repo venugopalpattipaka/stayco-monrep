@@ -47,6 +47,7 @@ async function getFirestorePayoutStatement(ownerId?: string): Promise<HostPayout
     query(collection(firestore, "bookings"), where("ownerId", "==", currentOwnerId)),
   );
   const today = new Date();
+  const todayIst = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(today);
   const rows = result.docs
     .map((item) => {
       const data = item.data() as Record<string, unknown>;
@@ -74,7 +75,10 @@ async function getFirestorePayoutStatement(ownerId?: string): Promise<HostPayout
         payoutStatus: "calculated",
         bookingStatus,
         paymentStatus,
-        eligible: bookingStatus === "confirmed" && (paymentStatus === "paid" || paymentStatus === "captured") && (!checkout || new Date(checkout) < today),
+        eligible:
+          bookingStatus === "confirmed" &&
+          (paymentStatus === "paid" || paymentStatus === "captured") &&
+          (!checkout || checkout <= todayIst),
       };
     })
     .filter((row) => row.eligible);

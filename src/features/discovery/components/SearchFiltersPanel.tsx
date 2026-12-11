@@ -18,7 +18,7 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 const amenityOptions = [
   "Wi-Fi",
@@ -76,6 +76,33 @@ function getAmenityIcon(name: string) {
 
 export function SearchFiltersPanel({ filters, onChange, onClear }: Props) {
   const [customAmenity, setCustomAmenity] = useState("");
+  const [minDraft, setMinDraft] = useState(() => (filters.minPrice != null ? String(filters.minPrice) : ""));
+  const [maxDraft, setMaxDraft] = useState(() => (filters.maxPrice != null ? String(filters.maxPrice) : ""));
+  const latestFiltersRef = useRef(filters);
+  latestFiltersRef.current = filters;
+
+  useEffect(() => {
+    setMinDraft(filters.minPrice != null ? String(filters.minPrice) : "");
+  }, [filters.minPrice]);
+
+  useEffect(() => {
+    setMaxDraft(filters.maxPrice != null ? String(filters.maxPrice) : "");
+  }, [filters.maxPrice]);
+
+  useEffect(() => {
+    const parsedMin = numberFrom(minDraft);
+    const parsedMax = numberFrom(maxDraft);
+    if (
+      parsedMin === latestFiltersRef.current.minPrice &&
+      parsedMax === latestFiltersRef.current.maxPrice
+    ) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      onChange({ ...latestFiltersRef.current, minPrice: parsedMin, maxPrice: parsedMax });
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [minDraft, maxDraft, onChange]);
 
   const update = <Key extends keyof SearchFilters>(key: Key, value: SearchFilters[Key]) =>
     onChange({ ...filters, [key]: value });
@@ -166,8 +193,8 @@ export function SearchFiltersPanel({ filters, onChange, onClear }: Props) {
               <input
                 aria-label="Minimum nightly price"
                 inputMode="numeric"
-                value={filters.minPrice ?? ""}
-                onChange={(event) => update("minPrice", numberFrom(event.target.value))}
+                value={minDraft}
+                onChange={(event) => setMinDraft(event.target.value.replace(/\D/g, ""))}
                 className="w-full bg-transparent py-2 pl-1.5 pr-3 text-xs text-slate-900 outline-none placeholder:text-slate-400"
                 placeholder="0"
               />
@@ -180,8 +207,8 @@ export function SearchFiltersPanel({ filters, onChange, onClear }: Props) {
               <input
                 aria-label="Maximum nightly price"
                 inputMode="numeric"
-                value={filters.maxPrice ?? ""}
-                onChange={(event) => update("maxPrice", numberFrom(event.target.value))}
+                value={maxDraft}
+                onChange={(event) => setMaxDraft(event.target.value.replace(/\D/g, ""))}
                 className="w-full bg-transparent py-2 pl-1.5 pr-3 text-xs text-slate-900 outline-none placeholder:text-slate-400"
                 placeholder="No limit"
               />

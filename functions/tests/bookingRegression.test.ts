@@ -226,4 +226,114 @@ it("processes webhook payment.captured and handles duplicate webhooks idempotent
   await (razorpayWebhook as any)(req, res);
   expect(statusSent).toBe(200);
   expect(bodySent).toBe("Duplicate.");
+
+  // Out-of-order stale payment.failed webhook must never downgrade confirmed booking
+  const failedPayload = {
+    event: "payment.failed",
+    payload: {
+      payment: {
+        entity: {
+          id: "payment_failed_retry",
+          order_id: "order_test",
+          status: "failed",
+        },
+      },
+    },
+  };
+  const failedRaw = Buffer.from(JSON.stringify(failedPayload));
+  const failedSig = createHmac("sha256", "local-webhook-secret").update(failedRaw).digest("hex");
+  await (razorpayWebhook as any)(
+    {
+      method: "POST",
+      rawBody: failedRaw,
+      body: failedPayload,
+      header: (name: string) => (name.toLowerCase() === "x-razorpay-signature" ? failedSig : undefined),
+    },
+    res,
+  );
+  expect(statusSent).toBe(200);
+  expect(state.db.records.get(`bookings/${bookingId}`).status).toBe("confirmed");
+  expect(state.db.records.get(`bookings/${bookingId}`).paymentStatus).toBe("paid");
+});
+it("queues refund once and resists out-of-order payment.failed when webhook payment.captured arrives after hold expiry", async () => {
+  state.db.records.get("properties/p").bookingMode = "instant";
+  const result = await createBooking.run(call(input));
+  const bookingId = result.bookingId;
+  state.db.records.get(`bookings/${bookingId}`).holdExpiresAt = Timestamp.fromMillis(
+    Date.now() - 10000,
+  );
+  state.payment = { order_id: "order_test", amount: 216000, currency: "INR", status: "captured" };
+  const capturedPayload = {
+    event: "payment.captured",
+    payload: {
+      payment: {
+        entity: {
+          id: "payment_late_webhook",
+          order_id: "order_test",
+          amount: 216000,
+          currency: "INR",
+          status: "captured",
+        },
+      },
+    },
+  };
+  const rawBody = Buffer.from(JSON.stringify(capturedPayload));
+  const sig = createHmac("sha256", "local-webhook-secret").update(rawBody).digest("hex");
+  let statusSent = 0;
+  let bodySent = "";
+  const res = {
+    status: (s: number) => {
+      statusSent = s;
+      return { send: (b: string) => { bodySent = b; } };
+    },
+  };
+  await (razorpayWebhook as any)(
+    {
+      method: "POST",
+      rawBody,
+      body: capturedPayload,
+      header: (name: string) => (name.toLowerCase() === "x-razorpay-signature" ? sig : undefined),
+    },
+    res,
+  );
+  expect(statusSent).toBe(200);
+  expect(bodySent).toBe("OK");
+  expect(state.db.records.get(`bookings/${bookingId}`)).toMatchObject({
+    status: "refund_pending",
+    paymentStatus: "paid",
+    razorpayPaymentId: "payment_late_webhook",
+  });
+
+  // Duplicate webhook and stale payment.failed arriving afterwards must both leave refund_pending intact
+  await (razorpayWebhook as any)(
+    {
+      method: "POST",
+      rawBody,
+      body: capturedPayload,
+      header: (name: string) => (name.toLowerCase() === "x-razorpay-signature" ? sig : undefined),
+    },
+    res,
+  );
+  expect(bodySent).toBe("Duplicate.");
+
+  const failedPayload = {
+    event: "payment.failed",
+    payload: { payment: { entity: { id: "payment_late_fail", order_id: "order_test", status: "failed" } } },
+  };
+  const failedRaw = Buffer.from(JSON.stringify(failedPayload));
+  const failedSig = createHmac("sha256", "local-webhook-secret").update(failedRaw).digest("hex");
+  await (razorpayWebhook as any)(
+    {
+      method: "POST",
+      rawBody: failedRaw,
+      body: failedPayload,
+      header: (name: string) => (name.toLowerCase() === "x-razorpay-signature" ? failedSig : undefined),
+    },
+    res,
+  );
+  expect(statusSent).toBe(200);
+  expect(state.db.records.get(`bookings/${bookingId}`)).toMatchObject({
+    status: "refund_pending",
+    paymentStatus: "paid",
+  });
 });

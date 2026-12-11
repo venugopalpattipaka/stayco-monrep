@@ -14,6 +14,7 @@ describe("staging secret scopes", () => {
       "createBooking",
       "decideBookingRequest",
       "verifyBookingPayment",
+      "startBookingPayment",
       "razorpayWebhook",
       "individualBooking",
       "processIndividualRefunds",
@@ -69,7 +70,7 @@ describe("staging secret scopes", () => {
     ]) {
       expect(functions).toHaveProperty(name);
     }
-    expect(count).toBe(61);
+    expect(count).toBe(64);
   }, 30000);
 });
 

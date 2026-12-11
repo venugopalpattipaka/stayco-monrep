@@ -67,10 +67,15 @@ export const checkInBooking = onCall({ region: "asia-south1" }, async (request) 
       );
     if (booking.checkedIn === true)
       return { bookingId: input.data.bookingId, checkedIn: true, alreadyCheckedIn: true };
-    if (booking.checkIn !== indiaToday())
+    const today = indiaToday();
+    if (
+      typeof booking.checkIn !== "string" ||
+      booking.checkIn > today ||
+      (typeof booking.checkOut === "string" && today > booking.checkOut)
+    )
       throw new HttpsError(
         "failed-precondition",
-        "Check-in can only be completed on the reservation check-in date.",
+        "Check-in is only allowed during the active stay dates.",
       );
     if (!codeSnapshot.exists || codeSnapshot.get("status") !== "active")
       throw new HttpsError(

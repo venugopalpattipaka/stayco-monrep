@@ -7,6 +7,7 @@ import { firestore } from "@/lib/firebase";
 import { isStaffRole } from "@/lib/roles";
 import { initMobileLifecycle, isNativePlatform, registerNativePushNotifications } from "@/platform";
 import { MobileAppShell } from "@/mobile/MobileAppShell";
+import { onlineManager } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { Navigate, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
@@ -20,33 +21,54 @@ export function AppLayout() {
   const lastConnectedRef = useRef<boolean | null>(null);
 
   useEffect(() => {
-    return initMobileLifecycle({
+    const handleConnection = (connected: boolean) => {
+      onlineManager.setOnline(connected);
+      if (lastConnectedRef.current === null) {
+        lastConnectedRef.current = connected;
+        if (!connected) {
+          toast.warning("You appear to be offline.", { id: "network-status" });
+        }
+        return;
+      }
+      if (connected === lastConnectedRef.current) {
+        return;
+      }
+      lastConnectedRef.current = connected;
+      if (!connected) {
+        toast.warning("Connection lost. Some actions require internet.", {
+          id: "network-status",
+        });
+      } else {
+        toast.success("Back online.", { id: "network-status" });
+      }
+    };
+
+    const onBrowserOffline = () => handleConnection(false);
+    const onBrowserOnline = () => handleConnection(true);
+    if (typeof window !== "undefined") {
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        handleConnection(false);
+      }
+      window.addEventListener("offline", onBrowserOffline);
+      window.addEventListener("online", onBrowserOnline);
+    }
+
+    const cleanupLifecycle = initMobileLifecycle({
       navigate: (to) => {
         if (typeof to === "number") navigate(to);
         else navigate(to);
       },
       canGoBack: () => pathnameRef.current !== "/" && window.history.length > 1,
-      onNetworkChange: (connected) => {
-        if (lastConnectedRef.current === null) {
-          lastConnectedRef.current = connected;
-          if (!connected) {
-            toast.warning("You appear to be offline.", { id: "network-status" });
-          }
-          return;
-        }
-        if (connected === lastConnectedRef.current) {
-          return;
-        }
-        lastConnectedRef.current = connected;
-        if (!connected) {
-          toast.warning("Connection lost. Some actions require internet.", {
-            id: "network-status",
-          });
-        } else {
-          toast.success("Back online.", { id: "network-status" });
-        }
-      },
+      onNetworkChange: handleConnection,
     });
+
+    return () => {
+      if (typeof window !== "undefined") {
+        window.removeEventListener("offline", onBrowserOffline);
+        window.removeEventListener("online", onBrowserOnline);
+      }
+      cleanupLifecycle();
+    };
   }, [navigate]);
 
   useEffect(() => {

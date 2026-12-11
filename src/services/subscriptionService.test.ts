@@ -1,9 +1,18 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
   SUBSCRIPTION_PLANS,
   calculateSubscriptionPricing,
 } from "./subscriptionPlans";
+const { callableSpy } = vi.hoisted(() => ({ callableSpy: vi.fn() }));
+vi.mock("@/lib/firebase", () => ({
+  firebaseFunctions: {},
+  firestore: {},
+}));
+vi.mock("firebase/functions", () => ({
+  httpsCallable: () => callableSpy,
+}));
 import {
+  adminAdjustTrial,
   calculateDaysRemaining,
   isSubscriptionActive,
 } from "./subscriptionService";
@@ -140,5 +149,51 @@ describe("Subscription System - Pricing and Entitlement Calculations", () => {
     expect(isSubscriptionActive("past_due")).toBe(false);
     expect(isSubscriptionActive("payment_pending")).toBe(false);
     expect(isSubscriptionActive("suspended")).toBe(false);
+  });
+
+  describe("adminAdjustTrial serialization", () => {
+    beforeEach(() => {
+      callableSpy.mockReset();
+      callableSpy.mockResolvedValue({
+        data: { success: true, propertyId: "prop-1", newTrialEnd: "2026-12-25T00:00:00.000Z" },
+      });
+    });
+
+    it("omits customDate when extending trial so httpsCallable does not send null", async () => {
+      await adminAdjustTrial({
+        propertyId: "prop-1",
+        action: "extend",
+        days: 15,
+        reason: "Extended per client request",
+      });
+      expect(callableSpy).toHaveBeenCalledTimes(1);
+      const payload = callableSpy.mock.calls[0][0];
+      expect(payload).toEqual({
+        action: "adjust_trial",
+        propertyId: "prop-1",
+        adjustmentType: "extension",
+        days: 15,
+        reason: "Extended per client request",
+      });
+      expect("customDate" in payload).toBe(false);
+    });
+
+    it("omits days when setting custom trial expiry date", async () => {
+      await adminAdjustTrial({
+        propertyId: "prop-1",
+        action: "custom_date",
+        customDate: "2027-01-15",
+        reason: "Custom onboarding date",
+      });
+      const payload = callableSpy.mock.calls[0][0];
+      expect(payload).toEqual({
+        action: "adjust_trial",
+        propertyId: "prop-1",
+        adjustmentType: "custom_date",
+        customDate: "2027-01-15",
+        reason: "Custom onboarding date",
+      });
+      expect("days" in payload).toBe(false);
+    });
   });
 });

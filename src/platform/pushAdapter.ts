@@ -1,6 +1,7 @@
 import { PushNotifications } from "@capacitor/push-notifications";
-import { doc, serverTimestamp, setDoc } from "firebase/firestore";
+import { deleteDoc, doc, serverTimestamp, setDoc } from "firebase/firestore";
 import type { Firestore } from "firebase/firestore";
+import { toast } from "sonner";
 import { getPlatform, isNativePlatform } from "./runtime";
 
 let initializedForUser: string | null = null;
@@ -57,6 +58,12 @@ export async function registerNativePushNotifications(
       initializedForUser = null;
     });
 
+    await PushNotifications.addListener("pushNotificationReceived", (notification) => {
+      const title = notification.title || "StayCo notification";
+      const body = notification.body || "";
+      toast.info(body ? `${title}: ${body}` : title);
+    });
+
     await PushNotifications.addListener("pushNotificationActionPerformed", (notification) => {
       const data = notification.notification?.data as Record<string, unknown> | undefined;
       const targetUrl = typeof data?.url === "string" ? data.url : undefined;
@@ -71,8 +78,18 @@ export async function registerNativePushNotifications(
   }
 }
 
-export async function unregisterNativePushNotifications(): Promise<void> {
+export async function unregisterNativePushNotifications(
+  userId?: string | null,
+  firestore?: Firestore | null,
+): Promise<void> {
   if (!isNativePlatform()) return;
+  const uidToClean = userId || initializedForUser;
   initializedForUser = null;
+  if (uidToClean && firestore) {
+    const platform = getPlatform();
+    await deleteDoc(doc(firestore, "users", uidToClean, "devices", `${platform}_primary`)).catch(
+      () => undefined,
+    );
+  }
   await PushNotifications.removeAllListeners().catch(() => undefined);
 }

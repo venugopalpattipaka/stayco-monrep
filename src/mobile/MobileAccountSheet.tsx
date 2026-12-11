@@ -32,6 +32,7 @@ export function MobileAccountSheet({ open, onClose }: MobileAccountSheetProps) {
   const { user, roles, permissions } = useAuth();
   const hasHostWorkspace = useHostWorkspace();
   const isHost = roles.includes("owner") && !roles.some(isStaffRole);
+  const isSupervisor = roles.includes("supervisor") && !isHost && !roles.some(isStaffRole);
   const hasAdminAccess = roles.some(isStaffRole) && permissions.length > 0;
   const showHostWorkspace = hasHostWorkspace && !hasAdminAccess;
   const navigate = useNavigate();
@@ -183,13 +184,13 @@ export function MobileAccountSheet({ open, onClose }: MobileAccountSheetProps) {
           </button>
         )}
 
-        {/* Quick Supervisor Check-in shortcut if signed in */}
-        {user && !isHost && !hasAdminAccess ? (
+        {/* Quick Supervisor Check-in shortcut if user actually has supervisor role */}
+        {user && isSupervisor ? (
           <div className="mb-4 rounded-2xl border border-slate-200/80 bg-white p-2 shadow-xs">
             <SheetRow
               icon={ShieldCheck}
-              label="Supervisor Check-In Portal"
-              onClick={() => go("/supervisor/operations")}
+              label="Supervisor Operations Portal"
+              onClick={() => go("/host/dashboard")}
             />
           </div>
         ) : null}
@@ -198,6 +199,16 @@ export function MobileAccountSheet({ open, onClose }: MobileAccountSheetProps) {
         <div className="rounded-2xl border border-slate-200/80 bg-white p-2 shadow-xs">
           <SheetRow icon={HelpCircle} label="Help & FAQs" onClick={() => go("/help")} />
           <SheetRow icon={PhoneCall} label="Contact StayCo Support" onClick={() => go("/contact")} />
+          <SheetRow icon={FileCheck2} label="Terms & Conditions" onClick={() => go("/terms-and-conditions")} />
+          <SheetRow icon={ShieldCheck} label="Privacy Policy" onClick={() => go("/privacy-policies")} />
+          <SheetRow icon={CalendarCheck2} label="Cancellation Policy" onClick={() => go("/cancellation-policy")} />
+          {user ? (
+            <SheetRow
+              icon={User}
+              label="Account Deletion Request"
+              onClick={() => go("/contact?topic=account-deletion")}
+            />
+          ) : null}
         </div>
 
         {user ? (

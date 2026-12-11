@@ -61,13 +61,31 @@ exports.deliverNotificationOutboxJob = (0, scheduler_1.onSchedule)({
     maxInstances: 1,
 }, async () => {
     const db = (0, firestore_2.getFirestore)();
-    await (0, notificationService_js_1.deliverAllPendingNotifications)(db);
+    const health = db.doc("systemJobHealth/deliverNotificationOutboxJob");
+    await health.set({ lastStartedAt: new Date().toISOString(), status: "running" }, { merge: true });
+    try {
+        await (0, notificationService_js_1.deliverAllPendingNotifications)(db);
+        await health.set({ lastCompletedAt: new Date().toISOString(), status: "completed" }, { merge: true });
+    }
+    catch (err) {
+        await health
+            .set({ status: "failed", lastError: err instanceof Error ? err.message : String(err) }, { merge: true })
+            .catch(() => undefined);
+        throw err;
+    }
 });
 /** Callable test function to send a test WhatsApp message via live AiSensy */
 exports.sendTestWhatsAppNotification = (0, https_1.onCall)({
     region,
     secrets: secrets_js_1.allNotificationSecrets,
 }, async (request) => {
+    if (!request.auth) {
+        throw new https_1.HttpsError("unauthenticated", "Authentication is required.");
+    }
+    const callerRole = String(request.auth.token?.role || "");
+    if (!["super_admin", "operations_admin"].includes(callerRole)) {
+        throw new https_1.HttpsError("permission-denied", "Admin access is required to send test notifications.");
+    }
     const phone = String(request.data?.phone || "").trim();
     if (!phone) {
         throw new https_1.HttpsError("invalid-argument", "Phone number is required");
@@ -100,6 +118,13 @@ exports.sendTestEmailNotification = (0, https_1.onCall)({
     region,
     secrets: secrets_js_1.allNotificationSecrets,
 }, async (request) => {
+    if (!request.auth) {
+        throw new https_1.HttpsError("unauthenticated", "Authentication is required.");
+    }
+    const callerRole = String(request.auth.token?.role || "");
+    if (!["super_admin", "operations_admin"].includes(callerRole)) {
+        throw new https_1.HttpsError("permission-denied", "Admin access is required to send test notifications.");
+    }
     const email = String(request.data?.email || "").trim();
     if (!email) {
         throw new https_1.HttpsError("invalid-argument", "Email address is required");

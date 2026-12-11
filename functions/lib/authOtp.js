@@ -127,28 +127,34 @@ exports.verifyEmailOtp = (0, https_1.onCall)({ region: "asia-south1", timeoutSec
     const email = normalizedEmail(parsed.data.email);
     const db = (0, firestore_1.getFirestore)();
     const ref = db.doc(`emailOtpChallenges/${challengeId(email)}`);
-    const snapshot = await ref.get();
-    const data = snapshot.data();
-    if (!snapshot.exists || !data || Number(data.expiresAtMs) < Date.now()) {
-        throw new https_1.HttpsError("deadline-exceeded", "That code has expired. Request a new one.");
-    }
-    const attempts = Number(data.attempts ?? 0);
-    if (attempts >= maxAttempts)
-        throw new https_1.HttpsError("resource-exhausted", "Too many attempts. Request a new code.");
-    const expected = Buffer.from(String(data.codeHash ?? ""), "hex");
-    const actual = Buffer.from(codeHash(email, String(data.salt ?? ""), parsed.data.code), "hex");
-    if (expected.length !== actual.length || !(0, node_crypto_1.timingSafeEqual)(expected, actual)) {
-        await db.runTransaction(async (transaction) => {
-            const current = await transaction.get(ref);
-            const currentData = current.data();
-            const currentAttempts = Number(currentData?.attempts ?? 0);
-            if (!current.exists || !currentData || currentAttempts >= maxAttempts)
-                return;
-            transaction.update(ref, { attempts: currentAttempts + 1 });
-        });
+    const otpVerification = await db.runTransaction(async (transaction) => {
+        const snapshot = await transaction.get(ref);
+        const data = snapshot.data();
+        if (!snapshot.exists || !data || Number(data.expiresAtMs) < Date.now()) {
+            return { ok: false, reason: "expired" };
+        }
+        const attempts = Number(data.attempts ?? 0);
+        if (attempts >= maxAttempts) {
+            return { ok: false, reason: "exhausted" };
+        }
+        const expected = Buffer.from(String(data.codeHash ?? ""), "hex");
+        const actual = Buffer.from(codeHash(email, String(data.salt ?? ""), parsed.data.code), "hex");
+        if (expected.length !== actual.length || !(0, node_crypto_1.timingSafeEqual)(expected, actual)) {
+            transaction.update(ref, { attempts: attempts + 1 });
+            return { ok: false, reason: "invalid" };
+        }
+        transaction.delete(ref);
+        return { ok: true };
+    });
+    if (!otpVerification.ok) {
+        if (otpVerification.reason === "expired") {
+            throw new https_1.HttpsError("deadline-exceeded", "That code has expired. Request a new one.");
+        }
+        if (otpVerification.reason === "exhausted") {
+            throw new https_1.HttpsError("resource-exhausted", "Too many attempts. Request a new code.");
+        }
         throw new https_1.HttpsError("permission-denied", "That code is not correct.");
     }
-    await ref.delete();
     const auth = (0, auth_1.getAuth)();
     let account;
     let isNewUser = false;
@@ -163,8 +169,15 @@ exports.verifyEmailOtp = (0, https_1.onCall)({ region: "asia-south1", timeoutSec
         else
             throw error;
     }
+    if (account.disabled) {
+        throw new https_1.HttpsError("permission-denied", "This account has been disabled.");
+    }
     const userRef = db.doc(`users/${account.uid}`);
     const profile = await userRef.get();
+    const profileStatus = String(profile.data()?.status ?? "");
+    if (profile.exists && (profileStatus === "disabled" || profileStatus === "suspended")) {
+        throw new https_1.HttpsError("permission-denied", "This account has been suspended.");
+    }
     // The configured bootstrap account must be promoted even if another
     // Super Admin record already exists (for example from an earlier setup).
     // This keeps the production recovery account deterministic and idempotent.

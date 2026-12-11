@@ -23,10 +23,7 @@ export async function sendBookingEmail(
     };
   }
 
-  const isTest = process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
-  const configuredBrevoKey =
-    process.env.BREVO_API_KEY ||
-    (isTest ? "" : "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");
+  const configuredBrevoKey = process.env.BREVO_API_KEY || "";
 
   let apiKey = "";
   try {
