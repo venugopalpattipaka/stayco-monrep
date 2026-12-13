@@ -33,7 +33,7 @@ export { individualBooking, processIndividualRefunds } from "./individualBooking
 export { couponCommand } from "./coupons.js";
 import { normalizeCouponCode } from "./coupons.js";
 export { checkInBooking } from "./checkIn.js";
-export { requestEmailOtp, verifyEmailOtp } from "./authOtp.js";
+export { requestEmailOtp, verifyEmailOtp, requestMobileOtp, verifyMobileOtp } from "./authOtp.js";
 export {
   resolveAuthorizedSession,
   createAuthHandoff,

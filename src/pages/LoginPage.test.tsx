@@ -15,22 +15,17 @@ const mocks = vi.hoisted(() => {
   const signInWithGoogle = vi.fn().mockResolvedValue({
     uid: "google-user-123",
   });
-  const resetPhoneVerifier = vi.fn();
-  let challengeListener: ((visible: boolean) => void) | null = null;
-  const subscribePhoneVerificationPrompt = vi.fn((cb: (visible: boolean) => void) => {
-    challengeListener = cb;
-    return () => {
-      if (challengeListener === cb) challengeListener = null;
-    };
+  const confirmPhoneSignUp = vi.fn().mockResolvedValue({
+    uid: "mobile-user-123",
   });
+  const resetPhoneVerifier = vi.fn();
   return {
     sendEmailOtp,
     sendPhoneSignUpCode,
+    confirmPhoneSignUp,
     verifyEmailOtp,
     signInWithGoogle,
     resetPhoneVerifier,
-    subscribePhoneVerificationPrompt,
-    emitChallenge: (visible: boolean) => challengeListener?.(visible),
   };
 });
 
@@ -52,10 +47,10 @@ vi.mock("@/lib/firebase", () => ({
 vi.mock("@/services/authService", () => ({
   sendEmailOtp: mocks.sendEmailOtp,
   sendPhoneSignUpCode: mocks.sendPhoneSignUpCode,
+  confirmPhoneSignUp: mocks.confirmPhoneSignUp,
   verifyEmailOtp: mocks.verifyEmailOtp,
   signInWithGoogle: mocks.signInWithGoogle,
   resetPhoneVerifier: mocks.resetPhoneVerifier,
-  subscribePhoneVerificationPrompt: mocks.subscribePhoneVerificationPrompt,
   readableAuthError: (e: any) => (e instanceof Error ? e.message : "Error"),
 }));
 
@@ -68,13 +63,7 @@ afterEach(() => {
 
 describe("LoginPage", () => {
   it("renders login form with identifier input and Google login option", () => {
-    render(
-      createElement(
-        MemoryRouter,
-        { initialEntries: ["/login"] },
-        createElement(LoginPage),
-      ),
-    );
+    render(createElement(MemoryRouter, { initialEntries: ["/login"] }, createElement(LoginPage)));
 
     expect(screen.getByPlaceholderText(/name@example.com/i)).toBeDefined();
     expect(screen.getByRole("button", { name: /continue with google/i })).toBeDefined();
@@ -82,11 +71,7 @@ describe("LoginPage", () => {
 
   it("validates empty submission and displays error feedback", async () => {
     const { container } = render(
-      createElement(
-        MemoryRouter,
-        { initialEntries: ["/login"] },
-        createElement(LoginPage),
-      ),
+      createElement(MemoryRouter, { initialEntries: ["/login"] }, createElement(LoginPage)),
     );
 
     const form = container.querySelector("form")!;
@@ -97,13 +82,7 @@ describe("LoginPage", () => {
   });
 
   it("transitions to OTP code verification step upon valid email submission", async () => {
-    render(
-      createElement(
-        MemoryRouter,
-        { initialEntries: ["/login"] },
-        createElement(LoginPage),
-      ),
-    );
+    render(createElement(MemoryRouter, { initialEntries: ["/login"] }, createElement(LoginPage)));
 
     const input = screen.getByPlaceholderText(/name@example.com/i);
     fireEvent.change(input, { target: { value: "traveler@example.com" } });
@@ -125,13 +104,7 @@ describe("LoginPage", () => {
       role: "owner",
     });
 
-    render(
-      createElement(
-        MemoryRouter,
-        { initialEntries: ["/login"] },
-        createElement(LoginPage),
-      ),
-    );
+    render(createElement(MemoryRouter, { initialEntries: ["/login"] }, createElement(LoginPage)));
 
     const input = screen.getByPlaceholderText(/name@example.com/i);
     fireEvent.change(input, { target: { value: "owner@stayco.app" } });
@@ -155,13 +128,7 @@ describe("LoginPage", () => {
   });
 
   it("triggers signInWithGoogle when clicking Continue with Google", async () => {
-    render(
-      createElement(
-        MemoryRouter,
-        { initialEntries: ["/login"] },
-        createElement(LoginPage),
-      ),
-    );
+    render(createElement(MemoryRouter, { initialEntries: ["/login"] }, createElement(LoginPage)));
 
     const googleBtn = screen.getByRole("button", { name: /continue with google/i });
     fireEvent.click(googleBtn);
@@ -172,13 +139,7 @@ describe("LoginPage", () => {
   });
 
   it("clears identifier input when switching between Mobile and Email tabs", () => {
-    render(
-      createElement(
-        MemoryRouter,
-        { initialEntries: ["/login"] },
-        createElement(LoginPage),
-      ),
-    );
+    render(createElement(MemoryRouter, { initialEntries: ["/login"] }, createElement(LoginPage)));
 
     const mobileTab = screen.getByRole("button", { name: /^mobile$/i });
     fireEvent.click(mobileTab);
@@ -195,13 +156,7 @@ describe("LoginPage", () => {
   });
 
   it("normalizes Indian phone numbers to E.164 when sending phone OTP", async () => {
-    render(
-      createElement(
-        MemoryRouter,
-        { initialEntries: ["/login"] },
-        createElement(LoginPage),
-      ),
-    );
+    render(createElement(MemoryRouter, { initialEntries: ["/login"] }, createElement(LoginPage)));
 
     fireEvent.click(screen.getByRole("button", { name: /^mobile$/i }));
     const phoneInput = screen.getByPlaceholderText(/98765 43210/i);
@@ -216,20 +171,30 @@ describe("LoginPage", () => {
     expect(await screen.findByText(/enter the 6-digit code/i)).toBeDefined();
   });
 
-  it("shows interactive security check guidance when reCAPTCHA fallback activates and resets on tab switch", async () => {
-    render(
-      createElement(
-        MemoryRouter,
-        { initialEntries: ["/login"] },
-        createElement(LoginPage),
-      ),
-    );
+  it("verifies mobile OTP without robot checkbox UI and activates 60s resend cooldown", async () => {
+    render(createElement(MemoryRouter, { initialEntries: ["/login"] }, createElement(LoginPage)));
 
-    mocks.emitChallenge(true);
-    expect(await screen.findByText(/check below to send your SMS code/i)).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: /^mobile$/i }));
+    const phoneInput = screen.getByPlaceholderText(/98765 43210/i);
+    fireEvent.change(phoneInput, { target: { value: "9876543210" } });
+    fireEvent.click(screen.getByRole("button", { name: /continue with mobile/i }));
 
-    fireEvent.click(screen.getByRole("button", { name: /^email$/i }));
+    await waitFor(() => {
+      expect(mocks.sendPhoneSignUpCode).toHaveBeenCalledWith("+919876543210", "phone-recaptcha");
+    });
+
+    expect(screen.queryByText(/i'm not a robot/i)).toBeNull();
+    expect(await screen.findByText(/resend in \d+s/i)).toBeDefined();
+
+    const codeInput = await screen.findByPlaceholderText("••••••");
+    fireEvent.change(codeInput, { target: { value: "654321" } });
+    fireEvent.click(screen.getByRole("button", { name: /verify & continue/i }));
+
+    await waitFor(() => {
+      expect(mocks.confirmPhoneSignUp).toHaveBeenCalledWith("654321");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /use different email or mobile/i }));
     expect(mocks.resetPhoneVerifier).toHaveBeenCalledWith("phone-recaptcha");
-    expect(screen.queryByText(/check below to send your SMS code/i)).toBeNull();
   });
 });

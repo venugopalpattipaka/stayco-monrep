@@ -312,7 +312,7 @@ export function OwnerShell({
             className="flex items-center gap-2.5 transition hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded-lg p-1"
           >
             <img
-              src="/brand/StayCo-transparent.png"
+              src="/brand/StayCo-no-tagline.svg"
               alt="StayCo"
               className="block h-9 w-auto max-w-[130px] shrink-0 object-contain"
             />

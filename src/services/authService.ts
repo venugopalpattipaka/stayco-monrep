@@ -2,6 +2,7 @@ import { FirebaseError } from "firebase/app";
 import {
   createUserWithEmailAndPassword,
   type ConfirmationResult,
+  getRedirectResult,
   GoogleAuthProvider,
   RecaptchaVerifier,
   sendEmailVerification,
@@ -9,6 +10,7 @@ import {
   signInWithEmailAndPassword,
   signInWithCustomToken,
   signInWithPopup,
+  signInWithRedirect,
   signInWithPhoneNumber,
   signOut,
   updateProfile,
@@ -42,12 +44,12 @@ export type ProfileDetails = {
   preferredContactMethod: "email" | "mobile" | "alternative_mobile";
   interests: string[];
 };
-// Phone OTP remains a provider capability for a later configured rollout.
 export const supportedAuthMethods: AuthMethod[] = isGoogleAuthEnabled
-  ? ["email", "google"]
-  : ["email"];
+  ? ["email", "phone", "google"]
+  : ["email", "phone"];
 let phoneConfirmation: ConfirmationResult | null = null;
 let phoneVerifier: RecaptchaVerifier | null = null;
+let pendingMobileOtpPhone: string | null = null;
 let phoneFlowGeneration = 0;
 const phoneChallengeListeners = new Set<(visible: boolean) => void>();
 
@@ -71,6 +73,7 @@ export function resetPhoneVerifier(containerId = "phone-recaptcha") {
   }
   phoneVerifier = null;
   phoneConfirmation = null;
+  pendingMobileOtpPhone = null;
   notifyPhoneChallenge(false);
   if (typeof document !== "undefined") {
     document.getElementById(containerId)?.replaceChildren();
@@ -88,6 +91,12 @@ export function readableAuthError(error: unknown) {
     error && typeof error === "object" && "code" in error
       ? String((error as { code: unknown }).code)
       : "";
+  const rawMessage =
+    error && typeof error === "object" && "message" in error && typeof error.message === "string"
+      ? error.message.trim()
+      : error instanceof Error
+        ? error.message.trim()
+        : "";
   const authMessages: Record<string, string> = {
     "auth/invalid-credential":
       "That email or password is not recognised. If you signed up with Google, continue with Google instead.",
@@ -95,6 +104,18 @@ export function readableAuthError(error: unknown) {
       "That email or password is not recognised. If you signed up with Google, continue with Google instead.",
     "auth/user-not-found": "That email or password is not recognised.",
     "auth/wrong-password": "That email or password is not recognised.",
+    "auth/email-already-in-use": "An account already uses this email address.",
+    "auth/invalid-email": "Enter a valid email address.",
+    "auth/weak-password": "Choose a stronger password.",
+    "auth/popup-closed-by-user": "Google sign-in was closed before it completed.",
+    "auth/popup-blocked":
+      "Your browser blocked the Google sign-in popup. Allow popups for this site and try again.",
+    "auth/cancelled-popup-request": "Another Google sign-in window was opened. Please try again.",
+    "auth/account-exists-with-different-credential":
+      "An account already exists with this email using another sign-in method. Try Email OTP or Mobile OTP.",
+    "auth/invalid-verification-code":
+      "That verification code is not valid. Check the 6 digits and try again.",
+    "auth/code-expired": "That verification code has expired. Request a new code and try again.",
     "auth/user-disabled": "This account has been suspended. Please contact StayCo support.",
     "auth/network-request-failed":
       "We could not reach the sign-in service. Check your connection and try again.",
@@ -102,66 +123,92 @@ export function readableAuthError(error: unknown) {
       "Firebase rejected phone sign-in. Confirm Phone Authentication is enabled and India (+91) is allowed in the SMS region policy.",
     "auth/invalid-phone-number":
       "Enter a valid mobile number with its country code, for example +91 79937 56362.",
-    "auth/quota-exceeded":
-      "SMS sign-in has reached its limit. Please wait and try again later.",
+    "auth/quota-exceeded": "SMS sign-in has reached its limit. Please wait and try again later.",
     "auth/captcha-check-failed":
-      "The security check could not be completed. Please try again and complete the 'I'm not a robot' check if shown.",
+      "Mobile verification could not start in this browser. Please try again or continue with Email / Google.",
     "auth/invalid-app-credential": isNativePlatform()
       ? "Mobile verification could not be completed for this app build. Please try again or sign in with Email or Google."
-      : "This browser could not complete automatic SMS verification. Please complete the 'I'm not a robot' check if shown, allow third-party cookies for Google verification, or continue with Email / Google.",
+      : "Mobile SMS verification could not start on this browser. Please try again or continue with Email / Google.",
     "auth/missing-app-credential":
-      "The SMS security check did not load. Please retry or continue with Email / Google.",
+      "Mobile verification could not start. Please try again or continue with Email / Google.",
     "auth/app-not-authorized":
       "This staging website is not authorised for phone sign-in. Add its domain in Firebase Authentication settings.",
     "auth/recaptcha-not-enabled":
       "Phone sign-in needs reCAPTCHA enabled in the staging Firebase project.",
     "auth/internal-error":
       "Firebase could not start SMS verification. In staging, enable the Phone provider under Authentication → Sign-in method, then confirm stayo-staging.web.app is an authorised domain.",
-    "auth/missing-phone-number":
-      "Enter a valid mobile number with its country code.",
+    "auth/missing-phone-number": "Enter a valid mobile number with its country code.",
     "auth/unauthorized-domain":
       "This website is not authorised for Firebase sign-in. Please contact StayCo support.",
     "auth/invalid-api-key":
       "The sign-in service configuration is invalid. Please contact StayCo support.",
     "auth/too-many-requests": "Too many attempts. Please wait and try again.",
+    "permission-denied":
+      "Your account profile update was blocked by security rules. Please refresh and sign in again.",
   };
   if (authMessages[code]) return authMessages[code];
-  const functionMessages: Record<string, string> = {
-    "functions/permission-denied": "You do not have permission to assign this staff role.",
-    "functions/failed-precondition": "This staff action cannot be completed in the current state.",
-    "functions/internal":
-      "The secure server action could not be completed. Please try again or check the Firebase Functions deployment.",
-  };
-  if (functionMessages[code]) return functionMessages[code];
-  if (error instanceof FirebaseError) {
-    const messages: Record<string, string> = {
-      "auth/email-already-in-use": "An account already uses this email address.",
-      "auth/invalid-email": "Enter a valid email address.",
-      "auth/weak-password": "Choose a stronger password.",
-      "auth/popup-closed-by-user": "Google sign-in was closed before it completed.",
-      "functions/permission-denied": "You do not have permission to assign this staff role.",
+
+  if (code.startsWith("functions/")) {
+    const shortCode = code.slice("functions/".length);
+    if (code === "functions/internal") {
+      return "The secure server action could not be completed. Please try again or check the Firebase Functions deployment.";
+    }
+    if (
+      rawMessage &&
+      rawMessage.toLowerCase() !== shortCode &&
+      rawMessage !== code &&
+      !rawMessage.startsWith("FirebaseError:")
+    ) {
+      return rawMessage;
+    }
+    const functionFallbacks: Record<string, string> = {
+      "functions/permission-denied": "You do not have permission to complete this action.",
+      "functions/failed-precondition": "This action cannot be completed in the current state.",
+      "functions/resource-exhausted": "Too many requests. Please wait a moment and try again.",
+      "functions/unavailable":
+        "The authentication service is temporarily unavailable. Please try again shortly.",
+      "functions/unauthenticated": "Please sign in and try again.",
+      "functions/invalid-argument": "Please check your details and try again.",
+      "functions/deadline-exceeded": "The request expired or timed out. Please try again.",
     };
-    return messages[error.code] ?? "We could not complete that request. Please try again.";
+    if (functionFallbacks[code]) return functionFallbacks[code];
   }
-  return error instanceof Error ? error.message : "We could not complete that request.";
+
+  if (error instanceof FirebaseError) {
+    if (rawMessage && !rawMessage.startsWith("Firebase: Error (")) {
+      return rawMessage;
+    }
+    return "We could not complete that request. Please try again.";
+  }
+  return rawMessage || "We could not complete that request.";
 }
 async function createUserDocument(user: User, displayName?: string) {
   required();
   const userRef = doc(firestore!, "users", user.uid);
   const existing = await getDoc(userRef);
-  await setDoc(
-    userRef,
-    {
+  if (!existing.exists()) {
+    await setDoc(userRef, {
       email: user.email ?? "",
       ...(user.phoneNumber ? { mobileNumber: user.phoneNumber } : {}),
       displayName: displayName ?? user.displayName ?? "Guest",
       photoURL: user.photoURL ?? null,
-      status: "active",
-      emailVerified: user.emailVerified,
+      role: "guest",
+      profileComplete: false,
+      createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
-      ...(!existing.exists()
-        ? { role: "guest", profileComplete: false, createdAt: serverTimestamp() }
-        : {}),
+    });
+    return;
+  }
+  const existingData = existing.data() as
+    | { displayName?: string; photoURL?: string | null }
+    | undefined;
+  await setDoc(
+    userRef,
+    {
+      displayName: displayName ?? user.displayName ?? existingData?.displayName ?? "Guest",
+      photoURL: user.photoURL ?? existingData?.photoURL ?? null,
+      ...(user.phoneNumber ? { mobileNumber: user.phoneNumber } : {}),
+      updatedAt: serverTimestamp(),
     },
     { merge: true },
   );
@@ -201,29 +248,58 @@ export async function verifyEmailOtp(email: string, code: string) {
     roles: result.data.roles,
   };
 }
-export async function signInWithGoogle() {
+function createGoogleProvider() {
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: "select_account" });
+  return provider;
+}
+
+export async function completeGoogleRedirectSignIn(): Promise<User | null> {
+  if (!firebaseAuth || !isFirebaseConfigured || isNativePlatform()) return null;
+  const result = await getRedirectResult(firebaseAuth);
+  if (!result?.user) return null;
+  await createUserDocument(result.user);
+  return result.user;
+}
+
+export async function signInWithGoogle(): Promise<User | null> {
   required();
   if (!isGoogleAuthEnabled) throw new Error("Google sign-in is not enabled for this environment.");
-  const user = isNativePlatform()
-    ? await signInWithGoogleNative(firebaseAuth!)
-    : (await signInWithPopup(firebaseAuth!, new GoogleAuthProvider())).user;
-  await createUserDocument(user);
-  return user;
+  if (isNativePlatform()) {
+    const user = await signInWithGoogleNative(firebaseAuth!);
+    await createUserDocument(user);
+    return user;
+  }
+  const provider = createGoogleProvider();
+  try {
+    const user = (await signInWithPopup(firebaseAuth!, provider)).user;
+    await createUserDocument(user);
+    return user;
+  } catch (error) {
+    const code =
+      error && typeof error === "object" && "code" in error
+        ? String((error as { code: unknown }).code)
+        : "";
+    if (
+      code === "auth/popup-blocked" ||
+      code === "auth/operation-not-supported-in-this-environment"
+    ) {
+      await signInWithRedirect(firebaseAuth!, provider);
+      return null;
+    }
+    throw error;
+  }
 }
-const RECAPTCHA_FALLBACK_CODES = new Set([
-  "auth/invalid-app-credential",
-  "auth/captcha-check-failed",
-  "auth/missing-app-credential",
+const SERVER_MOBILE_OTP_FALLBACK_CODES = new Set([
+  "functions/failed-precondition",
+  "functions/not-found",
+  "functions/unimplemented",
 ]);
 
-function shouldFallbackToVisibleRecaptcha(error: unknown): boolean {
-  const code =
-    error && typeof error === "object" && "code" in error
-      ? String((error as { code: unknown }).code)
-      : "";
-  if (RECAPTCHA_FALLBACK_CODES.has(code)) return true;
-  if (error instanceof Error && error.message.includes("took too long")) return true;
-  return false;
+function readErrorCode(error: unknown): string {
+  return error && typeof error === "object" && "code" in error
+    ? String((error as { code: unknown }).code)
+    : "";
 }
 
 function clearVerifierMount(container: HTMLElement | null) {
@@ -299,12 +375,32 @@ export type SendPhoneCodeOptions = {
 
 export async function sendPhoneSignUpCode(
   phoneNumber: string,
-  containerId: string,
+  containerId = "phone-recaptcha",
   options?: SendPhoneCodeOptions,
 ): Promise<"code_sent" | "auto_signed_in"> {
   required();
-  if (!isPhoneAuthEnabled)
-    throw new Error("Mobile sign-in is not configured for this environment.");
+  pendingMobileOtpPhone = null;
+  phoneConfirmation = null;
+  options?.onChallengePrompt?.(false);
+  notifyPhoneChallenge(false);
+
+  if (firebaseFunctions) {
+    try {
+      await httpsCallable(firebaseFunctions, "requestMobileOtp")({ phone: phoneNumber.trim() });
+      pendingMobileOtpPhone = phoneNumber.trim();
+      return "code_sent";
+    } catch (serverOtpError) {
+      const code = readErrorCode(serverOtpError);
+      if (!SERVER_MOBILE_OTP_FALLBACK_CODES.has(code)) {
+        throw serverOtpError;
+      }
+    }
+  }
+
+  if (!isPhoneAuthEnabled) {
+    throw new Error("Mobile OTP gateway is not configured for this environment yet.");
+  }
+
   if (isNativePlatform()) {
     const outcome = await sendPhoneOtpNative(firebaseAuth!, phoneNumber);
     if (outcome.status === "auto_signed_in") {
@@ -316,7 +412,6 @@ export async function sendPhoneSignUpCode(
 
   const generation = ++phoneFlowGeneration;
   const container = typeof document !== "undefined" ? document.getElementById(containerId) : null;
-  phoneConfirmation = null;
 
   try {
     phoneConfirmation = await requestPhoneCodeWithRecaptcha(
@@ -328,47 +423,29 @@ export async function sendPhoneSignUpCode(
       generation,
     );
     clearVerifierMount(container);
-    options?.onChallengePrompt?.(false);
-    notifyPhoneChallenge(false);
     return "code_sent";
-  } catch (invisibleError) {
+  } catch (error) {
     clearVerifierMount(container);
-    if (generation !== phoneFlowGeneration) {
-      throw invisibleError;
-    }
-    if (!shouldFallbackToVisibleRecaptcha(invisibleError)) {
-      phoneConfirmation = null;
-      throw invisibleError;
-    }
-
-    // Strict browsers (Edge Tracking Prevention, third-party cookie restrictions, etc.)
-    // often block silent invisible reCAPTCHA and trigger auth/invalid-app-credential.
-    // Automatically fall back to the interactive checkbox widget so the user can verify directly.
-    options?.onChallengePrompt?.(true);
-    notifyPhoneChallenge(true);
-    try {
-      phoneConfirmation = await requestPhoneCodeWithRecaptcha(
-        phoneNumber,
-        container,
-        containerId,
-        "normal",
-        120_000,
-        generation,
-      );
-      clearVerifierMount(container);
-      options?.onChallengePrompt?.(false);
-      notifyPhoneChallenge(false);
-      return "code_sent";
-    } catch (visibleError) {
-      clearVerifierMount(container);
-      options?.onChallengePrompt?.(false);
-      notifyPhoneChallenge(false);
-      phoneConfirmation = null;
-      throw visibleError;
-    }
+    phoneConfirmation = null;
+    throw error;
   }
 }
 export async function confirmPhoneSignUp(code: string, displayName?: string) {
+  if (pendingMobileOtpPhone) {
+    required();
+    if (!firebaseFunctions) throw new Error("Firebase Functions are not configured.");
+    const targetPhone = pendingMobileOtpPhone;
+    const result = await httpsCallable<
+      { phone: string; code: string },
+      { token: string; isNewUser: boolean; role?: string; roles?: string[] }
+    >(
+      firebaseFunctions,
+      "verifyMobileOtp",
+    )({ phone: targetPhone, code: code.trim() });
+    const user = (await signInWithCustomToken(firebaseAuth!, result.data.token)).user;
+    pendingMobileOtpPhone = null;
+    return user;
+  }
   if (isNativePlatform()) {
     required();
     const user = await confirmPhoneOtpNative(firebaseAuth!, code);
@@ -444,7 +521,6 @@ export async function saveProfile(profile: ProfileDetails) {
     {
       ...profile,
       profileComplete: true,
-      emailVerified: user.emailVerified,
       updatedAt: serverTimestamp(),
     },
     { merge: true },

@@ -101,6 +101,11 @@ test.describe("Phase 2 independent web app separation", () => {
     await expect(header).toBeVisible();
     // Verify Tailwind CSS utilities compiled for src/ components when building separated apps
     await expect(header.locator("> div").first()).toHaveCSS("display", "flex");
+    const logo = header.locator('img[alt="StayCo"]').first();
+    await expect(logo).toBeVisible();
+    expect(await logo.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0)).toBe(
+      true,
+    );
 
     await page.goto(`${baseUrl}/search`);
     await expect(page).toHaveURL(/\/search/);

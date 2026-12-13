@@ -3,10 +3,10 @@ import path from "node:path";
 
 const VALID_APPS = ["guest-web", "host-web", "admin-web", "support-web"];
 const DEFAULT_PORTS = {
-  "guest-web": "8443",
-  "host-web": "8444",
-  "admin-web": "8445",
-  "support-web": "8446",
+  "guest-web": "8444",
+  "host-web": "8445",
+  "admin-web": "8446",
+  "support-web": "8447",
 };
 const ROLE_BY_TARGET = {
   "guest-web": "guest",
