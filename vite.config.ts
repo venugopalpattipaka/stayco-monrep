@@ -86,6 +86,7 @@ export default defineConfig(({ mode }) => {
             )
               return "firebase-cloud";
             if (id.includes("node_modules/leaflet")) return "leaflet-vendor";
+            if (id.includes("node_modules/zod")) return "zod-vendor";
           },
         },
       },
@@ -206,21 +207,21 @@ function figmaSiteConfiguration(config: FigmaSiteConfiguration, mode: string): P
         }
 
         const tags: HtmlTagDescriptor[] = [];
-        if (description) {
+        if (description && !html.includes('name="description"')) {
           tags.push({
             tag: "meta",
             attrs: { name: "description", content: description },
             injectTo: "head",
           });
         }
-        if (config.robots?.index === false && !isProduction) {
+        if (config.robots?.index === false && !isProduction && !html.includes('name="robots"')) {
           tags.push({
             tag: "meta",
             attrs: { name: "robots", content: "noindex, nofollow" },
             injectTo: "head",
           });
         }
-        if (isProduction) {
+        if (isProduction && !html.includes('rel="canonical"')) {
           tags.push({
             tag: "link",
             attrs: { rel: "canonical", href: "https://stayco.app/" },
@@ -234,7 +235,7 @@ function figmaSiteConfiguration(config: FigmaSiteConfiguration, mode: string): P
             injectTo: "head",
           });
         }
-        if (title) {
+        if (config.title && !html.includes('property="og:title"')) {
           tags.push({
             tag: "meta",
             attrs: { property: "og:title", content: title },

@@ -2,12 +2,14 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 
-const VALID_APPS = ["guest", "host"];
+const VALID_APPS = ["guest", "host", "admin", "support"];
 const VALID_MODES = ["staging", "production", "development"];
 const VALID_PLATFORMS = ["all", "android", "ios"];
 
 const appArg = (process.argv[2] || "").trim().toLowerCase();
-const modeArg = (process.argv[3] || "staging").trim().toLowerCase();
+const modeArg = (process.argv[3] || process.env.STAYCO_BUILD_MODE || "staging")
+  .trim()
+  .toLowerCase();
 const platformArg = (process.argv[4] || "all").trim().toLowerCase();
 
 if (
@@ -16,12 +18,12 @@ if (
   !VALID_PLATFORMS.includes(platformArg)
 ) {
   console.error(
-    "Usage: node scripts/build-mobile-app.mjs <guest|host> [staging|production|development] [all|android|ios]",
+    "Usage: node scripts/build-mobile-app.mjs <guest|host|admin|support> [staging|production|development] [all|android|ios]",
   );
   process.exit(1);
 }
 
-const webTarget = appArg === "host" ? "host-web" : "guest-web";
+const webTarget = `${appArg}-web`;
 const buildScript = path.resolve("scripts", "build-web-app.mjs");
 const capCli = path.resolve("node_modules", "@capacitor", "cli", "bin", "capacitor");
 const env = {

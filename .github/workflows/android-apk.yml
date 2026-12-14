@@ -3,6 +3,17 @@ name: Android Mobile Build (APK / AAB)
 on:
   workflow_dispatch:
     inputs:
+      app:
+        description: "StayCo Mobile Role App"
+        required: true
+        default: "guest"
+        type: choice
+        options:
+          - guest
+          - host
+          - admin
+          - support
+          - all
       environment:
         description: "Target StayCo environment"
         required: true
@@ -27,6 +38,10 @@ jobs:
   build-android:
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        role: ${{ inputs.app == 'all' && fromJSON('["guest","host","admin","support"]') || fromJSON(format('["{0}"]', inputs.app)) }}
 
     steps:
       - name: Checkout repository
@@ -71,56 +86,56 @@ jobs:
 
       - name: Decode Firebase google-services.json & release keystore (if configured)
         env:
+          TARGET_APP: ${{ matrix.role }}
           TARGET_ENV: ${{ inputs.environment }}
           STAGING_GS: ${{ secrets.STAGING_GOOGLE_SERVICES_JSON_B64 }}
           PRODUCTION_GS: ${{ secrets.PRODUCTION_GOOGLE_SERVICES_JSON_B64 }}
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
           KEYSTORE_PROPS: ${{ secrets.ANDROID_KEYSTORE_PROPERTIES }}
         run: |
+          CAP_ENV="$(tr '[:lower:]' '[:upper:]' <<< "${TARGET_ENV:0:1}")${TARGET_ENV:1}"
+          FLAVOR_DIR="android/app/src/${TARGET_APP}${CAP_ENV}"
           if [ "$TARGET_ENV" = "staging" ] && [ -n "$STAGING_GS" ]; then
-            mkdir -p android/app/src/staging
-            echo "$STAGING_GS" | base64 --decode > android/app/src/staging/google-services.json
+            mkdir -p "$FLAVOR_DIR"
+            echo "$STAGING_GS" | base64 --decode > "$FLAVOR_DIR/google-services.json"
           fi
           if [ "$TARGET_ENV" = "production" ] && [ -n "$PRODUCTION_GS" ]; then
-            mkdir -p android/app/src/production
-            echo "$PRODUCTION_GS" | base64 --decode > android/app/src/production/google-services.json
+            mkdir -p "$FLAVOR_DIR"
+            echo "$PRODUCTION_GS" | base64 --decode > "$FLAVOR_DIR/google-services.json"
           fi
           if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PROPS" ]; then
             echo "$KEYSTORE_B64" | base64 --decode > android/stayco-release-upload.jks
             printf '%s\n' "$KEYSTORE_PROPS" > android/keystore.properties
           fi
 
-      - name: Build web bundle and sync Capacitor Android
+      - name: Build web bundle and sync Capacitor Android (${{ matrix.role }})
         env:
+          TARGET_APP: ${{ matrix.role }}
           TARGET_ENV: ${{ inputs.environment }}
           STRICT_PROD_KEYS: ${{ inputs.environment == 'production' && inputs.build_type == 'release_aab' && 'true' || 'false' }}
         run: |
-          if [ "$TARGET_ENV" = "production" ]; then
-            pnpm build:production
-          else
-            pnpm build:staging
-          fi
-          pnpm exec cap sync android
+          node scripts/build-mobile-app.mjs "$TARGET_APP" "$TARGET_ENV" android
 
-      - name: Build Android APK / AAB with Gradle
+      - name: Build Android APK / AAB with Gradle (${{ matrix.role }})
         env:
+          TARGET_APP: ${{ matrix.role }}
           TARGET_ENV: ${{ inputs.environment }}
           BUILD_TYPE: ${{ inputs.build_type }}
         run: |
           cd android
           chmod +x gradlew
+          CAP_APP="$(tr '[:lower:]' '[:upper:]' <<< "${TARGET_APP:0:1}")${TARGET_APP:1}"
+          CAP_ENV="$(tr '[:lower:]' '[:upper:]' <<< "${TARGET_ENV:0:1}")${TARGET_ENV:1}"
           if [ "$TARGET_ENV" = "production" ] && [ "$BUILD_TYPE" = "release_aab" ]; then
-            ./gradlew bundleProductionRelease
-          elif [ "$TARGET_ENV" = "production" ]; then
-            ./gradlew assembleProductionDebug
+            ./gradlew "bundle${CAP_APP}${CAP_ENV}Release"
           else
-            ./gradlew assembleStagingDebug
+            ./gradlew "assemble${CAP_APP}${CAP_ENV}Debug"
           fi
 
       - name: Upload Android build artifact
         uses: actions/upload-artifact@v4
         with:
-          name: stayco-android-${{ inputs.environment }}-${{ inputs.build_type }}
+          name: stayco-android-${{ matrix.role }}-${{ inputs.environment }}-${{ inputs.build_type }}
           path: |
             android/app/build/outputs/apk/**/*.apk
             android/app/build/outputs/bundle/**/*.aab

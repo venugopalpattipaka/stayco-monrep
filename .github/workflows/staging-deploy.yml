@@ -1,0 +1,54 @@
+name: Staging Web App Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      app:
+        description: "Hosting target to build and deploy independently to staging (stayo-staging)"
+        required: true
+        default: "guest"
+        type: choice
+        options:
+          - guest
+          - host
+          - admin
+          - support
+          - all
+
+permissions:
+  contents: read
+
+jobs:
+  deploy-staging:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: true
+      matrix:
+        app: ${{ inputs.app == 'all' && fromJSON('["guest","host","admin","support"]') || fromJSON(format('["{0}"]', inputs.app)) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.3
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+      - run: pnpm install --frozen-lockfile
+      - name: Write staging environment file
+        env:
+          STAGING_ENV_FILE: ${{ secrets.STAGING_ENV_FILE }}
+        run: |
+          if [ -n "$STAGING_ENV_FILE" ]; then
+            printf '%s\n' "$STAGING_ENV_FILE" > .env
+          fi
+      - name: Build independent ${{ matrix.app }} bundle
+        run: pnpm build:${{ matrix.app }}
+      - name: Deploy hosting:${{ matrix.app }} to stayo-staging
+        uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_STAYO_STAGING }}
+          projectId: stayo-staging
+          target: ${{ matrix.app }}
+          channelId: live

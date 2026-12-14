@@ -89,7 +89,7 @@ service cloud.firestore {
           && request.resource.data.token.size() >= 10
           && request.resource.data.token.size() <= 4096
           && request.resource.data.platform in ['android', 'ios']
-          && (!('appRole' in request.resource.data) || request.resource.data.appRole in ['guest', 'host'])
+          && (!('appRole' in request.resource.data) || request.resource.data.appRole in ['guest', 'host', 'admin', 'support'])
           && request.resource.data.updatedAt == request.time;
         allow delete: if isSelf(userId);
       }

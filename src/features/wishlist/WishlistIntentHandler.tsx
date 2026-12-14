@@ -1,5 +1,4 @@
 import { useAuth } from "@/features/auth/AuthProvider";
-import { addWishlistItem } from "@/services/wishlistService";
 import { useEffect } from "react";
 
 export function WishlistIntentHandler() {
@@ -13,10 +12,13 @@ export function WishlistIntentHandler() {
         propertyId?: string;
         propertySlug?: string;
       };
-      if (intent.propertyId && intent.propertySlug)
-        addWishlistItem(user.uid, intent.propertyId, intent.propertySlug).finally(() =>
-          sessionStorage.removeItem("stayco:wishlist-intent"),
-        );
+      if (intent.propertyId && intent.propertySlug) {
+        void import("@/services/wishlistService")
+          .then(({ addWishlistItem }) =>
+            addWishlistItem(user.uid, intent.propertyId!, intent.propertySlug!),
+          )
+          .finally(() => sessionStorage.removeItem("stayco:wishlist-intent"));
+      }
     } catch {
       sessionStorage.removeItem("stayco:wishlist-intent");
     }

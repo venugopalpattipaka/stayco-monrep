@@ -10,6 +10,8 @@ const ALLOWED_DEEP_LINK_HOSTS = new Set([
   "stayco.app",
   "www.stayco.app",
   "host.stayco.app",
+  "admin.stayco.app",
+  "support.stayco.app",
   "localhost",
   "127.0.0.1",
 ]);
@@ -19,6 +21,10 @@ const CUSTOM_URL_SCHEMES = new Set([
   "app.stayco.mobile.staging:",
   "app.stayco.host:",
   "app.stayco.host.staging:",
+  "app.stayco.admin:",
+  "app.stayco.admin.staging:",
+  "app.stayco.support:",
+  "app.stayco.support.staging:",
 ]);
 
 /**

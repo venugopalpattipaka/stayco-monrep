@@ -1,0 +1,19 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": [
+          "REPLACE_WITH_APPLE_TEAM_ID.app.stayco.support",
+          "REPLACE_WITH_APPLE_TEAM_ID.app.stayco.support.staging"
+        ],
+        "components": [
+          { "/": "/tickets/*" },
+          { "/": "/bookings/*" },
+          { "/": "/admin/support/*" },
+          { "/": "/logout" },
+          { "/": "/login" }
+        ]
+      }
+    ]
+  }
+}

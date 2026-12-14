@@ -1,5 +1,4 @@
 import { useAuth } from "@/features/auth/AuthProvider";
-import { listOwnerApplications } from "@/services/ownerService";
 import { isStaffRole } from "@/lib/roles";
 import { useEffect, useState } from "react";
 
@@ -15,9 +14,18 @@ export function useHostWorkspace() {
       return;
     }
 
-    void listOwnerApplications(user.uid)
-      .then((applications) => setHasHostApplication(applications.length > 0))
-      .catch(() => setHasHostApplication(false));
+    let cancelled = false;
+    void import("@/services/ownerService")
+      .then(({ listOwnerApplications }) => listOwnerApplications(user.uid))
+      .then((applications) => {
+        if (!cancelled) setHasHostApplication(applications.length > 0);
+      })
+      .catch(() => {
+        if (!cancelled) setHasHostApplication(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [hasStaffAccess, hasOwnerAccess, user]);
 
   return !hasStaffAccess && (hasOwnerAccess || hasHostApplication);

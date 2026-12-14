@@ -126,6 +126,29 @@ export function LoginPage() {
       return isHostCapable ? "/host/dashboard" : "/";
     }
 
+    if (currentApp === "admin") {
+      if (
+        safeRequestedRedirect &&
+        (safeRequestedRedirect === "/" || safeRequestedRedirect.startsWith("/admin"))
+      ) {
+        return safeRequestedRedirect;
+      }
+      return "/admin";
+    }
+
+    if (currentApp === "support") {
+      if (
+        safeRequestedRedirect &&
+        (safeRequestedRedirect === "/" ||
+          safeRequestedRedirect.startsWith("/tickets") ||
+          safeRequestedRedirect.startsWith("/bookings") ||
+          safeRequestedRedirect.startsWith("/admin/support"))
+      ) {
+        return safeRequestedRedirect;
+      }
+      return "/";
+    }
+
     if (
       safeRequestedRedirect &&
       !safeRequestedRedirect.startsWith("/admin") &&

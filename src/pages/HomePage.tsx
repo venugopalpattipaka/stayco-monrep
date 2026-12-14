@@ -1,11 +1,14 @@
 import { SearchBar } from "@/components/SearchBar";
 import { FeaturedProperties } from "@/features/home/components/FeaturedProperties";
 import { useFeaturedProperties } from "@/hooks/useProperties";
-import { MobileHomePage } from "@/mobile/MobileHomePage";
 import { isNativePlatform } from "@/platform";
 import { useStayTypes } from "@/services/stayTypes";
 import { defaultSearchFilters, filtersToSearchParams } from "@/utils/searchParams";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
+
+const MobileHomePage = lazy(() =>
+  import("@/mobile/MobileHomePage").then((m) => ({ default: m.MobileHomePage })),
+);
 import { Link, useNavigate } from "react-router-dom";
 import type { Property } from "@/types/property";
 
@@ -45,7 +48,11 @@ const faqs = [
 ];
 export function HomePage() {
   if (isNativePlatform()) {
-    return <MobileHomePage />;
+    return (
+      <Suspense fallback={<div className="min-h-screen bg-[var(--color-page)]" />}>
+        <MobileHomePage />
+      </Suspense>
+    );
   }
   return <WebHomePage />;
 }
@@ -77,9 +84,12 @@ function WebHomePage() {
     <main className="homepage-tight overflow-hidden bg-[var(--color-page)]">
       <section className="relative isolate z-20 min-h-[560px] px-4 pb-4 pt-16 text-white sm:px-6 lg:min-h-[600px] lg:pt-24">
         <img
-          src="https://images.unsplash.com/photo-1596178067639-5c6e68aea6dc?auto=format&fit=crop&w=2200&q=90"
+          src="https://images.unsplash.com/photo-1596178067639-5c6e68aea6dc?auto=format&fit=crop&w=1400&q=80"
+          srcSet="https://images.unsplash.com/photo-1596178067639-5c6e68aea6dc?auto=format&fit=crop&w=800&q=75 800w, https://images.unsplash.com/photo-1596178067639-5c6e68aea6dc?auto=format&fit=crop&w=1400&q=80 1400w, https://images.unsplash.com/photo-1596178067639-5c6e68aea6dc?auto=format&fit=crop&w=2000&q=80 2000w"
+          sizes="100vw"
           alt="A warm private villa at dusk"
           fetchPriority="high"
+          decoding="async"
           className="absolute inset-0 -z-30 h-full w-full object-cover"
         />
         <div className="absolute inset-0 -z-20 bg-[linear-gradient(90deg,rgba(10,26,49,0.94)_0%,rgba(18,40,66,0.76)_43%,rgba(18,40,66,0.22)_100%)]" />

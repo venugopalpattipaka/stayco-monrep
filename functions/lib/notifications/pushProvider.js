@@ -65,19 +65,29 @@ async function dispatchMobilePushForNotification(db, notificationId, data, messa
     }
     const targetUrl = resolveNotificationTargetUrl(data);
     const explicitApp = readText(data.targetApp);
-    const inferredTargetApp = explicitApp === "host" || explicitApp === "guest"
+    const inferredTargetApp = explicitApp === "host" ||
+        explicitApp === "guest" ||
+        explicitApp === "admin" ||
+        explicitApp === "support"
         ? explicitApp
-        : targetUrl.startsWith("/host") || targetUrl.startsWith("/invitation")
-            ? "host"
-            : targetUrl.startsWith("/booking") || targetUrl.startsWith("/account")
-                ? "guest"
-                : null;
+        : targetUrl.startsWith("/admin/support") || targetUrl.startsWith("/tickets")
+            ? "support"
+            : targetUrl.startsWith("/admin")
+                ? "admin"
+                : targetUrl.startsWith("/host") || targetUrl.startsWith("/invitation")
+                    ? "host"
+                    : targetUrl.startsWith("/booking") || targetUrl.startsWith("/account")
+                        ? "guest"
+                        : null;
     const tokenToRefs = new Map();
     for (const docSnap of deviceSnap.docs) {
         const docData = docSnap.data();
         const docAppRole = readText(docData?.appRole);
         if (inferredTargetApp &&
-            (docAppRole === "guest" || docAppRole === "host") &&
+            (docAppRole === "guest" ||
+                docAppRole === "host" ||
+                docAppRole === "admin" ||
+                docAppRole === "support") &&
             docAppRole !== inferredTargetApp) {
             continue;
         }

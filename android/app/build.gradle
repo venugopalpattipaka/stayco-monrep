@@ -29,6 +29,16 @@ android {
             applicationId "app.stayco.host"
             manifestPlaceholders = [appLinkHost: "host.stayco.app", appLinkHostWww: "host.stayco.app"]
         }
+        admin {
+            dimension "app"
+            applicationId "app.stayco.admin"
+            manifestPlaceholders = [appLinkHost: "admin.stayco.app", appLinkHostWww: "admin.stayco.app"]
+        }
+        support {
+            dimension "app"
+            applicationId "app.stayco.support"
+            manifestPlaceholders = [appLinkHost: "support.stayco.app", appLinkHostWww: "support.stayco.app"]
+        }
         staging {
             dimension "environment"
             applicationIdSuffix ".staging"
@@ -90,6 +100,10 @@ try {
         || file('src/guestProduction/google-services.json').exists()
         || file('src/hostStaging/google-services.json').exists()
         || file('src/hostProduction/google-services.json').exists()
+        || file('src/adminStaging/google-services.json').exists()
+        || file('src/adminProduction/google-services.json').exists()
+        || file('src/supportStaging/google-services.json').exists()
+        || file('src/supportProduction/google-services.json').exists()
         || file('src/staging/google-services.json').exists()
         || file('src/production/google-services.json').exists()) {
         apply plugin: 'com.google.gms.google-services'
