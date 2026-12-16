@@ -48,6 +48,7 @@ export type VerifiedSessionContext = {
 export async function verifyActiveSession(
   uid: string,
   authTimeSeconds?: number,
+  hintedStaffRole?: string | null,
 ): Promise<VerifiedSessionContext> {
   if (!uid) {
     throw new HttpsError("unauthenticated", "Authentication is required.");
@@ -55,7 +56,7 @@ export async function verifyActiveSession(
   const auth = getAuth();
   const db = getFirestore();
 
-  const [user, userSnap, staffSnap] = await Promise.all([
+  const [user, userSnap, staffSnap, hintedRoleDef] = await Promise.all([
     auth.getUser(uid).catch(() => null),
     db.doc(`users/${uid}`).get(),
     db
@@ -64,6 +65,9 @@ export async function verifyActiveSession(
       .where("status", "==", "active")
       .limit(1)
       .get(),
+    hintedStaffRole && isStaffRoleName(hintedStaffRole)
+      ? db.doc(`roleDefinitions/${hintedStaffRole}`).get()
+      : Promise.resolve(null),
   ]);
 
   if (!user) {
@@ -117,8 +121,11 @@ export async function verifyActiveSession(
 
   const staffRole = roles.find((r) => isStaffRoleName(r));
   let configuredPermissions: string[] | null = null;
-  if (staffRole) {
-    const roleDef = await db.doc(`roleDefinitions/${staffRole}`).get();
+  if (staffRole && staffRole !== "super_admin") {
+    const roleDef =
+      hintedRoleDef && hintedStaffRole === staffRole
+        ? hintedRoleDef
+        : await db.doc(`roleDefinitions/${staffRole}`).get();
     if (Array.isArray(roleDef.data()?.permissions)) {
       configuredPermissions = roleDef.data()!.permissions as string[];
     }
@@ -209,49 +216,124 @@ export async function syncUserClaims(
   return { primaryRole, roles: normalizedRoles };
 }
 
-export const resolveAuthorizedSession = onCall({ region: REGION }, async (request) => {
-  if (!request.auth) {
-    throw new HttpsError("unauthenticated", "Sign in to resolve your session.");
+export async function issueHandoffRecord(params: {
+  uid: string;
+  authorizedApps: readonly AppKey[];
+  roles?: readonly string[];
+  targetApp: AppKey;
+  redirectPath?: string | null;
+}) {
+  const { uid, authorizedApps, roles, targetApp, redirectPath } = params;
+  if (!authorizedApps.includes(targetApp)) {
+    throw new HttpsError(
+      "permission-denied",
+      "Your account is not authorized to access this application.",
+    );
   }
 
-  const schema = z
-    .object({
-      requestedApp: z.enum(["guest", "host", "admin", "support"]).nullable().optional(),
-      redirectPath: z.string().max(1024).nullable().optional(),
-    })
-    .optional();
-  const parsed = schema.safeParse(request.data);
-  if (!parsed.success) {
-    throw new HttpsError("invalid-argument", "Invalid session resolution request.");
+  const targetOrigin = appSite(targetApp);
+  if (!isAllowedAppOrigin(targetOrigin)) {
+    throw new HttpsError("failed-precondition", "Target application origin is not configured.");
   }
 
-  const authTime =
-    typeof request.auth.token.auth_time === "number" ? request.auth.token.auth_time : undefined;
-  const session = await verifyActiveSession(request.auth.uid, authTime);
-  const appOrigins = configuredAppOrigins();
-  const defaultDestination = resolveDestinationForUser({
-    authorizedApps: session.authorizedApps,
-    primaryApp: session.primaryApp,
-    appOrigins,
-    requestedApp: parsed.data?.requestedApp ?? null,
-    requestedPath: parsed.data?.redirectPath ?? null,
+  const safePath = sanitizeRelativePath(redirectPath) || defaultPathForApp(targetApp);
+  const rawCode = randomBytes(32).toString("base64url");
+  const codeHash = sha256(rawCode);
+  const expiresAtMs = Date.now() + HANDOFF_TTL_MS;
+  const staffRole = roles?.find((r) => isStaffRoleName(r)) ?? null;
+
+  const db = getFirestore();
+  await db.doc(`authHandoffs/${codeHash}`).set({
+    uid,
+    targetApp,
+    targetOrigin,
+    redirectPath: safePath,
+    ...(staffRole ? { staffRole } : {}),
+    consumed: false,
+    expiresAtMs,
+    createdAt: FieldValue.serverTimestamp(),
   });
 
   return {
-    uid: session.uid,
-    role: session.role,
-    roles: session.roles,
-    permissions: session.permissions,
-    authorizedApps: session.authorizedApps,
-    primaryApp: session.primaryApp,
-    appUrls: appOrigins,
-    defaultDestination,
-    profileComplete: session.profileComplete,
-    sessionRevokedAtMs: session.sessionRevokedAtMs,
+    handoffCode: rawCode,
+    targetApp,
+    targetOrigin,
+    redirectPath: safePath,
+    callbackUrl: `${targetOrigin}/auth/callback?handoff=${encodeURIComponent(rawCode)}`,
+    expiresAtMs,
   };
-});
+}
 
-export const createAuthHandoff = onCall({ region: REGION }, async (request) => {
+export const resolveAuthorizedSession = onCall(
+  { region: REGION, memory: "512MiB" },
+  async (request) => {
+    if (!request.auth) {
+      throw new HttpsError("unauthenticated", "Sign in to resolve your session.");
+    }
+
+    const schema = z
+      .object({
+        requestedApp: z.enum(["guest", "host", "admin", "support"]).nullable().optional(),
+        redirectPath: z.string().max(1024).nullable().optional(),
+        currentOrigin: z.string().max(512).nullable().optional(),
+        issueHandoffIfCrossOrigin: z.boolean().optional(),
+      })
+      .optional();
+    const parsed = schema.safeParse(request.data);
+    if (!parsed.success) {
+      throw new HttpsError("invalid-argument", "Invalid session resolution request.");
+    }
+
+    const authTime =
+      typeof request.auth.token.auth_time === "number" ? request.auth.token.auth_time : undefined;
+    const session = await verifyActiveSession(request.auth.uid, authTime);
+    const appOrigins = configuredAppOrigins();
+    const defaultDestination = resolveDestinationForUser({
+      authorizedApps: session.authorizedApps,
+      primaryApp: session.primaryApp,
+      appOrigins,
+      requestedApp: parsed.data?.requestedApp ?? null,
+      requestedPath: parsed.data?.redirectPath ?? null,
+    });
+
+    const callerOrigin =
+      parsed.data?.currentOrigin?.trim() ||
+      (typeof request.rawRequest?.headers?.origin === "string"
+        ? request.rawRequest.headers.origin.trim()
+        : "");
+    const shouldIssueHandoff =
+      Boolean(parsed.data?.issueHandoffIfCrossOrigin) &&
+      Boolean(callerOrigin) &&
+      defaultDestination.origin !== callerOrigin &&
+      isAllowedAppOrigin(defaultDestination.origin);
+
+    const handoff = shouldIssueHandoff
+      ? await issueHandoffRecord({
+          uid: session.uid,
+          authorizedApps: session.authorizedApps,
+          roles: session.roles,
+          targetApp: defaultDestination.app,
+          redirectPath: defaultDestination.path,
+        })
+      : undefined;
+
+    return {
+      uid: session.uid,
+      role: session.role,
+      roles: session.roles,
+      permissions: session.permissions,
+      authorizedApps: session.authorizedApps,
+      primaryApp: session.primaryApp,
+      appUrls: appOrigins,
+      defaultDestination,
+      ...(handoff ? { handoff } : {}),
+      profileComplete: session.profileComplete,
+      sessionRevokedAtMs: session.sessionRevokedAtMs,
+    };
+  },
+);
+
+export const createAuthHandoff = onCall({ region: REGION, memory: "512MiB" }, async (request) => {
   if (!request.auth) {
     throw new HttpsError("unauthenticated", "Please sign in before switching applications.");
   }
@@ -269,46 +351,16 @@ export const createAuthHandoff = onCall({ region: REGION }, async (request) => {
     typeof request.auth.token.auth_time === "number" ? request.auth.token.auth_time : undefined;
   const session = await verifyActiveSession(request.auth.uid, authTime);
 
-  const { targetApp, redirectPath } = parsed.data;
-  if (!session.authorizedApps.includes(targetApp)) {
-    throw new HttpsError(
-      "permission-denied",
-      "Your account is not authorized to access this application.",
-    );
-  }
-
-  const targetOrigin = appSite(targetApp);
-  if (!isAllowedAppOrigin(targetOrigin)) {
-    throw new HttpsError("failed-precondition", "Target application origin is not configured.");
-  }
-
-  const safePath = sanitizeRelativePath(redirectPath) || defaultPathForApp(targetApp);
-  const rawCode = randomBytes(32).toString("base64url");
-  const codeHash = sha256(rawCode);
-  const expiresAtMs = Date.now() + HANDOFF_TTL_MS;
-
-  const db = getFirestore();
-  await db.doc(`authHandoffs/${codeHash}`).set({
+  return issueHandoffRecord({
     uid: session.uid,
-    targetApp,
-    targetOrigin,
-    redirectPath: safePath,
-    consumed: false,
-    expiresAtMs,
-    createdAt: FieldValue.serverTimestamp(),
+    authorizedApps: session.authorizedApps,
+    roles: session.roles,
+    targetApp: parsed.data.targetApp,
+    redirectPath: parsed.data.redirectPath,
   });
-
-  return {
-    handoffCode: rawCode,
-    targetApp,
-    targetOrigin,
-    redirectPath: safePath,
-    callbackUrl: `${targetOrigin}/auth/callback?handoff=${encodeURIComponent(rawCode)}`,
-    expiresAtMs,
-  };
 });
 
-export const exchangeAuthHandoff = onCall({ region: REGION }, async (request) => {
+export const exchangeAuthHandoff = onCall({ region: REGION, memory: "512MiB" }, async (request) => {
   const schema = z.object({
     handoff: z.string().trim().min(16).max(256),
   });
@@ -353,10 +405,11 @@ export const exchangeAuthHandoff = onCall({ region: REGION }, async (request) =>
       uid: String(data.uid ?? ""),
       targetApp: String(data.targetApp ?? "guest") as AppKey,
       redirectPath: String(data.redirectPath ?? "/"),
+      staffRole: typeof data.staffRole === "string" ? data.staffRole : null,
     };
   });
 
-  const session = await verifyActiveSession(claimed.uid);
+  const session = await verifyActiveSession(claimed.uid, undefined, claimed.staffRole);
   if (!session.authorizedApps.includes(claimed.targetApp)) {
     throw new HttpsError(
       "permission-denied",
@@ -371,11 +424,14 @@ export const exchangeAuthHandoff = onCall({ region: REGION }, async (request) =>
 
   return {
     customToken,
+    uid: session.uid,
     targetApp: claimed.targetApp,
     redirectPath:
       sanitizeRelativePath(claimed.redirectPath) || defaultPathForApp(claimed.targetApp),
     role: session.role,
     roles: session.roles,
+    authorizedApps: session.authorizedApps,
+    profileComplete: session.profileComplete,
   };
 });
 

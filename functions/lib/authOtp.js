@@ -8,6 +8,7 @@ const node_crypto_1 = require("node:crypto");
 const zod_1 = require("zod");
 const sessionHandoff_js_1 = require("./auth/sessionHandoff.js");
 const rolePolicy_js_1 = require("./auth/rolePolicy.js");
+const environmentSafety_js_1 = require("./environmentSafety.js");
 const email_js_1 = require("./email.js");
 const secrets_js_1 = require("./notifications/secrets.js");
 const whatsappProvider_js_1 = require("./notifications/whatsappProvider.js");
@@ -15,12 +16,18 @@ const superAdminEmail = (process.env.SUPER_ADMIN_BOOTSTRAP_EMAIL ?? "superadmin@
     .trim()
     .toLowerCase();
 const emailSchema = zod_1.z.object({ email: zod_1.z.string().trim().email().max(254) }).strict();
+const verifyRoutingFields = {
+    requestedApp: zod_1.z.enum(["guest", "host", "admin", "support"]).nullable().optional(),
+    redirectPath: zod_1.z.string().max(1024).nullable().optional(),
+    currentOrigin: zod_1.z.string().max(512).nullable().optional(),
+};
 const verifySchema = emailSchema
     .extend({
     code: zod_1.z
         .string()
         .trim()
         .regex(/^\d{6}$/),
+    ...verifyRoutingFields,
 })
     .strict();
 const mobileSchema = zod_1.z
@@ -41,6 +48,7 @@ const verifyMobileSchema = mobileSchema
         .string()
         .trim()
         .regex(/^\d{6}$/),
+    ...verifyRoutingFields,
 })
     .strict();
 const challengeLifetimeMs = 10 * 60000;
@@ -296,14 +304,22 @@ async function verifyAndConsumeOtpChallenge(params) {
     }
 }
 async function finalizeOtpSignIn(params) {
-    const { account, isNewUser, email, phoneNumber } = params;
+    const { account, isNewUser, email, phoneNumber, requestedApp, redirectPath, currentOrigin } = params;
     if (account.disabled) {
         throw new https_1.HttpsError("permission-denied", "This account has been disabled.");
     }
     const db = (0, firestore_1.getFirestore)();
     const auth = (0, auth_1.getAuth)();
     const userRef = db.doc(`users/${account.uid}`);
-    const profile = await userRef.get();
+    const [profile, staffSnap] = await Promise.all([
+        userRef.get(),
+        db
+            .collection("propertyStaff")
+            .where("userId", "==", account.uid)
+            .where("status", "==", "active")
+            .limit(1)
+            .get(),
+    ]);
     const profileStatus = String(profile.data()?.status ?? "");
     if (profile.exists && (profileStatus === "disabled" || profileStatus === "suspended")) {
         throw new https_1.HttpsError("permission-denied", "This account has been suspended.");
@@ -332,35 +348,6 @@ async function finalizeOtpSignIn(params) {
     }
     const fallbackDisplayName = account.displayName ??
         (email ? email.split("@")[0] : phoneNumber ? `Guest ${phoneNumber.slice(-4)}` : "Guest");
-    await userRef.set({
-        ...(email ? { email, emailVerified: true } : {}),
-        ...(phoneNumber ? { mobileNumber: phoneNumber } : {}),
-        displayName: fallbackDisplayName,
-        photoURL: account.photoURL ?? null,
-        status: "active",
-        updatedAt: firestore_1.FieldValue.serverTimestamp(),
-        ...(!profile.exists
-            ? {
-                role: shouldBootstrapSuperAdmin ? "super_admin" : "guest",
-                ...(shouldBootstrapSuperAdmin ? { accountCategory: "staff", staffRecordId } : {}),
-                profileComplete: false,
-                createdAt: firestore_1.FieldValue.serverTimestamp(),
-            }
-            : shouldBootstrapSuperAdmin
-                ? {
-                    role: "super_admin",
-                    accountCategory: "staff",
-                    staffRecordId,
-                    profileComplete: true,
-                }
-                : {}),
-    }, { merge: true });
-    const staffSnap = await db
-        .collection("propertyStaff")
-        .where("userId", "==", account.uid)
-        .where("status", "==", "active")
-        .limit(1)
-        .get();
     const rawUserRoles = shouldBootstrapSuperAdmin
         ? ["super_admin"]
         : [
@@ -375,11 +362,75 @@ async function finalizeOtpSignIn(params) {
         includeGuest: !shouldBootstrapSuperAdmin,
     });
     const userRole = (0, rolePolicy_js_1.resolvePrimaryRole)(userRoles);
+    const staffRole = userRoles.find((r) => (0, rolePolicy_js_1.isStaffRoleName)(r));
+    let configuredPermissions = null;
+    if (staffRole && staffRole !== "super_admin") {
+        const roleDef = await db.doc(`roleDefinitions/${staffRole}`).get();
+        if (Array.isArray(roleDef.data()?.permissions)) {
+            configuredPermissions = roleDef.data().permissions;
+        }
+    }
+    const permissions = (0, rolePolicy_js_1.effectiveStaffPermissions)(userRoles, configuredPermissions);
+    const authorizedApps = (0, rolePolicy_js_1.authorizedAppsForRoles)(userRoles, permissions);
+    const primaryApp = (0, rolePolicy_js_1.primaryAppForUser)(authorizedApps);
+    const appOrigins = (0, environmentSafety_js_1.configuredAppOrigins)();
+    const defaultDestination = (0, rolePolicy_js_1.resolveDestinationForUser)({
+        authorizedApps,
+        primaryApp,
+        appOrigins,
+        requestedApp: requestedApp ?? null,
+        requestedPath: redirectPath ?? null,
+    });
+    const callerOrigin = currentOrigin?.trim() || "";
+    const shouldIssueHandoff = Boolean(callerOrigin) &&
+        defaultDestination.origin !== callerOrigin &&
+        (0, environmentSafety_js_1.isAllowedAppOrigin)(defaultDestination.origin);
+    const [, token, handoff] = await Promise.all([
+        userRef.set({
+            ...(email ? { email, emailVerified: true } : {}),
+            ...(phoneNumber ? { mobileNumber: phoneNumber } : {}),
+            displayName: fallbackDisplayName,
+            photoURL: account.photoURL ?? null,
+            status: "active",
+            updatedAt: firestore_1.FieldValue.serverTimestamp(),
+            ...(!profile.exists
+                ? {
+                    role: shouldBootstrapSuperAdmin ? "super_admin" : "guest",
+                    ...(shouldBootstrapSuperAdmin ? { accountCategory: "staff", staffRecordId } : {}),
+                    profileComplete: false,
+                    createdAt: firestore_1.FieldValue.serverTimestamp(),
+                }
+                : shouldBootstrapSuperAdmin
+                    ? {
+                        role: "super_admin",
+                        accountCategory: "staff",
+                        staffRecordId,
+                        profileComplete: true,
+                    }
+                    : {}),
+        }, { merge: true }),
+        auth.createCustomToken(account.uid, { role: userRole, roles: userRoles }),
+        shouldIssueHandoff
+            ? (0, sessionHandoff_js_1.issueHandoffRecord)({
+                uid: account.uid,
+                authorizedApps,
+                roles: userRoles,
+                targetApp: defaultDestination.app,
+                redirectPath: defaultDestination.path,
+            })
+            : Promise.resolve(null),
+    ]);
     return {
-        token: await auth.createCustomToken(account.uid, { role: userRole, roles: userRoles }),
+        token,
         isNewUser,
         role: userRole,
         roles: userRoles,
+        destination: {
+            app: defaultDestination.app,
+            origin: defaultDestination.origin,
+            path: defaultDestination.path,
+            ...(handoff ? { callbackUrl: handoff.callbackUrl } : {}),
+        },
     };
 }
 exports.requestEmailOtp = (0, https_1.onCall)({ region: "asia-south1", secrets: [secrets_js_1.brevoApiKey], timeoutSeconds: 30, maxInstances: 5 }, async (request) => {
@@ -409,38 +460,53 @@ exports.requestEmailOtp = (0, https_1.onCall)({ region: "asia-south1", secrets: 
     }
     return { status: "sent", channel: "email" };
 });
-exports.verifyEmailOtp = (0, https_1.onCall)({ region: "asia-south1", timeoutSeconds: 30, maxInstances: 10 }, async (request) => {
+exports.verifyEmailOtp = (0, https_1.onCall)({ region: "asia-south1", memory: "512MiB", timeoutSeconds: 30, maxInstances: 10 }, async (request) => {
     const parsed = verifySchema.safeParse(request.data);
     if (!parsed.success)
         throw new https_1.HttpsError("invalid-argument", "Enter the six-digit code.");
     const email = normalizedEmail(parsed.data.email);
-    await verifyAndConsumeOtpChallenge({
-        challengeCollection: "emailOtpChallenges",
-        identifier: email,
-        code: parsed.data.code,
-    });
     const auth = (0, auth_1.getAuth)();
+    const [, existingAccount] = await Promise.all([
+        verifyAndConsumeOtpChallenge({
+            challengeCollection: "emailOtpChallenges",
+            identifier: email,
+            code: parsed.data.code,
+        }),
+        auth.getUserByEmail(email).catch((error) => {
+            if (error &&
+                typeof error === "object" &&
+                "code" in error &&
+                error.code === "auth/user-not-found") {
+                return null;
+            }
+            throw error;
+        }),
+    ]);
     let account;
     let isNewUser = false;
-    try {
-        account = await auth.getUserByEmail(email);
+    if (existingAccount) {
+        account = existingAccount;
     }
-    catch (error) {
-        if (error &&
-            typeof error === "object" &&
-            "code" in error &&
-            error.code === "auth/user-not-found") {
-            account = await auth.createUser({
-                email,
-                emailVerified: true,
-                displayName: email.split("@")[0],
-            });
-            isNewUser = true;
-        }
-        else
-            throw error;
+    else {
+        account = await auth.createUser({
+            email,
+            emailVerified: true,
+            displayName: email.split("@")[0],
+        });
+        isNewUser = true;
     }
-    return finalizeOtpSignIn({ account, isNewUser, email });
+    const callerOrigin = parsed.data.currentOrigin?.trim() ||
+        (typeof request.rawRequest?.headers?.origin === "string"
+            ? request.rawRequest.headers.origin.trim()
+            : null);
+    return finalizeOtpSignIn({
+        account,
+        isNewUser,
+        email,
+        requestedApp: parsed.data.requestedApp ?? null,
+        redirectPath: parsed.data.redirectPath ?? null,
+        currentOrigin: callerOrigin,
+    });
 });
 exports.requestMobileOtp = (0, https_1.onCall)({ region: "asia-south1", secrets: [secrets_js_1.aisensyApiKey], timeoutSeconds: 30, maxInstances: 5 }, async (request) => {
     const parsed = mobileSchema.safeParse(request.data);
@@ -473,7 +539,7 @@ exports.requestMobileOtp = (0, https_1.onCall)({ region: "asia-south1", secrets:
         throw new https_1.HttpsError("unavailable", "We could not send the mobile verification code.");
     }
 });
-exports.verifyMobileOtp = (0, https_1.onCall)({ region: "asia-south1", timeoutSeconds: 30, maxInstances: 10 }, async (request) => {
+exports.verifyMobileOtp = (0, https_1.onCall)({ region: "asia-south1", memory: "512MiB", timeoutSeconds: 30, maxInstances: 10 }, async (request) => {
     const parsed = verifyMobileSchema.safeParse(request.data);
     if (!parsed.success)
         throw new https_1.HttpsError("invalid-argument", "Enter the six-digit code.");
@@ -481,30 +547,45 @@ exports.verifyMobileOtp = (0, https_1.onCall)({ region: "asia-south1", timeoutSe
     if (!phone) {
         throw new https_1.HttpsError("invalid-argument", "Enter a valid mobile number with its country code.");
     }
-    await verifyAndConsumeOtpChallenge({
-        challengeCollection: "mobileOtpChallenges",
-        identifier: phone,
-        code: parsed.data.code,
-    });
     const auth = (0, auth_1.getAuth)();
+    const [, existingAccount] = await Promise.all([
+        verifyAndConsumeOtpChallenge({
+            challengeCollection: "mobileOtpChallenges",
+            identifier: phone,
+            code: parsed.data.code,
+        }),
+        auth.getUserByPhoneNumber(phone).catch((error) => {
+            if (error &&
+                typeof error === "object" &&
+                "code" in error &&
+                error.code === "auth/user-not-found") {
+                return null;
+            }
+            throw error;
+        }),
+    ]);
     let account;
     let isNewUser = false;
-    try {
-        account = await auth.getUserByPhoneNumber(phone);
+    if (existingAccount) {
+        account = existingAccount;
     }
-    catch (error) {
-        if (error &&
-            typeof error === "object" &&
-            "code" in error &&
-            error.code === "auth/user-not-found") {
-            account = await auth.createUser({
-                phoneNumber: phone,
-                displayName: `Guest ${phone.slice(-4)}`,
-            });
-            isNewUser = true;
-        }
-        else
-            throw error;
+    else {
+        account = await auth.createUser({
+            phoneNumber: phone,
+            displayName: `Guest ${phone.slice(-4)}`,
+        });
+        isNewUser = true;
     }
-    return finalizeOtpSignIn({ account, isNewUser, phoneNumber: phone });
+    const callerOrigin = parsed.data.currentOrigin?.trim() ||
+        (typeof request.rawRequest?.headers?.origin === "string"
+            ? request.rawRequest.headers.origin.trim()
+            : null);
+    return finalizeOtpSignIn({
+        account,
+        isNewUser,
+        phoneNumber: phone,
+        requestedApp: parsed.data.requestedApp ?? null,
+        redirectPath: parsed.data.redirectPath ?? null,
+        currentOrigin: callerOrigin,
+    });
 });

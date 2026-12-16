@@ -269,12 +269,45 @@ describe("authService", () => {
     expect(mocks.signInWithRedirect).toHaveBeenCalledTimes(1);
   });
 
-  it("verifies email OTP without redundant forced network token refresh", async () => {
-    const result = await verifyEmailOtp("host@example.com", "123456");
-    expect(result.user.uid).toBe("test-user-1");
-    expect(result.isNewUser).toBe(false);
-    expect(result.role).toBe("owner");
-    // Verifies that redundant getIdToken(true) was removed to prevent multi-second login lag
-    expect(mocks.mockGetIdToken).not.toHaveBeenCalled();
+  it("verifies email OTP without redundant forced network token refresh and passes optional cross-domain routing", async () => {
+    const verifyEmailMock = vi.fn().mockResolvedValue({
+      data: {
+        token: "custom-token-host",
+        isNewUser: false,
+        role: "owner",
+        roles: ["owner", "guest"],
+        destination: {
+          app: "host",
+          origin: "https://host.stayco.app",
+          path: "/host/dashboard",
+          callbackUrl: "https://host.stayco.app/auth/callback?handoff=abc123",
+        },
+      },
+    });
+    mocks.callableMap.set("verifyEmailOtp", verifyEmailMock);
+    try {
+      const result = await verifyEmailOtp("host@example.com", "123456", {
+        requestedApp: "host",
+        redirectPath: "/host/dashboard",
+        currentOrigin: "https://stayco.app",
+      });
+      expect(verifyEmailMock).toHaveBeenCalledWith({
+        email: "host@example.com",
+        code: "123456",
+        requestedApp: "host",
+        redirectPath: "/host/dashboard",
+        currentOrigin: "https://stayco.app",
+      });
+      expect(result.user.uid).toBe("test-user-1");
+      expect(result.isNewUser).toBe(false);
+      expect(result.role).toBe("owner");
+      expect(result.destination?.callbackUrl).toBe(
+        "https://host.stayco.app/auth/callback?handoff=abc123",
+      );
+      // Verifies that redundant getIdToken(true) was removed to prevent multi-second login lag
+      expect(mocks.mockGetIdToken).not.toHaveBeenCalled();
+    } finally {
+      mocks.callableMap.delete("verifyEmailOtp");
+    }
   });
 });

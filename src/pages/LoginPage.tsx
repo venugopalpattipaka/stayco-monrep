@@ -3,6 +3,7 @@ import { isGoogleAuthEnabled } from "@/lib/firebase";
 import { isStaffRole, staffRoles, isCustomStaffRole } from "@/lib/roles";
 import {
   getCurrentAppKey,
+  getCurrentOrigin,
   isMultiDomainRoutingEnabled,
   sanitizeRedirectPath,
   type AppKey,
@@ -10,9 +11,11 @@ import {
 import { resolvePostLoginTarget } from "@/lib/postLoginRouting";
 import { navigateToApplication, resolveServerAuthorizedSession } from "@/services/sessionService";
 import { isNativePlatform } from "@/platform";
+import { setSigningOut } from "@/lib/signOutState";
 import type { UserRole } from "@/types/firestore";
 import {
   confirmPhoneSignUp,
+  consumePendingOtpDestination,
   readableAuthError,
   resetPhoneVerifier,
   sendEmailOtp,
@@ -175,10 +178,17 @@ export function LoginPage() {
     }
     if (isMultiDomainRoutingEnabled()) {
       try {
+        const currentOrigin = getCurrentOrigin();
         const serverSession = await resolveServerAuthorizedSession({
           requestedApp: requestedAppParam,
           redirectPath: requestedRedirect,
+          currentOrigin,
+          issueHandoffIfCrossOrigin: true,
         });
+        if (serverSession?.handoff?.callbackUrl) {
+          window.location.assign(serverSession.handoff.callbackUrl);
+          return;
+        }
         if (serverSession?.defaultDestination) {
           await navigateToApplication(
             serverSession.defaultDestination.app,
@@ -200,6 +210,10 @@ export function LoginPage() {
     });
     await navigateToApplication(target.app, target.path, (to) => navigate(to, { replace: true }));
   };
+
+  useEffect(() => {
+    setSigningOut(false);
+  }, []);
 
   useEffect(() => {
     if (user && !isLoading) {
@@ -281,12 +295,47 @@ export function LoginPage() {
             : "Verification code sent to your email inbox.",
         );
       } else if (usingPhone) {
+        // Prevent AuthProvider onIdTokenChanged effect from firing duplicate navigation while handling OTP destination
+        navigationStartedRef.current = true;
+        const multiDomain = !isNativePlatform() && isMultiDomainRoutingEnabled();
         await confirmPhoneSignUp(code);
+        const destination = consumePendingOtpDestination?.();
         toast.success("Welcome back! Signed in successfully.");
-        await completeNavigation();
+        if (multiDomain && destination?.callbackUrl) {
+          window.location.assign(destination.callbackUrl);
+          return;
+        }
+        if (multiDomain && destination && destination.origin === getCurrentOrigin()) {
+          navigate(destination.path || "/", { replace: true });
+          return;
+        }
+        navigationStartedRef.current = false;
+        await completeNavigation(
+          destination?.app === "host"
+            ? ["owner"]
+            : destination?.app === "admin"
+              ? ["super_admin"]
+              : destination?.app === "support"
+                ? ["support_agent"]
+                : undefined,
+        );
       } else {
+        navigationStartedRef.current = true;
+        const multiDomain = !isNativePlatform() && isMultiDomainRoutingEnabled();
         const res = await verifyEmailOtp(value, code);
+        const destination =
+          (res as { destination?: ReturnType<typeof consumePendingOtpDestination> }).destination ??
+          consumePendingOtpDestination?.();
         toast.success("Welcome back! Signed in successfully.");
+        if (multiDomain && destination?.callbackUrl) {
+          window.location.assign(destination.callbackUrl);
+          return;
+        }
+        if (multiDomain && destination && destination.origin === getCurrentOrigin()) {
+          navigate(destination.path || "/", { replace: true });
+          return;
+        }
+        navigationStartedRef.current = false;
         const resRoles = Array.isArray((res as { roles?: unknown }).roles)
           ? (res as { roles: UserRole[] }).roles
           : res?.role
@@ -295,6 +344,7 @@ export function LoginPage() {
         await completeNavigation(resRoles);
       }
     } catch (reason) {
+      navigationStartedRef.current = false;
       if (reason instanceof Error && reason.message === "Verification was cancelled.") {
         return;
       }

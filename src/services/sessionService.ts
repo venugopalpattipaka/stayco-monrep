@@ -8,10 +8,44 @@ import {
   type AppKey,
 } from "@/lib/domainConfig";
 import { isNativePlatform, signOutNative, unregisterNativePushNotifications } from "@/platform";
-import type { StaffPermission } from "@/lib/roles";
+import { isStaffRole, staffRoles, isCustomStaffRole, permissions as defaultPermissions, type StaffPermission } from "@/lib/roles";
+import { setSigningOut } from "@/lib/signOutState";
 import type { UserRole } from "@/types/firestore";
 import { signInWithCustomToken, signOut } from "firebase/auth";
 import { httpsCallable } from "firebase/functions";
+import { clearSupervisorPropertyCache } from "@/services/propertyStaffService";
+
+export type SeededCallbackSession = {
+  uid: string;
+  role: UserRole;
+  roles: UserRole[];
+  permissions: StaffPermission[];
+  authorizedApps: AppKey[];
+  profileComplete: boolean;
+  seededAtMs: number;
+};
+
+let seededCallbackSession: SeededCallbackSession | null = null;
+
+export function consumeVerifiedCallbackSession(uid: string): SeededCallbackSession | null {
+  if (!seededCallbackSession || seededCallbackSession.uid !== uid) return null;
+  if (Date.now() - seededCallbackSession.seededAtMs > 15_000) {
+    seededCallbackSession = null;
+    return null;
+  }
+  const match = seededCallbackSession;
+  seededCallbackSession = null;
+  return match;
+}
+
+export type CrossDomainHandoffInfo = {
+  handoffCode: string;
+  targetApp: AppKey;
+  targetOrigin: string;
+  redirectPath: string;
+  callbackUrl: string;
+  expiresAtMs: number;
+};
 
 export type AuthorizedSessionResponse = {
   uid: string;
@@ -27,6 +61,7 @@ export type AuthorizedSessionResponse = {
     path: string;
     url: string;
   };
+  handoff?: CrossDomainHandoffInfo;
   profileComplete: boolean;
   sessionRevokedAtMs: number | null;
 };
@@ -34,10 +69,17 @@ export type AuthorizedSessionResponse = {
 export async function resolveServerAuthorizedSession(params?: {
   requestedApp?: AppKey | null;
   redirectPath?: string | null;
+  currentOrigin?: string | null;
+  issueHandoffIfCrossOrigin?: boolean;
 }): Promise<AuthorizedSessionResponse | null> {
   if (!firebaseFunctions || !firebaseAuth?.currentUser) return null;
   const callable = httpsCallable<
-    { requestedApp?: AppKey | null; redirectPath?: string | null },
+    {
+      requestedApp?: AppKey | null;
+      redirectPath?: string | null;
+      currentOrigin?: string | null;
+      issueHandoffIfCrossOrigin?: boolean;
+    },
     AuthorizedSessionResponse
   >(firebaseFunctions, "resolveAuthorizedSession");
   const result = await callable(params ?? {});
@@ -71,33 +113,105 @@ export async function createCrossDomainHandoff(
   return result.data;
 }
 
-export async function exchangeCrossDomainHandoff(handoff: string): Promise<{
+export type ExchangedHandoffResult = {
   redirectPath: string;
   targetApp: AppKey;
   role: UserRole;
   roles: UserRole[];
-}> {
+};
+
+const inFlightHandoffExchanges = new Map<string, Promise<ExchangedHandoffResult>>();
+
+export async function exchangeCrossDomainHandoff(handoff: string): Promise<ExchangedHandoffResult> {
   if (!firebaseFunctions || !firebaseAuth) {
     throw new Error("Authentication service is not configured.");
   }
-  const callable = httpsCallable<
-    { handoff: string },
-    {
-      customToken: string;
-      redirectPath: string;
-      targetApp: AppKey;
-      role: UserRole;
-      roles: UserRole[];
+  const existing = inFlightHandoffExchanges.get(handoff);
+  if (existing) {
+    return existing;
+  }
+
+  const promise = (async (): Promise<ExchangedHandoffResult> => {
+    const callable = httpsCallable<
+      { handoff: string },
+      {
+        customToken: string;
+        uid?: string;
+        redirectPath: string;
+        targetApp: AppKey;
+        role: UserRole;
+        roles: UserRole[];
+        authorizedApps?: AppKey[];
+        profileComplete?: boolean;
+      }
+    >(firebaseFunctions, "exchangeAuthHandoff");
+    const result = await callable({ handoff });
+    if (result.data.uid) {
+      const staffRole = result.data.roles.find(isStaffRole);
+      const staffPermissions =
+        staffRole && staffRoles.includes(staffRole as (typeof staffRoles)[number])
+          ? [...defaultPermissions[staffRole as (typeof staffRoles)[number]]]
+          : [];
+      seededCallbackSession = {
+        uid: result.data.uid,
+        role: result.data.role,
+        roles: result.data.roles,
+        permissions: staffPermissions,
+        authorizedApps:
+          Array.isArray(result.data.authorizedApps) && result.data.authorizedApps.length
+            ? result.data.authorizedApps
+            : ["guest"],
+        profileComplete: result.data.profileComplete !== false,
+        seededAtMs: Date.now(),
+      };
     }
-  >(firebaseFunctions, "exchangeAuthHandoff");
-  const result = await callable({ handoff });
-  await signInWithCustomToken(firebaseAuth, result.data.customToken);
-  return {
-    redirectPath: sanitizeRedirectPath(result.data.redirectPath) || "/",
-    targetApp: result.data.targetApp,
-    role: result.data.role,
-    roles: result.data.roles,
-  };
+    const credential = await signInWithCustomToken(firebaseAuth, result.data.customToken);
+
+    // Warm primary Host portal queries immediately while router navigates to /host/dashboard
+    const signedInUid = credential.user.uid;
+    const buildRole = import.meta.env.VITE_APP_ROLE || "all";
+    if ((buildRole === "host" || buildRole === "all") && result.data.targetApp === "host") {
+      if (result.data.roles.includes("owner")) {
+        void Promise.all([
+          import("@/lib/query-client"),
+          import("@/services/api/query-keys"),
+          import("@/services/ownerService"),
+        ])
+          .then(([{ queryClient }, { queryKeys }, { listOwnerProperties }]) =>
+            queryClient.prefetchQuery({
+              queryKey: queryKeys.owner.properties(signedInUid),
+              queryFn: () => listOwnerProperties(signedInUid),
+            }),
+          )
+          .catch(() => undefined);
+      } else if (result.data.roles.includes("supervisor")) {
+        void import("@/services/propertyStaffService")
+          .then(({ getSupervisorAssignedProperties }) => getSupervisorAssignedProperties())
+          .catch(() => undefined);
+      }
+    }
+
+    return {
+      redirectPath: sanitizeRedirectPath(result.data.redirectPath) || "/",
+      targetApp: result.data.targetApp,
+      role: result.data.role,
+      roles: result.data.roles,
+    };
+  })().catch((err) => {
+    inFlightHandoffExchanges.delete(handoff);
+    throw err;
+  });
+
+  inFlightHandoffExchanges.set(handoff, promise);
+  return promise;
+}
+
+export function prefetchCrossDomainHandoffFromLocation(): void {
+  if (typeof window === "undefined" || window.location.pathname !== "/auth/callback") return;
+  const handoff = new URLSearchParams(window.location.search).get("handoff")?.trim() ?? "";
+  if (handoff.length >= 16) {
+    void exchangeCrossDomainHandoff(handoff).catch(() => undefined);
+  }
 }
 
 export async function navigateToApplication(
@@ -122,6 +236,12 @@ export async function navigateToApplication(
 export async function signOutAcrossApplications(
   localNavigate?: (to: string) => void,
 ): Promise<void> {
+  const currentPath = typeof window !== "undefined" ? window.location.pathname : "/";
+  const isPortalOrProtectedPath =
+    /^\/(host|admin|support|account|bookings|tickets|checkout)(\/|$)/.test(currentPath);
+
+  setSigningOut(true);
+
   let guestLogoutUrl: string | null = null;
   if (firebaseFunctions && firebaseAuth?.currentUser) {
     try {
@@ -136,6 +256,8 @@ export async function signOutAcrossApplications(
     }
   }
 
+  seededCallbackSession = null;
+  clearSupervisorPropertyCache();
   if (typeof window !== "undefined") {
     try {
       sessionStorage.removeItem("stayco_has_supervisor");
@@ -151,15 +273,17 @@ export async function signOutAcrossApplications(
     await signOut(firebaseAuth);
   }
 
-  if (
-    !isNativePlatform() &&
-    isMultiDomainRoutingEnabled() &&
-    getCurrentAppKey() !== "guest" &&
-    guestLogoutUrl
-  ) {
-    window.location.assign(guestLogoutUrl);
+  if (!isNativePlatform() && isMultiDomainRoutingEnabled() && getCurrentAppKey() !== "guest") {
+    const fallbackGuestLogoutUrl = `${getConfiguredAppOrigins().guest}/logout?reason=signed_out`;
+    window.location.assign(guestLogoutUrl || fallbackGuestLogoutUrl);
     return;
   }
 
-  localNavigate?.("/");
+  const targetPath = isPortalOrProtectedPath ? "/login" : "/";
+  localNavigate?.(targetPath);
+  if (typeof window !== "undefined") {
+    window.setTimeout(() => setSigningOut(false), 100);
+  } else {
+    setSigningOut(false);
+  }
 }

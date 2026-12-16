@@ -38,7 +38,7 @@ import {
   Users,
   XCircle,
 } from "lucide-react";
-import { signOutUser } from "@/services/authService";
+import { signOutAcrossApplications } from "@/services/sessionService";
 
 export function SupervisorOperationsPage() {
   const { user, roles } = useAuth();
@@ -338,7 +338,7 @@ export function SupervisorOperationsPage() {
                   </Link>
                   <button
                     type="button"
-                    onClick={() => void signOutUser().then(() => navigate("/"))}
+                    onClick={() => void signOutAcrossApplications((to) => navigate(to))}
                     className="text-xs text-slate-500 hover:text-slate-800 underline"
                   >
                     Sign out

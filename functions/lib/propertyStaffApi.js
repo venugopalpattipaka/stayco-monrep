@@ -1168,12 +1168,14 @@ exports.recordSupervisorCheckOut = (0, https_1.onCall)({ region: REGION }, async
 // -------------------------------------------------------------------------
 // 9. Query APIs: getSupervisorAssignedProperties & getSupervisorBookings
 // -------------------------------------------------------------------------
-exports.getSupervisorAssignedProperties = (0, https_1.onCall)({ region: REGION }, async (request) => {
+exports.getSupervisorAssignedProperties = (0, https_1.onCall)({ region: REGION, memory: "512MiB" }, async (request) => {
     if (!request.auth)
         throw new https_1.HttpsError("unauthenticated", "Sign in required.");
     const db = (0, firestore_1.getFirestore)();
     const callerUid = request.auth.uid;
-    const callerUser = await (0, auth_1.getAuth)().getUser(callerUid);
+    const tokenRoles = Array.isArray(request.auth.token.roles)
+        ? request.auth.token.roles
+        : [request.auth.token.role];
     // Security: Only return explicitly assigned and active propertyStaff records (no unverified silent claiming)
     const staffSnaps = await db
         .collection("propertyStaff")
@@ -1187,13 +1189,21 @@ exports.getSupervisorAssignedProperties = (0, https_1.onCall)({ region: REGION }
         assignments.push(data);
         propertyIds.push(data.propertyId);
     }
+    let callerUser = null;
+    const loadCallerUser = async () => {
+        if (!callerUser) {
+            callerUser = await (0, auth_1.getAuth)().getUser(callerUid);
+        }
+        return callerUser;
+    };
     // Safe identity auto-binding for verified users with pending invitations:
     if (assignments.length === 0) {
-        const callerPhone = callerUser.phoneNumber || "";
-        const callerEmail = callerUser.email?.toLowerCase().trim() || "";
+        const resolvedUser = await loadCallerUser();
+        const callerPhone = resolvedUser.phoneNumber || "";
+        const callerEmail = resolvedUser.email?.toLowerCase().trim() || "";
         const cleanCallerPhone = callerPhone.replace(/\D/g, "");
-        const isCallerEmailVerified = Boolean(callerUser.emailVerified ||
-            callerUser.providerData.some((p) => p.providerId === "google.com"));
+        const isCallerEmailVerified = Boolean(resolvedUser.emailVerified ||
+            resolvedUser.providerData.some((p) => p.providerId === "google.com"));
         let matchedInvites = [];
         if (callerEmail && isCallerEmailVerified) {
             const emailInvites = await db
@@ -1224,9 +1234,9 @@ exports.getSupervisorAssignedProperties = (0, https_1.onCall)({ region: REGION }
                     propertyId: inv.propertyId,
                     propertyName: inv.propertyName,
                     userId: callerUid,
-                    staffName: callerUser.displayName || inv.inviteeName,
-                    staffPhone: callerUser.phoneNumber || inv.inviteePhone,
-                    staffEmail: callerUser.email || inv.inviteeEmail,
+                    staffName: resolvedUser.displayName || inv.inviteeName,
+                    staffPhone: resolvedUser.phoneNumber || inv.inviteePhone,
+                    staffEmail: resolvedUser.email || inv.inviteeEmail,
                     role: inv.role,
                     permissions: inv.permissions,
                     status: "active",
@@ -1247,50 +1257,59 @@ exports.getSupervisorAssignedProperties = (0, https_1.onCall)({ region: REGION }
             }
         }
     }
-    // Self-heal: If user has active assignments, ensure role & claims reflect supervisor
-    if (assignments.length > 0) {
-        try {
-            const userDocRef = db.collection("users").doc(callerUid);
-            const userSnap = await userDocRef.get();
-            if (userSnap.exists) {
-                const uData = userSnap.data() || {};
-                const currentRole = uData.role;
-                const currentRoles = Array.isArray(uData.roles) ? uData.roles : [];
-                if (!currentRoles.includes("supervisor")) {
-                    await userDocRef.set({
-                        role: currentRole === "owner" ? "owner" : "supervisor",
-                        roles: firestore_1.FieldValue.arrayUnion("supervisor"),
-                        updatedAt: firestore_1.FieldValue.serverTimestamp(),
-                    }, { merge: true });
-                }
-            }
-            else {
-                await userDocRef.set({
-                    uid: callerUid,
-                    email: callerUser.email || null,
-                    phoneNumber: callerUser.phoneNumber || null,
-                    displayName: callerUser.displayName || "Supervisor",
-                    role: "supervisor",
-                    roles: ["supervisor"],
-                    createdAt: firestore_1.FieldValue.serverTimestamp(),
-                    updatedAt: firestore_1.FieldValue.serverTimestamp(),
-                });
-            }
-            const existingClaims = callerUser.customClaims || {};
-            const existingRoles = Array.isArray(existingClaims.roles) ? existingClaims.roles : [];
-            if (!existingRoles.includes("supervisor")) {
-                await (0, sessionHandoff_js_1.syncUserClaims)(callerUid, { addRoles: ["supervisor", "guest"] });
-            }
-        }
-        catch (e) {
-            console.warn("[getSupervisorAssignedProperties] Role self-heal notice:", e);
-        }
-    }
     if (!propertyIds.length) {
         return { properties: [], assignments: [] };
     }
-    // Fetch sanitized property details
-    const propDocs = await Promise.all(propertyIds.map((id) => db.doc(`properties/${id}`).get()));
+    // Fetch property details using batch db.getAll and only run self-heal when supervisor claim is missing
+    const uniquePropertyIds = Array.from(new Set(propertyIds));
+    const needsRoleSelfHeal = !tokenRoles.includes("supervisor");
+    const propRefs = uniquePropertyIds.map((id) => db.doc(`properties/${id}`));
+    const selfHealPromise = needsRoleSelfHeal
+        ? (async () => {
+            try {
+                const [resolvedUser, userSnap] = await Promise.all([
+                    loadCallerUser(),
+                    db.collection("users").doc(callerUid).get(),
+                ]);
+                const userDocRef = db.collection("users").doc(callerUid);
+                if (userSnap.exists) {
+                    const uData = userSnap.data() || {};
+                    const currentRole = uData.role;
+                    const currentRoles = Array.isArray(uData.roles) ? uData.roles : [];
+                    if (!currentRoles.includes("supervisor")) {
+                        await userDocRef.set({
+                            role: currentRole === "owner" ? "owner" : "supervisor",
+                            roles: firestore_1.FieldValue.arrayUnion("supervisor"),
+                            updatedAt: firestore_1.FieldValue.serverTimestamp(),
+                        }, { merge: true });
+                    }
+                }
+                else {
+                    await userDocRef.set({
+                        uid: callerUid,
+                        email: resolvedUser.email || null,
+                        phoneNumber: resolvedUser.phoneNumber || null,
+                        displayName: resolvedUser.displayName || "Supervisor",
+                        role: "supervisor",
+                        roles: ["supervisor"],
+                        createdAt: firestore_1.FieldValue.serverTimestamp(),
+                        updatedAt: firestore_1.FieldValue.serverTimestamp(),
+                    });
+                }
+                const existingClaims = resolvedUser.customClaims || {};
+                const existingRoles = Array.isArray(existingClaims.roles)
+                    ? existingClaims.roles
+                    : [];
+                if (!existingRoles.includes("supervisor")) {
+                    await (0, sessionHandoff_js_1.syncUserClaims)(callerUid, { addRoles: ["supervisor", "guest"] });
+                }
+            }
+            catch (e) {
+                console.warn("[getSupervisorAssignedProperties] Role self-heal notice:", e);
+            }
+        })()
+        : Promise.resolve();
+    const [propDocs] = await Promise.all([db.getAll(...propRefs), selfHealPromise]);
     const properties = propDocs
         .filter((d) => d.exists)
         .map((d) => {
@@ -1305,7 +1324,7 @@ exports.getSupervisorAssignedProperties = (0, https_1.onCall)({ region: REGION }
     });
     return { properties, assignments };
 });
-exports.getSupervisorBookings = (0, https_1.onCall)({ region: REGION }, async (request) => {
+exports.getSupervisorBookings = (0, https_1.onCall)({ region: REGION, memory: "512MiB" }, async (request) => {
     if (!request.auth)
         throw new https_1.HttpsError("unauthenticated", "Sign in required.");
     const schema = zod_1.z.object({

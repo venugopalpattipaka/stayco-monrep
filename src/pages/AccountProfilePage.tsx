@@ -281,7 +281,7 @@ export function AccountProfilePage() {
         ) : null}
         <button
           type="button"
-          onClick={() => void signOutUser().then(() => navigate("/"))}
+          onClick={() => void signOutUser().then(() => navigate("/login"))}
           className="focus-ring mt-6 block text-sm font-semibold text-[var(--color-navy)] underline underline-offset-4"
         >
           Sign out

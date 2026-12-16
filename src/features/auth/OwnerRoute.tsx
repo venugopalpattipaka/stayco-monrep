@@ -162,7 +162,7 @@ export function OwnerRoute({
                     type="button"
                     onClick={() => {
                       setCheckingSupervisor(true);
-                      getSupervisorAssignedProperties()
+                      getSupervisorAssignedProperties({ forceRefresh: true })
                         .then((res) => {
                           if (
                             (res.properties && res.properties.length > 0) ||

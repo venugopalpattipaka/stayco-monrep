@@ -27,6 +27,12 @@ import {
 } from "@/lib/firebase";
 import { httpsCallable } from "firebase/functions";
 import {
+  getCurrentOrigin,
+  isMultiDomainRoutingEnabled,
+  type AppKey,
+} from "@/lib/domainConfig";
+import { setSigningOut } from "@/lib/signOutState";
+import {
   confirmPhoneOtpNative,
   isNativePlatform,
   sendPhoneOtpNative,
@@ -230,22 +236,79 @@ export async function sendEmailOtp(email: string) {
   if (!firebaseFunctions) throw new Error("Firebase Functions are not configured.");
   await httpsCallable(firebaseFunctions, "requestEmailOtp")({ email: email.trim() });
 }
-export async function verifyEmailOtp(email: string, code: string) {
+export type OtpRoutingContext = {
+  requestedApp?: AppKey | null;
+  redirectPath?: string | null;
+  currentOrigin?: string | null;
+};
+
+export type OtpDestinationInfo = {
+  app: AppKey;
+  origin: string;
+  path: string;
+  callbackUrl?: string;
+};
+
+let pendingOtpDestination: OtpDestinationInfo | null = null;
+
+export function consumePendingOtpDestination(): OtpDestinationInfo | null {
+  const next = pendingOtpDestination;
+  pendingOtpDestination = null;
+  return next;
+}
+
+function resolveOtpRoutingPayload(routing?: OtpRoutingContext): OtpRoutingContext {
+  if (routing) return routing;
+  if (typeof window === "undefined" || isNativePlatform() || !isMultiDomainRoutingEnabled()) {
+    return {};
+  }
+  const searchParams = new URLSearchParams(window.location.search);
+  const rawApp = searchParams.get("app");
+  const requestedApp =
+    rawApp === "guest" || rawApp === "host" || rawApp === "admin" || rawApp === "support"
+      ? rawApp
+      : null;
+  const redirectPath = searchParams.get("redirect");
+  return {
+    ...(requestedApp ? { requestedApp } : {}),
+    ...(redirectPath ? { redirectPath } : {}),
+    currentOrigin: getCurrentOrigin(),
+  };
+}
+
+export async function verifyEmailOtp(email: string, code: string, routing?: OtpRoutingContext) {
   required();
   if (!firebaseFunctions) throw new Error("Firebase Functions are not configured.");
+  pendingOtpDestination = null;
+  const resolvedRouting = resolveOtpRoutingPayload(routing);
+  const payload: { email: string; code: string } & OtpRoutingContext = {
+    email: email.trim(),
+    code: code.trim(),
+    ...(resolvedRouting.requestedApp ? { requestedApp: resolvedRouting.requestedApp } : {}),
+    ...(resolvedRouting.redirectPath ? { redirectPath: resolvedRouting.redirectPath } : {}),
+    ...(resolvedRouting.currentOrigin ? { currentOrigin: resolvedRouting.currentOrigin } : {}),
+  };
   const result = await httpsCallable<
-    { email: string; code: string },
-    { token: string; isNewUser: boolean; role?: string; roles?: string[] }
+    typeof payload,
+    {
+      token: string;
+      isNewUser: boolean;
+      role?: string;
+      roles?: string[];
+      destination?: OtpDestinationInfo;
+    }
   >(
     firebaseFunctions,
     "verifyEmailOtp",
-  )({ email: email.trim(), code: code.trim() });
+  )(payload);
+  pendingOtpDestination = result.data.destination ?? null;
   const user = (await signInWithCustomToken(firebaseAuth!, result.data.token)).user;
   return {
     user,
     isNewUser: result.data.isNewUser,
     role: result.data.role,
     roles: result.data.roles,
+    destination: result.data.destination,
   };
 }
 function createGoogleProvider() {
@@ -284,6 +347,13 @@ export async function signInWithGoogle(): Promise<User | null> {
       code === "auth/popup-blocked" ||
       code === "auth/operation-not-supported-in-this-environment"
     ) {
+      if (typeof window !== "undefined") {
+        try {
+          sessionStorage.setItem("stayco_oauth_redirect_pending", "1");
+        } catch {
+          // ignore storage errors
+        }
+      }
       await signInWithRedirect(firebaseAuth!, provider);
       return null;
     }
@@ -430,18 +500,38 @@ export async function sendPhoneSignUpCode(
     throw error;
   }
 }
-export async function confirmPhoneSignUp(code: string, displayName?: string) {
+export async function confirmPhoneSignUp(
+  code: string,
+  displayName?: string,
+  routing?: OtpRoutingContext,
+) {
   if (pendingMobileOtpPhone) {
     required();
     if (!firebaseFunctions) throw new Error("Firebase Functions are not configured.");
+    pendingOtpDestination = null;
     const targetPhone = pendingMobileOtpPhone;
+    const resolvedRouting = resolveOtpRoutingPayload(routing);
+    const payload: { phone: string; code: string } & OtpRoutingContext = {
+      phone: targetPhone,
+      code: code.trim(),
+      ...(resolvedRouting.requestedApp ? { requestedApp: resolvedRouting.requestedApp } : {}),
+      ...(resolvedRouting.redirectPath ? { redirectPath: resolvedRouting.redirectPath } : {}),
+      ...(resolvedRouting.currentOrigin ? { currentOrigin: resolvedRouting.currentOrigin } : {}),
+    };
     const result = await httpsCallable<
-      { phone: string; code: string },
-      { token: string; isNewUser: boolean; role?: string; roles?: string[] }
+      typeof payload,
+      {
+        token: string;
+        isNewUser: boolean;
+        role?: string;
+        roles?: string[];
+        destination?: OtpDestinationInfo;
+      }
     >(
       firebaseFunctions,
       "verifyMobileOtp",
-    )({ phone: targetPhone, code: code.trim() });
+    )(payload);
+    pendingOtpDestination = result.data.destination ?? null;
     const user = (await signInWithCustomToken(firebaseAuth!, result.data.token)).user;
     pendingMobileOtpPhone = null;
     return user;
@@ -471,6 +561,7 @@ export async function sendVerification() {
 }
 export async function signOutUser() {
   required();
+  setSigningOut(true);
   if (typeof window !== "undefined") {
     try {
       sessionStorage.removeItem("stayco_has_supervisor");
@@ -482,6 +573,11 @@ export async function signOutUser() {
   await unregisterNativePushNotifications(firebaseAuth!.currentUser?.uid, firestore);
   await signOutNative();
   await signOut(firebaseAuth!);
+  if (typeof window !== "undefined") {
+    window.setTimeout(() => setSigningOut(false), 100);
+  } else {
+    setSigningOut(false);
+  }
 }
 export async function getProfileDetails(): Promise<
   Partial<ProfileDetails> & { guestRecordId?: string; staffRecordId?: string; role?: string }

@@ -1,5 +1,7 @@
 import { firebaseAuth, firestore, isFirebaseConfigured } from "@/lib/firebase";
 import { completeGoogleRedirectSignIn } from "@/services/authService";
+import { consumeVerifiedCallbackSession } from "@/services/sessionService";
+import { setSigningOut } from "@/lib/signOutState";
 import {
   browserLocalPersistence,
   onIdTokenChanged,
@@ -121,8 +123,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         .catch(() => undefined);
     }
 
+    const hasPendingOAuthRedirect = (() => {
+      if (typeof window === "undefined") return false;
+      try {
+        if (sessionStorage.getItem("stayco_oauth_redirect_pending") === "1") {
+          sessionStorage.removeItem("stayco_oauth_redirect_pending");
+          return true;
+        }
+      } catch {
+        // ignore storage errors
+      }
+      return false;
+    })();
+
     void setPersistence(auth, browserLocalPersistence)
-      .then(() => completeGoogleRedirectSignIn().catch(() => null))
+      .then(() =>
+        hasPendingOAuthRedirect ? completeGoogleRedirectSignIn().catch(() => null) : null,
+      )
       .finally(() => {
         if (disposed) return;
         unsubscribe = onIdTokenChanged(auth, async (user) => {
@@ -140,6 +157,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               isConfigured: true,
             });
             return;
+          }
+
+          // Release loading gate immediately after cross-domain exchangeAuthHandoff while verifying live Firestore status below
+          setSigningOut(false);
+          const seededSession = consumeVerifiedCallbackSession(user.uid);
+          if (seededSession) {
+            setState({
+              user,
+              roles: seededSession.roles,
+              role: seededSession.role,
+              permissions: seededSession.permissions,
+              authorizedApps: seededSession.authorizedApps,
+              profileComplete: seededSession.profileComplete,
+              isLoading: false,
+              isConfigured: true,
+            });
           }
 
           const cachedClaims = await user.getIdTokenResult(false).catch(() => null);
