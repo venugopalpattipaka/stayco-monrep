@@ -7,6 +7,7 @@ import {
   type AppKey,
 } from "@/lib/domainConfig";
 import { isStaffRole } from "@/lib/roles";
+import { isSigningOut } from "@/lib/signOutState";
 import { isNativePlatform } from "@/platform";
 import { useEffect, type ReactNode } from "react";
 import { Navigate, useLocation } from "react-router-dom";
@@ -52,6 +53,13 @@ export function ProtectedRoute({
       </section>
     );
   if (!user) {
+    if (isSigningOut()) {
+      return (
+        <section className="mx-auto max-w-3xl px-4 py-16 sm:px-6">
+          <LoadingSkeleton className="h-64" />
+        </section>
+      );
+    }
     const returnTo = `${location.pathname}${location.search}${location.hash}`;
     const targetApp = requiredApp ?? getCurrentAppKey();
     if (!isNativePlatform() && isMultiDomainRoutingEnabled() && targetApp !== "guest") {

@@ -1,20 +1,56 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.verifyEmailOtp = exports.requestEmailOtp = void 0;
+exports.verifyMobileOtp = exports.requestMobileOtp = exports.verifyEmailOtp = exports.requestEmailOtp = void 0;
 const auth_1 = require("firebase-admin/auth");
 const firestore_1 = require("firebase-admin/firestore");
-const params_1 = require("firebase-functions/params");
 const https_1 = require("firebase-functions/https");
 const node_crypto_1 = require("node:crypto");
 const zod_1 = require("zod");
 const sessionHandoff_js_1 = require("./auth/sessionHandoff.js");
 const rolePolicy_js_1 = require("./auth/rolePolicy.js");
-const brevoApiKey = (0, params_1.defineSecret)("BREVO_API_KEY");
+const environmentSafety_js_1 = require("./environmentSafety.js");
+const email_js_1 = require("./email.js");
+const secrets_js_1 = require("./notifications/secrets.js");
+const whatsappProvider_js_1 = require("./notifications/whatsappProvider.js");
 const superAdminEmail = (process.env.SUPER_ADMIN_BOOTSTRAP_EMAIL ?? "superadmin@stayco.app")
     .trim()
     .toLowerCase();
 const emailSchema = zod_1.z.object({ email: zod_1.z.string().trim().email().max(254) }).strict();
-const verifySchema = emailSchema.extend({ code: zod_1.z.string().trim().regex(/^\d{6}$/) }).strict();
+const verifyRoutingFields = {
+    requestedApp: zod_1.z.enum(["guest", "host", "admin", "support"]).nullable().optional(),
+    redirectPath: zod_1.z.string().max(1024).nullable().optional(),
+    currentOrigin: zod_1.z.string().max(512).nullable().optional(),
+};
+const verifySchema = emailSchema
+    .extend({
+    code: zod_1.z
+        .string()
+        .trim()
+        .regex(/^\d{6}$/),
+    ...verifyRoutingFields,
+})
+    .strict();
+const mobileSchema = zod_1.z
+    .object({
+    phone: zod_1.z
+        .string()
+        .trim()
+        .min(8)
+        .max(20)
+        .refine((value) => (0, whatsappProvider_js_1.normalizePhoneNumber)(value) !== null, {
+        message: "Enter a valid mobile number with its country code.",
+    }),
+})
+    .strict();
+const verifyMobileSchema = mobileSchema
+    .extend({
+    code: zod_1.z
+        .string()
+        .trim()
+        .regex(/^\d{6}$/),
+    ...verifyRoutingFields,
+})
+    .strict();
 const challengeLifetimeMs = 10 * 60000;
 const resendCooldownMs = 60000;
 const maxAttempts = 5;
@@ -60,7 +96,7 @@ async function ensureStaffRecordId(uid) {
     });
 }
 async function sendOtpEmail(email, code) {
-    const apiKey = brevoApiKey.value();
+    const apiKey = secrets_js_1.brevoApiKey.value().trim();
     if (!apiKey)
         throw new https_1.HttpsError("failed-precondition", "Email OTP is not configured yet.");
     const response = await fetch("https://api.brevo.com/v3/smtp/email", {
@@ -75,17 +111,136 @@ async function sendOtpEmail(email, code) {
             tags: ["stayco-auth-otp"],
         }),
     });
-    if (!response.ok)
-        throw new https_1.HttpsError("unavailable", "We could not send the verification code.");
+    if (!response.ok) {
+        const providerError = await response.json().catch(() => null);
+        const explanation = (0, email_js_1.brevoFailure)(response.status, providerError);
+        console.error("[AuthOTP] Brevo email delivery failed", {
+            status: response.status,
+            reason: explanation,
+            providerCode: providerError && typeof providerError === "object" && "code" in providerError
+                ? String(providerError.code)
+                : undefined,
+        });
+        if (response.status === 429) {
+            throw new https_1.HttpsError("resource-exhausted", "Too many verification emails were requested. Please wait a minute and try again.");
+        }
+        throw new https_1.HttpsError("unavailable", "We could not send the email verification code right now. Try Mobile OTP or Google sign-in, or try again shortly.");
+    }
 }
-exports.requestEmailOtp = (0, https_1.onCall)({ region: "asia-south1", secrets: [brevoApiKey], timeoutSeconds: 30, maxInstances: 5 }, async (request) => {
-    const parsed = emailSchema.safeParse(request.data);
-    if (!parsed.success)
-        throw new https_1.HttpsError("invalid-argument", "Enter a valid email address.");
-    const email = normalizedEmail(parsed.data.email);
+async function sendOtpSmsOrWhatsApp(phone, code) {
+    const msg91Key = process.env.MSG91_AUTH_KEY?.trim() || "";
+    const msg91TemplateId = process.env.MSG91_OTP_TEMPLATE_ID?.trim() || process.env.MSG91_FLOW_ID?.trim() || "";
+    const msg91SenderId = process.env.MSG91_SENDER_ID?.trim() || "STAYCO";
+    if (msg91Key && msg91TemplateId) {
+        const response = await fetch("https://control.msg91.com/api/v5/flow", {
+            method: "POST",
+            signal: AbortSignal.timeout(15000),
+            headers: {
+                authkey: msg91Key,
+                "Content-Type": "application/json",
+                Accept: "application/json",
+            },
+            body: JSON.stringify({
+                template_id: msg91TemplateId,
+                sender: msg91SenderId,
+                short_url: "0",
+                recipients: [
+                    {
+                        mobiles: phone.replace(/^\+/, ""),
+                        otp: code,
+                        number: code,
+                        var1: code,
+                    },
+                ],
+            }),
+        });
+        const result = (await response.json().catch(() => null));
+        if (response.ok && result?.type === "success") {
+            return "sms";
+        }
+        console.error("[AuthOTP] MSG91 SMS OTP failed", {
+            status: response.status,
+            type: result?.type,
+            message: result?.message,
+        });
+        if (response.status === 429) {
+            throw new https_1.HttpsError("resource-exhausted", "Too many mobile OTP requests. Please wait a minute and try again.");
+        }
+        throw new https_1.HttpsError("unavailable", "We could not send the SMS verification code right now. Please try again shortly.");
+    }
+    const twilioSid = process.env.TWILIO_ACCOUNT_SID?.trim() || "";
+    const twilioToken = process.env.TWILIO_AUTH_TOKEN?.trim() || "";
+    const twilioFrom = process.env.TWILIO_FROM_NUMBER?.trim() || "";
+    if (twilioSid && twilioToken && twilioFrom) {
+        const form = new URLSearchParams({
+            From: twilioFrom.replace(/^whatsapp:/, ""),
+            To: phone.replace(/^whatsapp:/, ""),
+            Body: `Your StayCo verification code is ${code}. It expires in 10 minutes.`,
+        });
+        const response = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${twilioSid}/Messages.json`, {
+            method: "POST",
+            signal: AbortSignal.timeout(15000),
+            headers: {
+                Authorization: `Basic ${Buffer.from(`${twilioSid}:${twilioToken}`).toString("base64")}`,
+                "Content-Type": "application/x-www-form-urlencoded",
+            },
+            body: form.toString(),
+        });
+        const result = (await response.json().catch(() => null));
+        if (response.ok && result?.sid) {
+            return "sms";
+        }
+        console.error("[AuthOTP] Twilio SMS OTP failed", {
+            status: response.status,
+            providerCode: result?.code,
+            message: result?.message,
+        });
+        if (response.status === 429) {
+            throw new https_1.HttpsError("resource-exhausted", "Too many mobile OTP requests. Please wait a minute and try again.");
+        }
+        throw new https_1.HttpsError("unavailable", "We could not send the SMS verification code right now. Please try again shortly.");
+    }
+    const aisensyKey = secrets_js_1.aisensyApiKey.value().trim();
+    const aisensyOtpCampaign = process.env.AISENSY_OTP_CAMPAIGN?.trim() || "";
+    if (aisensyKey && aisensyOtpCampaign) {
+        const response = await fetch("https://backend.aisensy.com/campaign/t1/api/v2", {
+            method: "POST",
+            signal: AbortSignal.timeout(15000),
+            headers: { "Content-Type": "application/json", Accept: "application/json" },
+            body: JSON.stringify({
+                apiKey: aisensyKey,
+                campaignName: aisensyOtpCampaign,
+                destination: phone.replace(/^\+/, ""),
+                userName: "StayCo Guest",
+                source: "StayCo Auth OTP",
+                templateParams: [code],
+                tags: ["stayco-auth-otp"],
+            }),
+        });
+        const result = (await response.json().catch(() => null));
+        const isSuccess = response.ok &&
+            (result?.success === true ||
+                result?.success === "true" ||
+                Boolean(result?.submitted_message_id)) &&
+            result?.status !== "error";
+        if (isSuccess) {
+            return "whatsapp";
+        }
+        console.error("[AuthOTP] AiSensy WhatsApp OTP failed", {
+            status: response.status,
+            message: result?.errorMessage || result?.message,
+        });
+        if (response.status === 429) {
+            throw new https_1.HttpsError("resource-exhausted", "Too many verification requests. Please wait a minute and try again.");
+        }
+        throw new https_1.HttpsError("unavailable", "We could not send the mobile verification code right now. Please try again shortly.");
+    }
+    throw new https_1.HttpsError("failed-precondition", "Mobile OTP gateway is not configured yet.");
+}
+async function createAndStoreOtpChallenge(params) {
     const db = (0, firestore_1.getFirestore)();
-    const ref = db.doc(`emailOtpChallenges/${challengeId(email)}`);
-    const rateRef = db.doc(`emailOtpRateLimits/${rateLimitId(clientId(request))}`);
+    const ref = db.doc(`${params.challengeCollection}/${challengeId(params.identifier)}`);
+    const rateRef = db.doc(`${params.rateCollection}/${rateLimitId(params.ip)}`);
     const now = Date.now();
     const code = String((0, node_crypto_1.randomInt)(100000, 1000000));
     const salt = (0, node_crypto_1.randomBytes)(16).toString("hex");
@@ -100,12 +255,13 @@ exports.requestEmailOtp = (0, https_1.onCall)({ region: "asia-south1", secrets: 
         }
         const existing = await transaction.get(ref);
         const lastSentAtMs = Number(existing.data()?.lastSentAtMs ?? 0);
-        if (now - lastSentAtMs < resendCooldownMs)
+        if (now - lastSentAtMs < resendCooldownMs) {
             throw new https_1.HttpsError("resource-exhausted", "Wait one minute before requesting another code.");
+        }
         transaction.set(ref, {
-            email,
+            [params.identifierField]: params.identifier,
             salt,
-            codeHash: codeHash(email, salt, code),
+            codeHash: codeHash(params.identifier, salt, code),
             expiresAtMs: now + challengeLifetimeMs,
             lastSentAtMs: now,
             attempts: 0,
@@ -113,24 +269,11 @@ exports.requestEmailOtp = (0, https_1.onCall)({ region: "asia-south1", secrets: 
         });
         transaction.set(rateRef, { windowStartMs: windowStart, count: requestCount + 1, updatedAt: now }, { merge: true });
     });
-    try {
-        await sendOtpEmail(email, code);
-    }
-    catch (error) {
-        await ref.delete().catch(() => undefined);
-        if (error instanceof https_1.HttpsError)
-            throw error;
-        throw new https_1.HttpsError("unavailable", "We could not send the verification code.");
-    }
-    return { status: "sent" };
-});
-exports.verifyEmailOtp = (0, https_1.onCall)({ region: "asia-south1", timeoutSeconds: 30, maxInstances: 10 }, async (request) => {
-    const parsed = verifySchema.safeParse(request.data);
-    if (!parsed.success)
-        throw new https_1.HttpsError("invalid-argument", "Enter the six-digit code.");
-    const email = normalizedEmail(parsed.data.email);
+    return { ref, code };
+}
+async function verifyAndConsumeOtpChallenge(params) {
     const db = (0, firestore_1.getFirestore)();
-    const ref = db.doc(`emailOtpChallenges/${challengeId(email)}`);
+    const ref = db.doc(`${params.challengeCollection}/${challengeId(params.identifier)}`);
     const otpVerification = await db.runTransaction(async (transaction) => {
         const snapshot = await transaction.get(ref);
         const data = snapshot.data();
@@ -142,7 +285,7 @@ exports.verifyEmailOtp = (0, https_1.onCall)({ region: "asia-south1", timeoutSec
             return { ok: false, reason: "exhausted" };
         }
         const expected = Buffer.from(String(data.codeHash ?? ""), "hex");
-        const actual = Buffer.from(codeHash(email, String(data.salt ?? ""), parsed.data.code), "hex");
+        const actual = Buffer.from(codeHash(params.identifier, String(data.salt ?? ""), params.code), "hex");
         if (expected.length !== actual.length || !(0, node_crypto_1.timingSafeEqual)(expected, actual)) {
             transaction.update(ref, { attempts: attempts + 1 });
             return { ok: false, reason: "invalid" };
@@ -159,25 +302,24 @@ exports.verifyEmailOtp = (0, https_1.onCall)({ region: "asia-south1", timeoutSec
         }
         throw new https_1.HttpsError("permission-denied", "That code is not correct.");
     }
-    const auth = (0, auth_1.getAuth)();
-    let account;
-    let isNewUser = false;
-    try {
-        account = await auth.getUserByEmail(email);
-    }
-    catch (error) {
-        if (error && typeof error === "object" && "code" in error && error.code === "auth/user-not-found") {
-            account = await auth.createUser({ email, emailVerified: true, displayName: email.split("@")[0] });
-            isNewUser = true;
-        }
-        else
-            throw error;
-    }
+}
+async function finalizeOtpSignIn(params) {
+    const { account, isNewUser, email, phoneNumber, requestedApp, redirectPath, currentOrigin } = params;
     if (account.disabled) {
         throw new https_1.HttpsError("permission-denied", "This account has been disabled.");
     }
+    const db = (0, firestore_1.getFirestore)();
+    const auth = (0, auth_1.getAuth)();
     const userRef = db.doc(`users/${account.uid}`);
-    const profile = await userRef.get();
+    const [profile, staffSnap] = await Promise.all([
+        userRef.get(),
+        db
+            .collection("propertyStaff")
+            .where("userId", "==", account.uid)
+            .where("status", "==", "active")
+            .limit(1)
+            .get(),
+    ]);
     const profileStatus = String(profile.data()?.status ?? "");
     if (profile.exists && (profileStatus === "disabled" || profileStatus === "suspended")) {
         throw new https_1.HttpsError("permission-denied", "This account has been suspended.");
@@ -185,43 +327,27 @@ exports.verifyEmailOtp = (0, https_1.onCall)({ region: "asia-south1", timeoutSec
     // The configured bootstrap account must be promoted even if another
     // Super Admin record already exists (for example from an earlier setup).
     // This keeps the production recovery account deterministic and idempotent.
-    const shouldBootstrapSuperAdmin = process.env.ALLOW_SUPER_ADMIN_BOOTSTRAP !== "false" &&
+    const normalizedTargetEmail = (email ?? account.email ?? "").trim().toLowerCase();
+    const shouldBootstrapSuperAdmin = Boolean(email) &&
+        process.env.ALLOW_SUPER_ADMIN_BOOTSTRAP !== "false" &&
         Boolean(superAdminEmail) &&
-        email === superAdminEmail;
-    const staffRecordId = shouldBootstrapSuperAdmin ? await ensureStaffRecordId(account.uid) : undefined;
-    console.info("OTP role bootstrap decision", {
-        configured: Boolean(superAdminEmail),
-        emailMatches: shouldBootstrapSuperAdmin,
-        accountExists: profile.exists,
-    });
+        normalizedTargetEmail === superAdminEmail;
+    const staffRecordId = shouldBootstrapSuperAdmin
+        ? await ensureStaffRecordId(account.uid)
+        : undefined;
+    if (email) {
+        console.info("OTP role bootstrap decision", {
+            configured: Boolean(superAdminEmail),
+            emailMatches: shouldBootstrapSuperAdmin,
+            accountExists: profile.exists,
+        });
+    }
     if (shouldBootstrapSuperAdmin) {
         await (0, sessionHandoff_js_1.syncUserClaims)(account.uid, { replaceStaffRole: "super_admin" });
         console.info("OTP role bootstrap applied", { uid: account.uid });
     }
-    await userRef.set({
-        email,
-        emailVerified: true,
-        displayName: account.displayName ?? email.split("@")[0],
-        photoURL: account.photoURL ?? null,
-        status: "active",
-        updatedAt: firestore_1.FieldValue.serverTimestamp(),
-        ...(!profile.exists
-            ? {
-                role: shouldBootstrapSuperAdmin ? "super_admin" : "guest",
-                ...(shouldBootstrapSuperAdmin ? { accountCategory: "staff", staffRecordId } : {}),
-                profileComplete: false,
-                createdAt: firestore_1.FieldValue.serverTimestamp(),
-            }
-            : shouldBootstrapSuperAdmin
-                ? { role: "super_admin", accountCategory: "staff", staffRecordId, profileComplete: true }
-                : {}),
-    }, { merge: true });
-    const staffSnap = await db
-        .collection("propertyStaff")
-        .where("userId", "==", account.uid)
-        .where("status", "==", "active")
-        .limit(1)
-        .get();
+    const fallbackDisplayName = account.displayName ??
+        (email ? email.split("@")[0] : phoneNumber ? `Guest ${phoneNumber.slice(-4)}` : "Guest");
     const rawUserRoles = shouldBootstrapSuperAdmin
         ? ["super_admin"]
         : [
@@ -236,10 +362,230 @@ exports.verifyEmailOtp = (0, https_1.onCall)({ region: "asia-south1", timeoutSec
         includeGuest: !shouldBootstrapSuperAdmin,
     });
     const userRole = (0, rolePolicy_js_1.resolvePrimaryRole)(userRoles);
+    const staffRole = userRoles.find((r) => (0, rolePolicy_js_1.isStaffRoleName)(r));
+    let configuredPermissions = null;
+    if (staffRole && staffRole !== "super_admin") {
+        const roleDef = await db.doc(`roleDefinitions/${staffRole}`).get();
+        if (Array.isArray(roleDef.data()?.permissions)) {
+            configuredPermissions = roleDef.data().permissions;
+        }
+    }
+    const permissions = (0, rolePolicy_js_1.effectiveStaffPermissions)(userRoles, configuredPermissions);
+    const authorizedApps = (0, rolePolicy_js_1.authorizedAppsForRoles)(userRoles, permissions);
+    const primaryApp = (0, rolePolicy_js_1.primaryAppForUser)(authorizedApps);
+    const appOrigins = (0, environmentSafety_js_1.configuredAppOrigins)();
+    const defaultDestination = (0, rolePolicy_js_1.resolveDestinationForUser)({
+        authorizedApps,
+        primaryApp,
+        appOrigins,
+        requestedApp: requestedApp ?? null,
+        requestedPath: redirectPath ?? null,
+    });
+    const callerOrigin = currentOrigin?.trim() || "";
+    const shouldIssueHandoff = Boolean(callerOrigin) &&
+        defaultDestination.origin !== callerOrigin &&
+        (0, environmentSafety_js_1.isAllowedAppOrigin)(defaultDestination.origin);
+    const [, token, handoff] = await Promise.all([
+        userRef.set({
+            ...(email ? { email, emailVerified: true } : {}),
+            ...(phoneNumber ? { mobileNumber: phoneNumber } : {}),
+            displayName: fallbackDisplayName,
+            photoURL: account.photoURL ?? null,
+            status: "active",
+            updatedAt: firestore_1.FieldValue.serverTimestamp(),
+            ...(!profile.exists
+                ? {
+                    role: shouldBootstrapSuperAdmin ? "super_admin" : "guest",
+                    ...(shouldBootstrapSuperAdmin ? { accountCategory: "staff", staffRecordId } : {}),
+                    profileComplete: false,
+                    createdAt: firestore_1.FieldValue.serverTimestamp(),
+                }
+                : shouldBootstrapSuperAdmin
+                    ? {
+                        role: "super_admin",
+                        accountCategory: "staff",
+                        staffRecordId,
+                        profileComplete: true,
+                    }
+                    : {}),
+        }, { merge: true }),
+        auth.createCustomToken(account.uid, { role: userRole, roles: userRoles }),
+        shouldIssueHandoff
+            ? (0, sessionHandoff_js_1.issueHandoffRecord)({
+                uid: account.uid,
+                authorizedApps,
+                roles: userRoles,
+                targetApp: defaultDestination.app,
+                redirectPath: defaultDestination.path,
+            })
+            : Promise.resolve(null),
+    ]);
     return {
-        token: await auth.createCustomToken(account.uid, { role: userRole, roles: userRoles }),
+        token,
         isNewUser,
         role: userRole,
         roles: userRoles,
+        destination: {
+            app: defaultDestination.app,
+            origin: defaultDestination.origin,
+            path: defaultDestination.path,
+            ...(handoff ? { callbackUrl: handoff.callbackUrl } : {}),
+        },
     };
+}
+exports.requestEmailOtp = (0, https_1.onCall)({ region: "asia-south1", secrets: [secrets_js_1.brevoApiKey], timeoutSeconds: 30, maxInstances: 5 }, async (request) => {
+    const parsed = emailSchema.safeParse(request.data);
+    if (!parsed.success)
+        throw new https_1.HttpsError("invalid-argument", "Enter a valid email address.");
+    const email = normalizedEmail(parsed.data.email);
+    const { ref, code } = await createAndStoreOtpChallenge({
+        challengeCollection: "emailOtpChallenges",
+        rateCollection: "emailOtpRateLimits",
+        identifierField: "email",
+        identifier: email,
+        ip: clientId(request),
+    });
+    try {
+        await sendOtpEmail(email, code);
+    }
+    catch (error) {
+        await ref.delete().catch(() => undefined);
+        if (error instanceof https_1.HttpsError)
+            throw error;
+        console.error("[AuthOTP] Unexpected error sending OTP email", {
+            name: error instanceof Error ? error.name : typeof error,
+            message: error instanceof Error ? error.message : String(error),
+        });
+        throw new https_1.HttpsError("unavailable", "We could not send the verification code.");
+    }
+    return { status: "sent", channel: "email" };
+});
+exports.verifyEmailOtp = (0, https_1.onCall)({ region: "asia-south1", memory: "512MiB", timeoutSeconds: 30, maxInstances: 10 }, async (request) => {
+    const parsed = verifySchema.safeParse(request.data);
+    if (!parsed.success)
+        throw new https_1.HttpsError("invalid-argument", "Enter the six-digit code.");
+    const email = normalizedEmail(parsed.data.email);
+    const auth = (0, auth_1.getAuth)();
+    const [, existingAccount] = await Promise.all([
+        verifyAndConsumeOtpChallenge({
+            challengeCollection: "emailOtpChallenges",
+            identifier: email,
+            code: parsed.data.code,
+        }),
+        auth.getUserByEmail(email).catch((error) => {
+            if (error &&
+                typeof error === "object" &&
+                "code" in error &&
+                error.code === "auth/user-not-found") {
+                return null;
+            }
+            throw error;
+        }),
+    ]);
+    let account;
+    let isNewUser = false;
+    if (existingAccount) {
+        account = existingAccount;
+    }
+    else {
+        account = await auth.createUser({
+            email,
+            emailVerified: true,
+            displayName: email.split("@")[0],
+        });
+        isNewUser = true;
+    }
+    const callerOrigin = parsed.data.currentOrigin?.trim() ||
+        (typeof request.rawRequest?.headers?.origin === "string"
+            ? request.rawRequest.headers.origin.trim()
+            : null);
+    return finalizeOtpSignIn({
+        account,
+        isNewUser,
+        email,
+        requestedApp: parsed.data.requestedApp ?? null,
+        redirectPath: parsed.data.redirectPath ?? null,
+        currentOrigin: callerOrigin,
+    });
+});
+exports.requestMobileOtp = (0, https_1.onCall)({ region: "asia-south1", secrets: [secrets_js_1.aisensyApiKey], timeoutSeconds: 30, maxInstances: 5 }, async (request) => {
+    const parsed = mobileSchema.safeParse(request.data);
+    if (!parsed.success) {
+        throw new https_1.HttpsError("invalid-argument", "Enter a valid mobile number with its country code, e.g. +91 98765 43210.");
+    }
+    const phone = (0, whatsappProvider_js_1.normalizePhoneNumber)(parsed.data.phone);
+    if (!phone) {
+        throw new https_1.HttpsError("invalid-argument", "Enter a valid mobile number with its country code.");
+    }
+    const { ref, code } = await createAndStoreOtpChallenge({
+        challengeCollection: "mobileOtpChallenges",
+        rateCollection: "mobileOtpRateLimits",
+        identifierField: "phone",
+        identifier: phone,
+        ip: clientId(request),
+    });
+    try {
+        const channel = await sendOtpSmsOrWhatsApp(phone, code);
+        return { status: "sent", channel };
+    }
+    catch (error) {
+        await ref.delete().catch(() => undefined);
+        if (error instanceof https_1.HttpsError)
+            throw error;
+        console.error("[AuthOTP] Unexpected error sending mobile OTP", {
+            name: error instanceof Error ? error.name : typeof error,
+            message: error instanceof Error ? error.message : String(error),
+        });
+        throw new https_1.HttpsError("unavailable", "We could not send the mobile verification code.");
+    }
+});
+exports.verifyMobileOtp = (0, https_1.onCall)({ region: "asia-south1", memory: "512MiB", timeoutSeconds: 30, maxInstances: 10 }, async (request) => {
+    const parsed = verifyMobileSchema.safeParse(request.data);
+    if (!parsed.success)
+        throw new https_1.HttpsError("invalid-argument", "Enter the six-digit code.");
+    const phone = (0, whatsappProvider_js_1.normalizePhoneNumber)(parsed.data.phone);
+    if (!phone) {
+        throw new https_1.HttpsError("invalid-argument", "Enter a valid mobile number with its country code.");
+    }
+    const auth = (0, auth_1.getAuth)();
+    const [, existingAccount] = await Promise.all([
+        verifyAndConsumeOtpChallenge({
+            challengeCollection: "mobileOtpChallenges",
+            identifier: phone,
+            code: parsed.data.code,
+        }),
+        auth.getUserByPhoneNumber(phone).catch((error) => {
+            if (error &&
+                typeof error === "object" &&
+                "code" in error &&
+                error.code === "auth/user-not-found") {
+                return null;
+            }
+            throw error;
+        }),
+    ]);
+    let account;
+    let isNewUser = false;
+    if (existingAccount) {
+        account = existingAccount;
+    }
+    else {
+        account = await auth.createUser({
+            phoneNumber: phone,
+            displayName: `Guest ${phone.slice(-4)}`,
+        });
+        isNewUser = true;
+    }
+    const callerOrigin = parsed.data.currentOrigin?.trim() ||
+        (typeof request.rawRequest?.headers?.origin === "string"
+            ? request.rawRequest.headers.origin.trim()
+            : null);
+    return finalizeOtpSignIn({
+        account,
+        isNewUser,
+        phoneNumber: phone,
+        requestedApp: parsed.data.requestedApp ?? null,
+        redirectPath: parsed.data.redirectPath ?? null,
+        currentOrigin: callerOrigin,
+    });
 });

@@ -40,7 +40,7 @@ export default function SearchMap({
             className="focus-ring flex items-center gap-2 rounded text-[var(--color-navy)]"
           >
             <img
-              src="/brand/StayCo-transparent.png"
+              src="/brand/StayCo-no-tagline.svg"
               alt="StayCo"
               className="block h-11 w-auto max-w-[190px] shrink-0 object-contain"
             />
@@ -103,7 +103,9 @@ export default function SearchMap({
                   </span>
                   <span className="mt-1 block text-xs">{property.location}</span>
                   <span className="mt-2 block text-sm font-semibold">
-                    From {formatINR(withCommission(property.pricePerNight, property.serviceFeePercent))} / night
+                    From{" "}
+                    {formatINR(withCommission(property.pricePerNight, property.serviceFeePercent))}{" "}
+                    / night
                   </span>
                 </span>
               </button>

@@ -11,49 +11,130 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  verify:
-    name: Typecheck, Tests & Build
+  detect-changes:
+    name: Detect Impacted Applications
+    runs-on: ubuntu-latest
+    outputs:
+      shared: ${{ steps.filter.outputs.shared }}
+      guest: ${{ steps.filter.outputs.guest }}
+      host: ${{ steps.filter.outputs.host }}
+      admin: ${{ steps.filter.outputs.admin }}
+      support: ${{ steps.filter.outputs.support }}
+      functions: ${{ steps.filter.outputs.functions }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - id: filter
+        shell: bash
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ] && [ "$(git rev-list --count HEAD)" -lt 2 ]; then
+            echo "shared=true" >> "$GITHUB_OUTPUT"
+            echo "guest=true" >> "$GITHUB_OUTPUT"
+            echo "host=true" >> "$GITHUB_OUTPUT"
+            echo "admin=true" >> "$GITHUB_OUTPUT"
+            echo "support=true" >> "$GITHUB_OUTPUT"
+            echo "functions=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          BASE_REF="${{ github.event.pull_request.base.sha }}"
+          if [ -z "$BASE_REF" ]; then BASE_REF="HEAD~1"; fi
+          CHANGED=$(git diff --name-only "$BASE_REF" HEAD || true)
+          shared=false; guest=false; host=false; admin=false; support=false; functions=false
+          while IFS= read -r f; do
+            case "$f" in
+              apps/guest-web/*|src/apps/guestRouter.tsx|src/pages/HomePage.tsx|src/pages/SearchPage.tsx|src/pages/PropertyPage.tsx|src/pages/CheckoutPage.tsx|src/pages/Account*) guest=true ;;
+              apps/host-web/*|src/apps/hostRouter.tsx|src/pages/Owner*|src/pages/Host*|src/pages/PropertyStaffPage.tsx) host=true ;;
+              apps/admin-web/*|src/apps/adminRouter.tsx|src/pages/Admin*|src/pages/RoleManagementPage.tsx) admin=true ;;
+              apps/support-web/*|src/apps/supportRouter.tsx|src/pages/SupportDashboardPage.tsx|src/layouts/SupportLayout.tsx) support=true ;;
+              functions/*|firestore.rules|storage.rules) functions=true ;;
+              src/*|package.json|pnpm-lock.yaml|vite.config.ts|.github/workflows/ci.yml) shared=true ;;
+            esac
+          done <<< "$CHANGED"
+          if [ "$shared" = "true" ] || [ -z "$CHANGED" ]; then
+            guest=true; host=true; admin=true; support=true
+          fi
+          echo "shared=$shared" >> "$GITHUB_OUTPUT"
+          echo "guest=$guest" >> "$GITHUB_OUTPUT"
+          echo "host=$host" >> "$GITHUB_OUTPUT"
+          echo "admin=$admin" >> "$GITHUB_OUTPUT"
+          echo "support=$support" >> "$GITHUB_OUTPUT"
+          echo "functions=$functions" >> "$GITHUB_OUTPUT"
+
+  verify-core:
+    name: Typecheck, Format, Unit & Backend Checks
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
         with:
           version: 10.34.3
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: "22"
           cache: "pnpm"
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Frontend TypeScript check
-        run: pnpm typecheck
-
-      - name: Backend Cloud Functions TypeScript build
-        run: pnpm --filter stayco-functions build
-
-      - name: Frontend unit tests
-        run: pnpm vitest run src --exclude src/services/firestore.rules.test.ts
-
-      - name: Backend unit tests
-        run: pnpm vitest run functions/tests
-
-      - name: Node workflow & email contract tests
-        env:
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm --filter stayco-functions build
+      - run: pnpm vitest run src --exclude src/services/firestore.rules.test.ts
+      - run: pnpm vitest run functions/tests
+      - env:
           GCLOUD_PROJECT: stayo-staging
           APP_BASE_URL: https://stayo-staging.web.app
         run: node --test functions/tests/*.test.mjs
 
-      - name: Validate staging production-mode bundle build
+  build-web-app:
+    name: Build & Verify Web App (${{ matrix.app }})
+    needs: [detect-changes, verify-core]
+    if: needs.detect-changes.outputs[matrix.app] == 'true' || needs.detect-changes.outputs.shared == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [guest, host, admin, support]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.3
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+      - run: pnpm install --frozen-lockfile
+      - name: Build ${{ matrix.app }} independent output
         env:
           VITE_FIREBASE_API_KEY: demo-api-key
           VITE_FIREBASE_AUTH_DOMAIN: stayo-staging.firebaseapp.com
           VITE_FIREBASE_PROJECT_ID: stayo-staging
           VITE_RAZORPAY_KEY_ID: rzp_test_placeholder
-        run: pnpm build:staging
+        run: pnpm build:${{ matrix.app }}
+      - name: Verify built output artifacts
+        run: |
+          test -f "dist/${{ matrix.app }}-web/index.html"
+          ls -lh "dist/${{ matrix.app }}-web/assets"
+
+  verify-e2e-multi-app:
+    name: Playwright Multi-App & Performance Smoke
+    needs: [detect-changes, build-web-app]
+    if: always() && (needs.build-web-app.result == 'success' || needs.build-web-app.result == 'skipped') && needs.verify-core.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.34.3
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install chromium
+      - env:
+          VITE_FIREBASE_API_KEY: demo-api-key
+          VITE_FIREBASE_AUTH_DOMAIN: stayo-staging.firebaseapp.com
+          VITE_FIREBASE_PROJECT_ID: stayo-staging
+          VITE_RAZORPAY_KEY_ID: rzp_test_placeholder
+        run: pnpm build:web:staging
+      - run: pnpm exec playwright test e2e/multi-app-separation.spec.ts

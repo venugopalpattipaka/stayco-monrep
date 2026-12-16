@@ -2,7 +2,21 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { AlertCircle, Loader2 } from "lucide-react";
 import { exchangeCrossDomainHandoff } from "@/services/sessionService";
-import { buildEntryLoginUrl } from "@/lib/domainConfig";
+import { buildEntryLoginUrl, getCurrentAppKey } from "@/lib/domainConfig";
+
+function preloadTargetPortalRoutes(appKey: ReturnType<typeof getCurrentAppKey>) {
+  const buildRole = import.meta.env.VITE_APP_ROLE || "all";
+  if ((buildRole === "host" || buildRole === "all") && appKey === "host") {
+    void import("@/features/auth/OwnerRoute");
+    void import("@/pages/OwnerDashboardPage");
+  } else if ((buildRole === "admin" || buildRole === "all") && appKey === "admin") {
+    void import("@/features/auth/AdminRoute");
+    void import("@/pages/AdminPage");
+  } else if ((buildRole === "support" || buildRole === "all") && appKey === "support") {
+    void import("@/features/auth/SupportRoute");
+    void import("@/pages/SupportDashboardPage");
+  }
+}
 
 export function AuthCallbackPage() {
   const [params] = useSearchParams();
@@ -16,6 +30,8 @@ export function AuthCallbackPage() {
       setError("Missing or invalid sign-in handoff code.");
       return;
     }
+
+    preloadTargetPortalRoutes(getCurrentAppKey());
 
     void exchangeCrossDomainHandoff(handoff)
       .then((res) => {

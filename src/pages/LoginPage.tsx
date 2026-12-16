@@ -1,8 +1,9 @@
 import { useAuth } from "@/features/auth/AuthProvider";
-import { isGoogleAuthEnabled, isPhoneAuthEnabled } from "@/lib/firebase";
+import { isGoogleAuthEnabled } from "@/lib/firebase";
 import { isStaffRole, staffRoles, isCustomStaffRole } from "@/lib/roles";
 import {
   getCurrentAppKey,
+  getCurrentOrigin,
   isMultiDomainRoutingEnabled,
   sanitizeRedirectPath,
   type AppKey,
@@ -10,15 +11,16 @@ import {
 import { resolvePostLoginTarget } from "@/lib/postLoginRouting";
 import { navigateToApplication, resolveServerAuthorizedSession } from "@/services/sessionService";
 import { isNativePlatform } from "@/platform";
+import { setSigningOut } from "@/lib/signOutState";
 import type { UserRole } from "@/types/firestore";
 import {
   confirmPhoneSignUp,
+  consumePendingOtpDestination,
   readableAuthError,
   resetPhoneVerifier,
   sendEmailOtp,
   sendPhoneSignUpCode,
   signInWithGoogle,
-  subscribePhoneVerificationPrompt,
   verifyEmailOtp,
 } from "@/services/authService";
 import {
@@ -31,7 +33,7 @@ import {
   Mail,
   Phone,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { SUBSCRIPTION_PLANS } from "@/services/subscriptionPlans";
@@ -89,7 +91,8 @@ export function LoginPage() {
   const [phoneMode, setPhoneMode] = useState(false);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
-  const [needsCaptchaCheck, setNeedsCaptchaCheck] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
+  const navigationStartedRef = useRef(false);
   const planParam = params.get("plan");
   const cycleParam = params.get("cycle") || "monthly";
   const selectedPlanConfig = planParam && (SUBSCRIPTION_PLANS as any)[planParam];
@@ -126,6 +129,29 @@ export function LoginPage() {
       return isHostCapable ? "/host/dashboard" : "/";
     }
 
+    if (currentApp === "admin") {
+      if (
+        safeRequestedRedirect &&
+        (safeRequestedRedirect === "/" || safeRequestedRedirect.startsWith("/admin"))
+      ) {
+        return safeRequestedRedirect;
+      }
+      return "/admin";
+    }
+
+    if (currentApp === "support") {
+      if (
+        safeRequestedRedirect &&
+        (safeRequestedRedirect === "/" ||
+          safeRequestedRedirect.startsWith("/tickets") ||
+          safeRequestedRedirect.startsWith("/bookings") ||
+          safeRequestedRedirect.startsWith("/admin/support"))
+      ) {
+        return safeRequestedRedirect;
+      }
+      return "/";
+    }
+
     if (
       safeRequestedRedirect &&
       !safeRequestedRedirect.startsWith("/admin") &&
@@ -139,6 +165,8 @@ export function LoginPage() {
   };
 
   const completeNavigation = async (hintRoles?: readonly UserRole[]) => {
+    if (navigationStartedRef.current) return;
+    navigationStartedRef.current = true;
     const effectiveRoles = hintRoles && hintRoles.length ? hintRoles : roles;
     if (isNativePlatform()) {
       const nativePath = resolveNativeAppPath(
@@ -150,10 +178,17 @@ export function LoginPage() {
     }
     if (isMultiDomainRoutingEnabled()) {
       try {
+        const currentOrigin = getCurrentOrigin();
         const serverSession = await resolveServerAuthorizedSession({
           requestedApp: requestedAppParam,
           redirectPath: requestedRedirect,
+          currentOrigin,
+          issueHandoffIfCrossOrigin: true,
         });
+        if (serverSession?.handoff?.callbackUrl) {
+          window.location.assign(serverSession.handoff.callbackUrl);
+          return;
+        }
         if (serverSession?.defaultDestination) {
           await navigateToApplication(
             serverSession.defaultDestination.app,
@@ -177,6 +212,10 @@ export function LoginPage() {
   };
 
   useEffect(() => {
+    setSigningOut(false);
+  }, []);
+
+  useEffect(() => {
     if (user && !isLoading) {
       if (isNativePlatform()) {
         navigate(resolveNativeAppPath(roles, authorizedApps), { replace: true });
@@ -189,9 +228,15 @@ export function LoginPage() {
   }, [fallbackTarget.path, isLoading, navigate, user]);
 
   useEffect(() => {
-    const unsubscribe = subscribePhoneVerificationPrompt?.(setNeedsCaptchaCheck);
+    if (resendCooldown <= 0) return;
+    const timer = window.setInterval(() => {
+      setResendCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [resendCooldown]);
+
+  useEffect(() => {
     return () => {
-      unsubscribe?.();
       resetPhoneVerifier?.("phone-recaptcha");
     };
   }, []);
@@ -229,11 +274,9 @@ export function LoginPage() {
     try {
       if (step === "identifier") {
         if (usingPhone) {
-          if (!isPhoneAuthEnabled) throw new Error("Mobile sign-in is not enabled yet.");
-          const phoneOutcome = await sendPhoneSignUpCode(
-            normalizePhoneNumber(value),
-            "phone-recaptcha",
-          );
+          const normalizedPhone = normalizePhoneNumber(value);
+          const phoneOutcome = await sendPhoneSignUpCode(normalizedPhone, "phone-recaptcha");
+          setIdentifier(normalizedPhone);
           if (phoneOutcome === "auto_signed_in") {
             toast.success("Welcome back! Signed in successfully.");
             await completeNavigation();
@@ -244,19 +287,55 @@ export function LoginPage() {
           await sendEmailOtp(value);
           setPhoneMode(false);
         }
+        setResendCooldown(60);
         setStep("code");
         toast.success(
           usingPhone
-            ? "Verification code sent to your mobile phone."
+            ? "Verification code sent to your mobile."
             : "Verification code sent to your email inbox.",
         );
       } else if (usingPhone) {
+        // Prevent AuthProvider onIdTokenChanged effect from firing duplicate navigation while handling OTP destination
+        navigationStartedRef.current = true;
+        const multiDomain = !isNativePlatform() && isMultiDomainRoutingEnabled();
         await confirmPhoneSignUp(code);
+        const destination = consumePendingOtpDestination?.();
         toast.success("Welcome back! Signed in successfully.");
-        await completeNavigation();
+        if (multiDomain && destination?.callbackUrl) {
+          window.location.assign(destination.callbackUrl);
+          return;
+        }
+        if (multiDomain && destination && destination.origin === getCurrentOrigin()) {
+          navigate(destination.path || "/", { replace: true });
+          return;
+        }
+        navigationStartedRef.current = false;
+        await completeNavigation(
+          destination?.app === "host"
+            ? ["owner"]
+            : destination?.app === "admin"
+              ? ["super_admin"]
+              : destination?.app === "support"
+                ? ["support_agent"]
+                : undefined,
+        );
       } else {
+        navigationStartedRef.current = true;
+        const multiDomain = !isNativePlatform() && isMultiDomainRoutingEnabled();
         const res = await verifyEmailOtp(value, code);
+        const destination =
+          (res as { destination?: ReturnType<typeof consumePendingOtpDestination> }).destination ??
+          consumePendingOtpDestination?.();
         toast.success("Welcome back! Signed in successfully.");
+        if (multiDomain && destination?.callbackUrl) {
+          window.location.assign(destination.callbackUrl);
+          return;
+        }
+        if (multiDomain && destination && destination.origin === getCurrentOrigin()) {
+          navigate(destination.path || "/", { replace: true });
+          return;
+        }
+        navigationStartedRef.current = false;
         const resRoles = Array.isArray((res as { roles?: unknown }).roles)
           ? (res as { roles: UserRole[] }).roles
           : res?.role
@@ -265,6 +344,7 @@ export function LoginPage() {
         await completeNavigation(resRoles);
       }
     } catch (reason) {
+      navigationStartedRef.current = false;
       if (reason instanceof Error && reason.message === "Verification was cancelled.") {
         return;
       }
@@ -284,12 +364,21 @@ export function LoginPage() {
     const usingPhone = phoneMode || looksLikePhone(value);
     try {
       if (usingPhone) {
-        await sendPhoneSignUpCode(normalizePhoneNumber(value), "phone-recaptcha");
-        toast.success("New verification code sent to your phone.");
+        const phoneOutcome = await sendPhoneSignUpCode(
+          normalizePhoneNumber(value),
+          "phone-recaptcha",
+        );
+        if (phoneOutcome === "auto_signed_in") {
+          toast.success("Welcome back! Signed in successfully.");
+          await completeNavigation();
+          return;
+        }
+        toast.success("New verification code sent to your mobile.");
       } else {
         await sendEmailOtp(value);
         toast.success("New verification code sent to your email.");
       }
+      setResendCooldown(60);
     } catch (reason) {
       if (reason instanceof Error && reason.message === "Verification was cancelled.") {
         return;
@@ -337,7 +426,7 @@ export function LoginPage() {
               aria-label="StayCo Home"
             >
               <img
-                src="/brand/StayCo-transparent.png"
+                src="/brand/StayCo-no-tagline.svg"
                 alt="StayCo"
                 className="h-8 w-auto object-contain"
               />
@@ -416,7 +505,7 @@ export function LoginPage() {
                     type="button"
                     onClick={() => {
                       resetPhoneVerifier?.("phone-recaptcha");
-                      setNeedsCaptchaCheck(false);
+                      setResendCooldown(0);
                       setAuthMethod("email");
                       setIdentifier("");
                       setCode("");
@@ -435,7 +524,7 @@ export function LoginPage() {
                     type="button"
                     onClick={() => {
                       resetPhoneVerifier?.("phone-recaptcha");
-                      setNeedsCaptchaCheck(false);
+                      setResendCooldown(0);
                       setAuthMethod("phone");
                       setIdentifier("");
                       setCode("");
@@ -553,6 +642,7 @@ export function LoginPage() {
                     type="text"
                     inputMode="numeric"
                     autoComplete="one-time-code"
+                    autoFocus
                     placeholder="••••••"
                     maxLength={6}
                     value={code}
@@ -565,27 +655,20 @@ export function LoginPage() {
                     <button
                       type="button"
                       onClick={() => void handleResendCode()}
-                      disabled={submitting}
-                      className="font-medium text-[#1b2e4b] outline-none hover:underline focus-visible:ring-1 focus-visible:ring-[#1b2e4b] disabled:opacity-50"
+                      disabled={submitting || resendCooldown > 0}
+                      className="font-medium text-[#1b2e4b] outline-none hover:underline focus-visible:ring-1 focus-visible:ring-[#1b2e4b] disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                      Didn't receive code? Resend
+                      {resendCooldown > 0
+                        ? `Resend in ${resendCooldown}s`
+                        : "Didn't receive code? Resend"}
                     </button>
                   </div>
                 </div>
               </>
             )}
 
-            {/* Security Check Fallback Prompt & Mount */}
-            {needsCaptchaCheck ? (
-              <div
-                role="status"
-                className="rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-2 text-xs text-amber-950"
-              >
-                Complete the <span className="font-semibold">I'm not a robot</span> check below to
-                send your SMS code.
-              </div>
-            ) : null}
-            <div id="phone-recaptcha" className="my-0.5 flex justify-center" />
+            {/* Invisible mount retained only for Firebase Phone Auth fallback when no server SMS/WhatsApp gateway is configured */}
+            <div id="phone-recaptcha" />
 
             {/* Error Alert Box */}
             {error ? (
@@ -630,7 +713,7 @@ export function LoginPage() {
               type="button"
               onClick={() => {
                 resetPhoneVerifier?.("phone-recaptcha");
-                setNeedsCaptchaCheck(false);
+                setResendCooldown(0);
                 setStep("identifier");
                 setCode("");
                 setError("");
@@ -661,8 +744,11 @@ export function LoginPage() {
                   try {
                     setError("");
                     setSubmitting(true);
-                    await signInWithGoogle();
-                    toast.success("Welcome back! Signed in with Google.");
+                    const signedInUser = await signInWithGoogle();
+                    if (signedInUser) {
+                      toast.success("Welcome back! Signed in with Google.");
+                      await completeNavigation();
+                    }
                   } catch (reason) {
                     const msg = readableAuthError(reason);
                     setError(msg);
@@ -743,7 +829,7 @@ export function AuthShell({
               aria-label="StayCo Home"
             >
               <img
-                src="/brand/StayCo-transparent.png"
+                src="/brand/StayCo-no-tagline.svg"
                 alt="StayCo"
                 className="h-8 w-auto object-contain"
               />

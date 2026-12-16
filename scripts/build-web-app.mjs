@@ -4,7 +4,7 @@ import path from "node:path";
 
 const VALID_APPS = ["guest-web", "host-web", "admin-web", "support-web"];
 const appArg = process.argv[2];
-const modeArg = process.argv[3] || "staging";
+const modeArg = process.argv[3] || process.env.STAYCO_BUILD_MODE || "staging";
 
 const targets = appArg === "all" ? VALID_APPS : [appArg];
 if (!appArg || targets.some((t) => !VALID_APPS.includes(t))) {

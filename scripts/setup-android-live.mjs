@@ -43,8 +43,9 @@ function detectLanIp() {
 
 function main() {
   const appArg = (getArg("app") || "guest").toLowerCase();
-  if (appArg !== "guest" && appArg !== "host") {
-    throw new Error(`Unsupported --app='${appArg}'. Expected 'guest' or 'host'.`);
+  const VALID_APPS = ["guest", "host", "admin", "support"];
+  if (!VALID_APPS.includes(appArg)) {
+    throw new Error(`Unsupported --app='${appArg}'. Expected one of: ${VALID_APPS.join(", ")}.`);
   }
   const port = getArg("port") || process.env.PORT || "8443";
   let serverUrl = getArg("url") || process.env.CAPACITOR_SERVER_URL || "";
@@ -79,10 +80,10 @@ function main() {
     });
   }
 
-  const gradleTask = appArg === "host" ? "assembleHostStagingDebug" : "assembleGuestStagingDebug";
-  const apkFlavorDir = appArg === "host" ? "hostStaging" : "guestStaging";
-  const apkFileName =
-    appArg === "host" ? "app-host-staging-debug.apk" : "app-guest-staging-debug.apk";
+  const capitalApp = appArg.charAt(0).toUpperCase() + appArg.slice(1);
+  const gradleTask = `assemble${capitalApp}StagingDebug`;
+  const apkFlavorDir = `${appArg}Staging`;
+  const apkFileName = `app-${appArg}-staging-debug.apk`;
 
   if (hasFlag("apk")) {
     const androidDir = path.resolve(process.cwd(), "android");

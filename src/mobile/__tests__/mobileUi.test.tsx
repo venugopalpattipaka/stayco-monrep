@@ -159,7 +159,7 @@ describe("Native Mobile UI vs Web Isolation", () => {
     expect(screen.queryByText(/Search stays, villas, farmhouses/i)).toBeNull();
   });
 
-  it("renders dedicated app-style MobileHomePage and category filtering on native mobile", () => {
+  it("renders dedicated app-style MobileHomePage and category filtering on native mobile", async () => {
     isNativeMock.mockReturnValue(true);
     renderWithProviders(
       <MobileAppShell>
@@ -167,7 +167,7 @@ describe("Native Mobile UI vs Web Isolation", () => {
       </MobileAppShell>,
     );
 
-    expect(screen.getByText(/Search stays, villas, farmhouses/i)).toBeTruthy();
+    expect(await screen.findByText(/Search stays, villas, farmhouses/i)).toBeTruthy();
     expect(screen.getByText("Neem Grove Pool Farmhouse")).toBeTruthy();
     expect(screen.getByText("Sea Breeze Villa")).toBeTruthy();
     expect(screen.getByRole("navigation", { name: "Mobile bottom navigation" })).toBeTruthy();

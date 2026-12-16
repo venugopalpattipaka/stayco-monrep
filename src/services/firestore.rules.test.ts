@@ -475,11 +475,27 @@ describe("Firestore access rules", () => {
           updatedAt: serverTimestamp(),
         }),
       );
-      await assertFails(
+      await assertSucceeds(
         setDoc(doc(ownerDb, "users", "push-user", "devices", "ios_admin"), {
           token: "apns-admin-token-1234567890",
           platform: "ios",
           appRole: "admin",
+          updatedAt: serverTimestamp(),
+        }),
+      );
+      await assertSucceeds(
+        setDoc(doc(ownerDb, "users", "push-user", "devices", "ios_support"), {
+          token: "apns-support-token-1234567890",
+          platform: "ios",
+          appRole: "support",
+          updatedAt: serverTimestamp(),
+        }),
+      );
+      await assertFails(
+        setDoc(doc(ownerDb, "users", "push-user", "devices", "ios_invalid"), {
+          token: "apns-invalid-token-1234567890",
+          platform: "ios",
+          appRole: "unknown_role",
           updatedAt: serverTimestamp(),
         }),
       );

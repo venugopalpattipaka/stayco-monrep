@@ -122,7 +122,7 @@ export function allowedAppOrigins(): Set<string> {
     set.add("https://www.stayco.app");
   }
   if (isLocalDevEnvironment()) {
-    for (const port of ["8443", "8444", "8445", "8446", "4173", "5173", "5000"]) {
+    for (const port of ["8443", "8444", "8445", "8446", "8447", "4173", "5173", "5000"]) {
       set.add(`http://localhost:${port}`);
       set.add(`http://127.0.0.1:${port}`);
     }

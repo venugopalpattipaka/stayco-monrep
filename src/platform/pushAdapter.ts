@@ -8,8 +8,8 @@ import { getPlatform, isNativePlatform } from "./runtime";
 let initializedForUser: string | null = null;
 const REGISTERED_TOKEN_KEY = "stayco_push_token";
 
-function getMobilePushAppRole(): "guest" | "host" {
-  return getCurrentAppKey() === "host" ? "host" : "guest";
+function getMobilePushAppRole(): "guest" | "host" | "admin" | "support" {
+  return getCurrentAppKey();
 }
 
 function getDeviceDocId(): string {

@@ -6,9 +6,12 @@ import { useAuth } from "@/features/auth/AuthProvider";
 import { isStaffRole } from "@/lib/roles";
 import { isNativePlatform } from "@/platform";
 import { useMobileAppIntegration } from "@/platform/useMobileAppIntegration";
-import { MobileAppShell } from "@/mobile/MobileAppShell";
-import { useLayoutEffect } from "react";
+import { lazy, Suspense, useLayoutEffect } from "react";
 import { Navigate, Outlet, useLocation } from "react-router-dom";
+
+const MobileAppShell = lazy(() =>
+  import("@/mobile/MobileAppShell").then((m) => ({ default: m.MobileAppShell })),
+);
 
 export function AppLayout() {
   const location = useLocation();
@@ -62,16 +65,18 @@ export function AppLayout() {
       <>
         <Seo />
         <WishlistIntentHandler />
-        <MobileAppShell>
-          {needsProfileCompletion ? (
-            <Navigate
-              to={`/account/profile?onboarding=1&redirect=${encodeURIComponent(returnTo)}`}
-              replace
-            />
-          ) : (
-            <Outlet />
-          )}
-        </MobileAppShell>
+        <Suspense fallback={<div className="min-h-screen bg-[var(--color-page)]" />}>
+          <MobileAppShell>
+            {needsProfileCompletion ? (
+              <Navigate
+                to={`/account/profile?onboarding=1&redirect=${encodeURIComponent(returnTo)}`}
+                replace
+              />
+            ) : (
+              <Outlet />
+            )}
+          </MobileAppShell>
+        </Suspense>
       </>
     );
   }

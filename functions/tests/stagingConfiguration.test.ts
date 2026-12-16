@@ -32,6 +32,7 @@ describe("staging secret scopes", () => {
       const notificationSecrets = ["AISENSY_API_KEY", "BREVO_API_KEY"];
       const expectedSecrets: Record<string, string[]> = {
         requestEmailOtp: ["BREVO_API_KEY"],
+        requestMobileOtp: ["AISENSY_API_KEY"],
         mediaUpload: ["R2_ACCESS_KEY_ID", "R2_ACCOUNT_ID", "R2_SECRET_ACCESS_KEY"],
         adminOperation: ["R2_ACCESS_KEY_ID", "R2_ACCOUNT_ID", "R2_SECRET_ACCESS_KEY"],
         deliverNotificationOutboxJob: notificationSecrets,
@@ -76,10 +77,12 @@ describe("staging secret scopes", () => {
       "exchangeAuthHandoff",
       "signOutSession",
       "deliverNotificationTask",
+      "requestMobileOtp",
+      "verifyMobileOtp",
     ]) {
       expect(functions).toHaveProperty(name);
     }
-    expect(count).toBe(69);
+    expect(count).toBe(71);
   }, 30000);
 });
 

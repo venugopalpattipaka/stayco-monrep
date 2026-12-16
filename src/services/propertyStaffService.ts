@@ -7,6 +7,7 @@ import {
   orderBy,
   limit,
 } from "firebase/firestore";
+import { getAuth } from "firebase/auth";
 import { firebaseFunctions, firestore } from "@/lib/firebase";
 import type {
   BookingApprovalAction,
@@ -76,6 +77,7 @@ export async function acceptInvitation(params: {
 }> {
   const fn = httpsCallable<typeof params, any>(getFunctions(), "acceptPropertyStaffInvitation");
   const res = await fn(params);
+  clearSupervisorPropertyCache();
   return res.data;
 }
 
@@ -87,6 +89,7 @@ export async function updateStaffStatus(params: {
 }): Promise<{ success: boolean; assignmentId: string; status: string }> {
   const fn = httpsCallable<typeof params, any>(getFunctions(), "updatePropertyStaffStatus");
   const res = await fn(params);
+  clearSupervisorPropertyCache();
   return res.data;
 }
 
@@ -148,7 +151,7 @@ export async function recordCheckOut(params: {
   return res.data;
 }
 
-export async function getSupervisorAssignedProperties(): Promise<{
+export type SupervisorAssignedPropertiesResult = {
   properties: Array<{
     id: string;
     title: string;
@@ -157,10 +160,68 @@ export async function getSupervisorAssignedProperties(): Promise<{
     units?: any[];
   }>;
   assignments: PropertyStaffDocument[];
-}> {
-  const fn = httpsCallable<unknown, any>(getFunctions(), "getSupervisorAssignedProperties");
-  const res = await fn({});
-  return res.data;
+};
+
+const SUPERVISOR_PROPS_CACHE_TTL_MS = 45_000;
+let cachedAssignedProps: {
+  uid: string;
+  expiresAtMs: number;
+  data: SupervisorAssignedPropertiesResult;
+} | null = null;
+let inFlightAssignedProps: {
+  uid: string;
+  promise: Promise<SupervisorAssignedPropertiesResult>;
+} | null = null;
+
+export function clearSupervisorPropertyCache() {
+  cachedAssignedProps = null;
+  inFlightAssignedProps = null;
+}
+
+export async function getSupervisorAssignedProperties(
+  options?: { forceRefresh?: boolean },
+): Promise<SupervisorAssignedPropertiesResult> {
+  const fns = getFunctions();
+  let uid = "anonymous";
+  try {
+    if (fns?.app) {
+      uid = getAuth(fns.app).currentUser?.uid ?? "anonymous";
+    }
+  } catch {
+    uid = "anonymous";
+  }
+  const now = Date.now();
+  if (
+    !options?.forceRefresh &&
+    cachedAssignedProps &&
+    cachedAssignedProps.uid === uid &&
+    cachedAssignedProps.expiresAtMs > now
+  ) {
+    return cachedAssignedProps.data;
+  }
+  if (!options?.forceRefresh && inFlightAssignedProps && inFlightAssignedProps.uid === uid) {
+    return inFlightAssignedProps.promise;
+  }
+
+  const fn = httpsCallable<unknown, any>(fns, "getSupervisorAssignedProperties");
+  const promise = fn({})
+    .then((res) => {
+      const data = res.data as SupervisorAssignedPropertiesResult;
+      cachedAssignedProps = {
+        uid,
+        expiresAtMs: Date.now() + SUPERVISOR_PROPS_CACHE_TTL_MS,
+        data,
+      };
+      return data;
+    })
+    .finally(() => {
+      if (inFlightAssignedProps?.uid === uid) {
+        inFlightAssignedProps = null;
+      }
+    });
+
+  inFlightAssignedProps = { uid, promise };
+  return promise;
 }
 
 export async function getSupervisorBookings(propertyId: string): Promise<{

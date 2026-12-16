@@ -51,7 +51,7 @@ export function Header() {
           className="focus-ring flex items-center gap-3 rounded-full text-[var(--color-navy)]"
         >
           <img
-            src="/brand/StayCo-transparent.png"
+            src="/brand/StayCo-no-tagline.svg"
             alt="StayCo"
             className="block h-11 w-auto max-w-[190px] shrink-0 object-contain"
           />

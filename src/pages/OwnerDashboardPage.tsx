@@ -81,26 +81,22 @@ export function OwnerDashboardPage() {
           }
         }
 
-        const allBookings: any[] = [];
-        for (const p of propRes.properties || []) {
-          try {
-            const bRes = await getSupervisorBookings(p.id);
-            allBookings.push(...(bRes.bookings || []));
-          } catch {
-            // ignore individual property load error
-          }
-        }
+        const propList = propRes.properties || [];
+        const [bookingsPerProperty, approvalReqs] = await Promise.all([
+          Promise.all(
+            propList.map((p) =>
+              getSupervisorBookings(p.id)
+                .then((bRes) => bRes.bookings || [])
+                .catch(() => [] as any[]),
+            ),
+          ),
+          getOwnerApprovalRequests().catch(() => []),
+        ]);
         if (!active) return;
-        setSupervisorBookings(allBookings);
-
-        try {
-          const reqs = await getOwnerApprovalRequests();
-          if (active) {
-            setPendingApprovalRequestsCount(reqs.filter((r) => r.status === "PENDING").length);
-          }
-        } catch {
-          // ignore
-        }
+        setSupervisorBookings(bookingsPerProperty.flat());
+        setPendingApprovalRequestsCount(
+          approvalReqs.filter((r) => r.status === "PENDING").length,
+        );
       } catch (err) {
         console.error("Failed to load supervisor dashboard data", err);
       } finally {

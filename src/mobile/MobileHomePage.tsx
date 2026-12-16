@@ -4,7 +4,11 @@ import { useAuth } from "@/features/auth/AuthProvider";
 import { useHostWorkspace } from "@/features/auth/useHostWorkspace";
 import { useFeaturedProperties } from "@/hooks/useProperties";
 import { isStaffRole } from "@/lib/roles";
-import { fallbackServiceCities, getEnabledServiceCities, type ServiceCity } from "@/services/serviceCityService";
+import {
+  fallbackServiceCities,
+  getEnabledServiceCities,
+  type ServiceCity,
+} from "@/services/serviceCityService";
 import { useStayTypes } from "@/services/stayTypes";
 import {
   Building2,
@@ -86,7 +90,7 @@ export function MobileHomePage() {
         <div className="flex items-center justify-between gap-2 px-4 pt-2.5 pb-2">
           <div className="flex min-w-0 items-center gap-2.5">
             <img
-              src="/brand/StayCo-transparent.png"
+              src="/brand/StayCo-no-tagline.svg"
               alt="StayCo"
               className="h-8 w-auto max-w-[116px] shrink-0 object-contain"
             />

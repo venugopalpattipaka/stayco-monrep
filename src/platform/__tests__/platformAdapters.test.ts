@@ -322,6 +322,14 @@ describe("Capacitor platform adapters", () => {
     );
     expect(resolveNativeDeepLinkPath("app.stayco.mobile://booking/bk-123")).toBe("/booking/bk-123");
     expect(resolveNativeDeepLinkPath("app.stayco.host://host/calendar")).toBe("/host/calendar");
+    expect(resolveNativeDeepLinkPath("https://admin.stayco.app/admin/properties")).toBe(
+      "/admin/properties",
+    );
+    expect(resolveNativeDeepLinkPath("https://support.stayco.app/tickets/tk-1")).toBe(
+      "/tickets/tk-1",
+    );
+    expect(resolveNativeDeepLinkPath("app.stayco.admin://admin/bookings")).toBe("/admin/bookings");
+    expect(resolveNativeDeepLinkPath("app.stayco.support://tickets/tk-1")).toBe("/tickets/tk-1");
     expect(resolveNativeDeepLinkPath("https://evil.example.com/host/dashboard")).toBeNull();
     expect(resolveNativeDeepLinkPath("javascript:alert(1)")).toBeNull();
     expect(resolveNativeDeepLinkPath("https://stayco.app//evil.com")).toBeNull();

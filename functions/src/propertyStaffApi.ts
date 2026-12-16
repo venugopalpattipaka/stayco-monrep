@@ -1486,163 +1486,189 @@ export const recordSupervisorCheckOut = onCall({ region: REGION }, async (reques
 // -------------------------------------------------------------------------
 // 9. Query APIs: getSupervisorAssignedProperties & getSupervisorBookings
 // -------------------------------------------------------------------------
-export const getSupervisorAssignedProperties = onCall({ region: REGION }, async (request) => {
-  if (!request.auth) throw new HttpsError("unauthenticated", "Sign in required.");
+export const getSupervisorAssignedProperties = onCall(
+  { region: REGION, memory: "512MiB" },
+  async (request) => {
+    if (!request.auth) throw new HttpsError("unauthenticated", "Sign in required.");
 
-  const db = getFirestore();
-  const callerUid = request.auth.uid;
-  const callerUser = await getAuth().getUser(callerUid);
+    const db = getFirestore();
+    const callerUid = request.auth.uid;
+    const tokenRoles = Array.isArray(request.auth.token.roles)
+      ? (request.auth.token.roles as unknown[])
+      : [request.auth.token.role];
 
-  // Security: Only return explicitly assigned and active propertyStaff records (no unverified silent claiming)
-  const staffSnaps = await db
-    .collection("propertyStaff")
-    .where("userId", "==", callerUid)
-    .where("status", "==", "active")
-    .get();
+    // Security: Only return explicitly assigned and active propertyStaff records (no unverified silent claiming)
+    const staffSnaps = await db
+      .collection("propertyStaff")
+      .where("userId", "==", callerUid)
+      .where("status", "==", "active")
+      .get();
 
-  const assignments: PropertyStaffDocument[] = [];
-  const propertyIds: string[] = [];
+    const assignments: PropertyStaffDocument[] = [];
+    const propertyIds: string[] = [];
 
-  for (const doc of staffSnaps.docs) {
-    const data = doc.data() as PropertyStaffDocument;
-    assignments.push(data);
-    propertyIds.push(data.propertyId);
-  }
-
-  // Safe identity auto-binding for verified users with pending invitations:
-  if (assignments.length === 0) {
-    const callerPhone = callerUser.phoneNumber || "";
-    const callerEmail = callerUser.email?.toLowerCase().trim() || "";
-    const cleanCallerPhone = callerPhone.replace(/\D/g, "");
-    const isCallerEmailVerified = Boolean(
-      callerUser.emailVerified ||
-      callerUser.providerData.some((p) => p.providerId === "google.com")
-    );
-
-    let matchedInvites: FirebaseFirestore.QueryDocumentSnapshot[] = [];
-
-    if (callerEmail && isCallerEmailVerified) {
-      const emailInvites = await db
-        .collection("staffInvitations")
-        .where("inviteeEmail", "==", callerEmail)
-        .where("status", "==", "pending")
-        .get();
-      matchedInvites = emailInvites.docs;
+    for (const doc of staffSnaps.docs) {
+      const data = doc.data() as PropertyStaffDocument;
+      assignments.push(data);
+      propertyIds.push(data.propertyId);
     }
 
-    if (!matchedInvites.length && cleanCallerPhone.length >= 10) {
-      const phoneInvites = await db
-        .collection("staffInvitations")
-        .where("status", "==", "pending")
-        .get();
-      matchedInvites = phoneInvites.docs.filter((d) => {
-        const inv = d.data();
-        const cleanInvPhone = (inv.inviteePhone || "").replace(/\D/g, "");
-        return Boolean(cleanInvPhone && cleanInvPhone.slice(-10) === cleanCallerPhone.slice(-10));
-      });
-    }
-
-    for (const invSnap of matchedInvites) {
-      const inv = invSnap.data() as StaffInvitationDocument;
-      if (Date.now() <= new Date(inv.expiresAt as string).getTime()) {
-        const assignmentId = `${inv.propertyId}_${callerUid}`;
-        const staffRef = db.doc(`propertyStaff/${assignmentId}`);
-        const staffData: PropertyStaffDocument = {
-          id: assignmentId,
-          propertyId: inv.propertyId,
-          propertyName: inv.propertyName,
-          userId: callerUid,
-          staffName: callerUser.displayName || inv.inviteeName,
-          staffPhone: callerUser.phoneNumber || inv.inviteePhone,
-          staffEmail: callerUser.email || inv.inviteeEmail,
-          role: inv.role,
-          permissions: inv.permissions,
-          status: "active",
-          invitedBy: inv.invitedBy,
-          invitedAt: inv.createdAt,
-          acceptedAt: FieldValue.serverTimestamp(),
-          createdAt: FieldValue.serverTimestamp(),
-          updatedAt: FieldValue.serverTimestamp(),
-        };
-
-        await staffRef.set(staffData, { merge: true });
-        await invSnap.ref.update({
-          status: "accepted",
-          acceptedAt: FieldValue.serverTimestamp(),
-          updatedAt: FieldValue.serverTimestamp(),
-        });
-
-        assignments.push(staffData);
-        propertyIds.push(inv.propertyId);
+    let callerUser: Awaited<ReturnType<ReturnType<typeof getAuth>["getUser"]>> | null = null;
+    const loadCallerUser = async () => {
+      if (!callerUser) {
+        callerUser = await getAuth().getUser(callerUid);
       }
-    }
-  }
+      return callerUser;
+    };
 
-  // Self-heal: If user has active assignments, ensure role & claims reflect supervisor
-  if (assignments.length > 0) {
-    try {
-      const userDocRef = db.collection("users").doc(callerUid);
-      const userSnap = await userDocRef.get();
-      if (userSnap.exists) {
-        const uData = userSnap.data() || {};
-        const currentRole = uData.role;
-        const currentRoles = Array.isArray(uData.roles) ? uData.roles : [];
-        if (!currentRoles.includes("supervisor")) {
-          await userDocRef.set(
-            {
-              role: currentRole === "owner" ? "owner" : "supervisor",
-              roles: FieldValue.arrayUnion("supervisor"),
-              updatedAt: FieldValue.serverTimestamp(),
-            },
-            { merge: true },
-          );
+    // Safe identity auto-binding for verified users with pending invitations:
+    if (assignments.length === 0) {
+      const resolvedUser = await loadCallerUser();
+      const callerPhone = resolvedUser.phoneNumber || "";
+      const callerEmail = resolvedUser.email?.toLowerCase().trim() || "";
+      const cleanCallerPhone = callerPhone.replace(/\D/g, "");
+      const isCallerEmailVerified = Boolean(
+        resolvedUser.emailVerified ||
+          resolvedUser.providerData.some((p) => p.providerId === "google.com"),
+      );
+
+      let matchedInvites: FirebaseFirestore.QueryDocumentSnapshot[] = [];
+
+      if (callerEmail && isCallerEmailVerified) {
+        const emailInvites = await db
+          .collection("staffInvitations")
+          .where("inviteeEmail", "==", callerEmail)
+          .where("status", "==", "pending")
+          .get();
+        matchedInvites = emailInvites.docs;
+      }
+
+      if (!matchedInvites.length && cleanCallerPhone.length >= 10) {
+        const phoneInvites = await db
+          .collection("staffInvitations")
+          .where("status", "==", "pending")
+          .get();
+        matchedInvites = phoneInvites.docs.filter((d) => {
+          const inv = d.data();
+          const cleanInvPhone = (inv.inviteePhone || "").replace(/\D/g, "");
+          return Boolean(cleanInvPhone && cleanInvPhone.slice(-10) === cleanCallerPhone.slice(-10));
+        });
+      }
+
+      for (const invSnap of matchedInvites) {
+        const inv = invSnap.data() as StaffInvitationDocument;
+        if (Date.now() <= new Date(inv.expiresAt as string).getTime()) {
+          const assignmentId = `${inv.propertyId}_${callerUid}`;
+          const staffRef = db.doc(`propertyStaff/${assignmentId}`);
+          const staffData: PropertyStaffDocument = {
+            id: assignmentId,
+            propertyId: inv.propertyId,
+            propertyName: inv.propertyName,
+            userId: callerUid,
+            staffName: resolvedUser.displayName || inv.inviteeName,
+            staffPhone: resolvedUser.phoneNumber || inv.inviteePhone,
+            staffEmail: resolvedUser.email || inv.inviteeEmail,
+            role: inv.role,
+            permissions: inv.permissions,
+            status: "active",
+            invitedBy: inv.invitedBy,
+            invitedAt: inv.createdAt,
+            acceptedAt: FieldValue.serverTimestamp(),
+            createdAt: FieldValue.serverTimestamp(),
+            updatedAt: FieldValue.serverTimestamp(),
+          };
+
+          await staffRef.set(staffData, { merge: true });
+          await invSnap.ref.update({
+            status: "accepted",
+            acceptedAt: FieldValue.serverTimestamp(),
+            updatedAt: FieldValue.serverTimestamp(),
+          });
+
+          assignments.push(staffData);
+          propertyIds.push(inv.propertyId);
         }
-      } else {
-        await userDocRef.set({
-          uid: callerUid,
-          email: callerUser.email || null,
-          phoneNumber: callerUser.phoneNumber || null,
-          displayName: callerUser.displayName || "Supervisor",
-          role: "supervisor",
-          roles: ["supervisor"],
-          createdAt: FieldValue.serverTimestamp(),
-          updatedAt: FieldValue.serverTimestamp(),
-        });
       }
-
-      const existingClaims = callerUser.customClaims || {};
-      const existingRoles = Array.isArray(existingClaims.roles) ? (existingClaims.roles as string[]) : [];
-      if (!existingRoles.includes("supervisor")) {
-        await syncUserClaims(callerUid, { addRoles: ["supervisor", "guest"] });
-      }
-    } catch (e) {
-      console.warn("[getSupervisorAssignedProperties] Role self-heal notice:", e);
     }
-  }
 
-  if (!propertyIds.length) {
-    return { properties: [], assignments: [] };
-  }
+    if (!propertyIds.length) {
+      return { properties: [], assignments: [] };
+    }
 
-  // Fetch sanitized property details
-  const propDocs = await Promise.all(propertyIds.map((id) => db.doc(`properties/${id}`).get()));
-  const properties = propDocs
-    .filter((d) => d.exists)
-    .map((d) => {
-      const p = d.data() ?? {};
-      return {
-        id: d.id,
-        title: p.title || "StayCo Property",
-        location: p.location || p.publicLocation || "",
-        images: Array.isArray(p.images) ? p.images.slice(0, 3) : [],
-        units: p.units || [],
-      };
-    });
+    // Fetch property details using batch db.getAll and only run self-heal when supervisor claim is missing
+    const uniquePropertyIds = Array.from(new Set(propertyIds));
+    const needsRoleSelfHeal = !tokenRoles.includes("supervisor");
+    const propRefs = uniquePropertyIds.map((id) => db.doc(`properties/${id}`));
 
-  return { properties, assignments };
-});
+    const selfHealPromise = needsRoleSelfHeal
+      ? (async () => {
+          try {
+            const [resolvedUser, userSnap] = await Promise.all([
+              loadCallerUser(),
+              db.collection("users").doc(callerUid).get(),
+            ]);
+            const userDocRef = db.collection("users").doc(callerUid);
+            if (userSnap.exists) {
+              const uData = userSnap.data() || {};
+              const currentRole = uData.role;
+              const currentRoles = Array.isArray(uData.roles) ? uData.roles : [];
+              if (!currentRoles.includes("supervisor")) {
+                await userDocRef.set(
+                  {
+                    role: currentRole === "owner" ? "owner" : "supervisor",
+                    roles: FieldValue.arrayUnion("supervisor"),
+                    updatedAt: FieldValue.serverTimestamp(),
+                  },
+                  { merge: true },
+                );
+              }
+            } else {
+              await userDocRef.set({
+                uid: callerUid,
+                email: resolvedUser.email || null,
+                phoneNumber: resolvedUser.phoneNumber || null,
+                displayName: resolvedUser.displayName || "Supervisor",
+                role: "supervisor",
+                roles: ["supervisor"],
+                createdAt: FieldValue.serverTimestamp(),
+                updatedAt: FieldValue.serverTimestamp(),
+              });
+            }
 
-export const getSupervisorBookings = onCall({ region: REGION }, async (request) => {
+            const existingClaims = resolvedUser.customClaims || {};
+            const existingRoles = Array.isArray(existingClaims.roles)
+              ? (existingClaims.roles as string[])
+              : [];
+            if (!existingRoles.includes("supervisor")) {
+              await syncUserClaims(callerUid, { addRoles: ["supervisor", "guest"] });
+            }
+          } catch (e) {
+            console.warn("[getSupervisorAssignedProperties] Role self-heal notice:", e);
+          }
+        })()
+      : Promise.resolve();
+
+    const [propDocs] = await Promise.all([db.getAll(...propRefs), selfHealPromise]);
+    const properties = propDocs
+      .filter((d) => d.exists)
+      .map((d) => {
+        const p = d.data() ?? {};
+        return {
+          id: d.id,
+          title: p.title || "StayCo Property",
+          location: p.location || p.publicLocation || "",
+          images: Array.isArray(p.images) ? p.images.slice(0, 3) : [],
+          units: p.units || [],
+        };
+      });
+
+    return { properties, assignments };
+  },
+);
+
+export const getSupervisorBookings = onCall(
+  { region: REGION, memory: "512MiB" },
+  async (request) => {
   if (!request.auth) throw new HttpsError("unauthenticated", "Sign in required.");
 
   const schema = z.object({

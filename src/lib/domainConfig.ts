@@ -75,7 +75,7 @@ export function getAllowedOrigins(): Set<string> {
     allowed.add("https://www.stayco.app");
   }
   if (import.meta.env?.DEV) {
-    for (const port of ["8443", "8444", "8445", "8446", "4173", "5173", "5000"]) {
+    for (const port of ["8443", "8444", "8445", "8446", "8447", "4173", "5173", "5000"]) {
       allowed.add(`http://localhost:${port}`);
       allowed.add(`http://127.0.0.1:${port}`);
     }

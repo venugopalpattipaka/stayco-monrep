@@ -8,6 +8,8 @@
  *   pnpm run android:firebase:production
  *   pnpm run android:firebase:host:staging
  *   pnpm run android:firebase:host:production
+ *   node scripts/setup-android-firebase.mjs --env=staging --app=admin
+ *   node scripts/setup-android-firebase.mjs --env=staging --app=support
  */
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -39,6 +41,30 @@ const ENV_MAP = {
     displayName: "StayCo Host Production Android",
     output: "android/app/src/hostProduction/google-services.json",
   },
+  "admin:staging": {
+    projectId: "stayo-staging",
+    packageName: "app.stayco.admin.staging",
+    displayName: "StayCo Admin Staging Android",
+    output: "android/app/src/adminStaging/google-services.json",
+  },
+  "admin:production": {
+    projectId: "stayco-37344",
+    packageName: "app.stayco.admin",
+    displayName: "StayCo Admin Production Android",
+    output: "android/app/src/adminProduction/google-services.json",
+  },
+  "support:staging": {
+    projectId: "stayo-staging",
+    packageName: "app.stayco.support.staging",
+    displayName: "StayCo Support Staging Android",
+    output: "android/app/src/supportStaging/google-services.json",
+  },
+  "support:production": {
+    projectId: "stayco-37344",
+    packageName: "app.stayco.support",
+    displayName: "StayCo Support Production Android",
+    output: "android/app/src/supportProduction/google-services.json",
+  },
 };
 
 function getEnvArg() {
@@ -49,7 +75,7 @@ function getEnvArg() {
   const key = `${appName}:${envName}`;
   if (!(key in ENV_MAP)) {
     throw new Error(
-      `Unsupported target '${key}'. Expected app in [guest, host] and env in [staging, production].`,
+      `Unsupported target '${key}'. Expected app in [guest, host, admin, support] and env in [staging, production].`,
     );
   }
   return ENV_MAP[key];

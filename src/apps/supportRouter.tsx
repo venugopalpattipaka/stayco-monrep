@@ -1,6 +1,7 @@
 import { lazy, type ComponentType, type LazyExoticComponent } from "react";
 import { createBrowserRouter, Navigate, Outlet } from "react-router-dom";
 import { PortalLoginGate } from "@/apps/PortalLoginGate";
+import { useMobileAppIntegration } from "@/platform/useMobileAppIntegration";
 
 const lazyNamed = <T extends Record<string, unknown>, K extends keyof T>(
   loader: () => Promise<T>,
@@ -35,6 +36,7 @@ const AdminBookingDetailPage = lazyNamed(
 );
 
 function SupportRootShell() {
+  useMobileAppIntegration();
   return (
     <div className="h-app-shell overflow-hidden bg-slate-50 text-[var(--color-charcoal)]">
       <Outlet />

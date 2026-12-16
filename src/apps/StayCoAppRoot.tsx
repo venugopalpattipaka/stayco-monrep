@@ -2,11 +2,14 @@ import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { AuthProvider } from "@/features/auth/AuthProvider";
 import { queryClient } from "@/lib/query-client";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { Suspense } from "react";
+import { Suspense, useEffect } from "react";
 import { RouterProvider } from "react-router-dom";
 import { Toaster } from "sonner";
+import { prefetchCrossDomainHandoffFromLocation } from "@/services/sessionService";
 
 type AppRouter = Parameters<typeof RouterProvider>[0]["router"];
+
+prefetchCrossDomainHandoffFromLocation();
 
 export function StayCoAppRoot({
   router,
@@ -15,6 +18,9 @@ export function StayCoAppRoot({
   router: AppRouter;
   loadingLabel?: string;
 }) {
+  useEffect(() => {
+    prefetchCrossDomainHandoffFromLocation();
+  }, []);
   return (
     <ErrorBoundary>
       <QueryClientProvider client={queryClient}>

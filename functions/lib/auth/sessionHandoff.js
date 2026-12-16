@@ -3,6 +3,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.signOutSession = exports.exchangeAuthHandoff = exports.createAuthHandoff = exports.resolveAuthorizedSession = void 0;
 exports.verifyActiveSession = verifyActiveSession;
 exports.syncUserClaims = syncUserClaims;
+exports.issueHandoffRecord = issueHandoffRecord;
 const node_crypto_1 = require("node:crypto");
 const auth_1 = require("firebase-admin/auth");
 const firestore_1 = require("firebase-admin/firestore");
@@ -19,13 +20,13 @@ function sha256(value) {
  * Authoritatively verifies Firebase Auth account status, token revocation (`tokensValidAfterTime`),
  * Firestore user status, active `propertyStaff` supervisor assignments, and staff `roleDefinitions`.
  */
-async function verifyActiveSession(uid, authTimeSeconds) {
+async function verifyActiveSession(uid, authTimeSeconds, hintedStaffRole) {
     if (!uid) {
         throw new https_1.HttpsError("unauthenticated", "Authentication is required.");
     }
     const auth = (0, auth_1.getAuth)();
     const db = (0, firestore_1.getFirestore)();
-    const [user, userSnap, staffSnap] = await Promise.all([
+    const [user, userSnap, staffSnap, hintedRoleDef] = await Promise.all([
         auth.getUser(uid).catch(() => null),
         db.doc(`users/${uid}`).get(),
         db
@@ -34,6 +35,9 @@ async function verifyActiveSession(uid, authTimeSeconds) {
             .where("status", "==", "active")
             .limit(1)
             .get(),
+        hintedStaffRole && (0, rolePolicy_js_1.isStaffRoleName)(hintedStaffRole)
+            ? db.doc(`roleDefinitions/${hintedStaffRole}`).get()
+            : Promise.resolve(null),
     ]);
     if (!user) {
         throw new https_1.HttpsError("unauthenticated", "Account no longer exists.");
@@ -81,8 +85,10 @@ async function verifyActiveSession(uid, authTimeSeconds) {
     const primaryRole = (0, rolePolicy_js_1.resolvePrimaryRole)(roles);
     const staffRole = roles.find((r) => (0, rolePolicy_js_1.isStaffRoleName)(r));
     let configuredPermissions = null;
-    if (staffRole) {
-        const roleDef = await db.doc(`roleDefinitions/${staffRole}`).get();
+    if (staffRole && staffRole !== "super_admin") {
+        const roleDef = hintedRoleDef && hintedStaffRole === staffRole
+            ? hintedRoleDef
+            : await db.doc(`roleDefinitions/${staffRole}`).get();
         if (Array.isArray(roleDef.data()?.permissions)) {
             configuredPermissions = roleDef.data().permissions;
         }
@@ -157,7 +163,41 @@ async function syncUserClaims(uid, options) {
     await auth.setCustomUserClaims(uid, nextClaims);
     return { primaryRole, roles: normalizedRoles };
 }
-exports.resolveAuthorizedSession = (0, https_1.onCall)({ region: REGION }, async (request) => {
+async function issueHandoffRecord(params) {
+    const { uid, authorizedApps, roles, targetApp, redirectPath } = params;
+    if (!authorizedApps.includes(targetApp)) {
+        throw new https_1.HttpsError("permission-denied", "Your account is not authorized to access this application.");
+    }
+    const targetOrigin = (0, environmentSafety_js_1.appSite)(targetApp);
+    if (!(0, environmentSafety_js_1.isAllowedAppOrigin)(targetOrigin)) {
+        throw new https_1.HttpsError("failed-precondition", "Target application origin is not configured.");
+    }
+    const safePath = (0, rolePolicy_js_1.sanitizeRelativePath)(redirectPath) || (0, rolePolicy_js_1.defaultPathForApp)(targetApp);
+    const rawCode = (0, node_crypto_1.randomBytes)(32).toString("base64url");
+    const codeHash = sha256(rawCode);
+    const expiresAtMs = Date.now() + HANDOFF_TTL_MS;
+    const staffRole = roles?.find((r) => (0, rolePolicy_js_1.isStaffRoleName)(r)) ?? null;
+    const db = (0, firestore_1.getFirestore)();
+    await db.doc(`authHandoffs/${codeHash}`).set({
+        uid,
+        targetApp,
+        targetOrigin,
+        redirectPath: safePath,
+        ...(staffRole ? { staffRole } : {}),
+        consumed: false,
+        expiresAtMs,
+        createdAt: firestore_1.FieldValue.serverTimestamp(),
+    });
+    return {
+        handoffCode: rawCode,
+        targetApp,
+        targetOrigin,
+        redirectPath: safePath,
+        callbackUrl: `${targetOrigin}/auth/callback?handoff=${encodeURIComponent(rawCode)}`,
+        expiresAtMs,
+    };
+}
+exports.resolveAuthorizedSession = (0, https_1.onCall)({ region: REGION, memory: "512MiB" }, async (request) => {
     if (!request.auth) {
         throw new https_1.HttpsError("unauthenticated", "Sign in to resolve your session.");
     }
@@ -165,6 +205,8 @@ exports.resolveAuthorizedSession = (0, https_1.onCall)({ region: REGION }, async
         .object({
         requestedApp: zod_1.z.enum(["guest", "host", "admin", "support"]).nullable().optional(),
         redirectPath: zod_1.z.string().max(1024).nullable().optional(),
+        currentOrigin: zod_1.z.string().max(512).nullable().optional(),
+        issueHandoffIfCrossOrigin: zod_1.z.boolean().optional(),
     })
         .optional();
     const parsed = schema.safeParse(request.data);
@@ -181,6 +223,23 @@ exports.resolveAuthorizedSession = (0, https_1.onCall)({ region: REGION }, async
         requestedApp: parsed.data?.requestedApp ?? null,
         requestedPath: parsed.data?.redirectPath ?? null,
     });
+    const callerOrigin = parsed.data?.currentOrigin?.trim() ||
+        (typeof request.rawRequest?.headers?.origin === "string"
+            ? request.rawRequest.headers.origin.trim()
+            : "");
+    const shouldIssueHandoff = Boolean(parsed.data?.issueHandoffIfCrossOrigin) &&
+        Boolean(callerOrigin) &&
+        defaultDestination.origin !== callerOrigin &&
+        (0, environmentSafety_js_1.isAllowedAppOrigin)(defaultDestination.origin);
+    const handoff = shouldIssueHandoff
+        ? await issueHandoffRecord({
+            uid: session.uid,
+            authorizedApps: session.authorizedApps,
+            roles: session.roles,
+            targetApp: defaultDestination.app,
+            redirectPath: defaultDestination.path,
+        })
+        : undefined;
     return {
         uid: session.uid,
         role: session.role,
@@ -190,11 +249,12 @@ exports.resolveAuthorizedSession = (0, https_1.onCall)({ region: REGION }, async
         primaryApp: session.primaryApp,
         appUrls: appOrigins,
         defaultDestination,
+        ...(handoff ? { handoff } : {}),
         profileComplete: session.profileComplete,
         sessionRevokedAtMs: session.sessionRevokedAtMs,
     };
 });
-exports.createAuthHandoff = (0, https_1.onCall)({ region: REGION }, async (request) => {
+exports.createAuthHandoff = (0, https_1.onCall)({ region: REGION, memory: "512MiB" }, async (request) => {
     if (!request.auth) {
         throw new https_1.HttpsError("unauthenticated", "Please sign in before switching applications.");
     }
@@ -208,38 +268,15 @@ exports.createAuthHandoff = (0, https_1.onCall)({ region: REGION }, async (reque
     }
     const authTime = typeof request.auth.token.auth_time === "number" ? request.auth.token.auth_time : undefined;
     const session = await verifyActiveSession(request.auth.uid, authTime);
-    const { targetApp, redirectPath } = parsed.data;
-    if (!session.authorizedApps.includes(targetApp)) {
-        throw new https_1.HttpsError("permission-denied", "Your account is not authorized to access this application.");
-    }
-    const targetOrigin = (0, environmentSafety_js_1.appSite)(targetApp);
-    if (!(0, environmentSafety_js_1.isAllowedAppOrigin)(targetOrigin)) {
-        throw new https_1.HttpsError("failed-precondition", "Target application origin is not configured.");
-    }
-    const safePath = (0, rolePolicy_js_1.sanitizeRelativePath)(redirectPath) || (0, rolePolicy_js_1.defaultPathForApp)(targetApp);
-    const rawCode = (0, node_crypto_1.randomBytes)(32).toString("base64url");
-    const codeHash = sha256(rawCode);
-    const expiresAtMs = Date.now() + HANDOFF_TTL_MS;
-    const db = (0, firestore_1.getFirestore)();
-    await db.doc(`authHandoffs/${codeHash}`).set({
+    return issueHandoffRecord({
         uid: session.uid,
-        targetApp,
-        targetOrigin,
-        redirectPath: safePath,
-        consumed: false,
-        expiresAtMs,
-        createdAt: firestore_1.FieldValue.serverTimestamp(),
+        authorizedApps: session.authorizedApps,
+        roles: session.roles,
+        targetApp: parsed.data.targetApp,
+        redirectPath: parsed.data.redirectPath,
     });
-    return {
-        handoffCode: rawCode,
-        targetApp,
-        targetOrigin,
-        redirectPath: safePath,
-        callbackUrl: `${targetOrigin}/auth/callback?handoff=${encodeURIComponent(rawCode)}`,
-        expiresAtMs,
-    };
 });
-exports.exchangeAuthHandoff = (0, https_1.onCall)({ region: REGION }, async (request) => {
+exports.exchangeAuthHandoff = (0, https_1.onCall)({ region: REGION, memory: "512MiB" }, async (request) => {
     const schema = zod_1.z.object({
         handoff: zod_1.z.string().trim().min(16).max(256),
     });
@@ -278,9 +315,10 @@ exports.exchangeAuthHandoff = (0, https_1.onCall)({ region: REGION }, async (req
             uid: String(data.uid ?? ""),
             targetApp: String(data.targetApp ?? "guest"),
             redirectPath: String(data.redirectPath ?? "/"),
+            staffRole: typeof data.staffRole === "string" ? data.staffRole : null,
         };
     });
-    const session = await verifyActiveSession(claimed.uid);
+    const session = await verifyActiveSession(claimed.uid, undefined, claimed.staffRole);
     if (!session.authorizedApps.includes(claimed.targetApp)) {
         throw new https_1.HttpsError("permission-denied", "Your permissions for this application have been revoked.");
     }
@@ -290,10 +328,13 @@ exports.exchangeAuthHandoff = (0, https_1.onCall)({ region: REGION }, async (req
     });
     return {
         customToken,
+        uid: session.uid,
         targetApp: claimed.targetApp,
         redirectPath: (0, rolePolicy_js_1.sanitizeRelativePath)(claimed.redirectPath) || (0, rolePolicy_js_1.defaultPathForApp)(claimed.targetApp),
         role: session.role,
         roles: session.roles,
+        authorizedApps: session.authorizedApps,
+        profileComplete: session.profileComplete,
     };
 });
 exports.signOutSession = (0, https_1.onCall)({ region: REGION }, async (request) => {
