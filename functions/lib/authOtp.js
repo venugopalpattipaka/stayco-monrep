@@ -414,7 +414,9 @@ async function finalizeOtpSignIn(params) {
             ? (0, sessionHandoff_js_1.issueHandoffRecord)({
                 uid: account.uid,
                 authorizedApps,
+                role: userRole,
                 roles: userRoles,
+                profileComplete: profile.exists ? profile.data()?.profileComplete !== false : false,
                 targetApp: defaultDestination.app,
                 redirectPath: defaultDestination.path,
             })
@@ -433,7 +435,7 @@ async function finalizeOtpSignIn(params) {
         },
     };
 }
-exports.requestEmailOtp = (0, https_1.onCall)({ region: "asia-south1", secrets: [secrets_js_1.brevoApiKey], timeoutSeconds: 30, maxInstances: 5 }, async (request) => {
+exports.requestEmailOtp = (0, https_1.onCall)({ region: "asia-south1", memory: "512MiB", secrets: [secrets_js_1.brevoApiKey], timeoutSeconds: 30, maxInstances: 5 }, async (request) => {
     const parsed = emailSchema.safeParse(request.data);
     if (!parsed.success)
         throw new https_1.HttpsError("invalid-argument", "Enter a valid email address.");
@@ -508,7 +510,7 @@ exports.verifyEmailOtp = (0, https_1.onCall)({ region: "asia-south1", memory: "5
         currentOrigin: callerOrigin,
     });
 });
-exports.requestMobileOtp = (0, https_1.onCall)({ region: "asia-south1", secrets: [secrets_js_1.aisensyApiKey], timeoutSeconds: 30, maxInstances: 5 }, async (request) => {
+exports.requestMobileOtp = (0, https_1.onCall)({ region: "asia-south1", memory: "512MiB", secrets: [secrets_js_1.aisensyApiKey], timeoutSeconds: 30, maxInstances: 5 }, async (request) => {
     const parsed = mobileSchema.safeParse(request.data);
     if (!parsed.success) {
         throw new https_1.HttpsError("invalid-argument", "Enter a valid mobile number with its country code, e.g. +91 98765 43210.");

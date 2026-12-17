@@ -180,6 +180,47 @@ export default function IndividualUnitPicker({
   const [detail, setDetail] = useState<UnitDetails | null>(null);
   const [detailsUnavailable, setDetailsUnavailable] = useState(false);
 
+type UnitDetailsCatalogueItem = UnitDetails & {
+  id: string;
+  maxGuests: number;
+  pricePerNight: number;
+  quantity?: number;
+};
+
+const UNIT_DETAILS_CACHE_TTL_MS = 45_000;
+const unitDetailsCache = new Map<string, { expiresAt: number; units: UnitDetailsCatalogueItem[] }>();
+const unitDetailsInflight = new Map<string, Promise<UnitDetailsCatalogueItem[]>>();
+
+function loadUnitDetailsList(propertyId: string): Promise<UnitDetailsCatalogueItem[]> {
+  const cached = unitDetailsCache.get(propertyId);
+  if (cached && cached.expiresAt > Date.now()) {
+    return Promise.resolve(cached.units);
+  }
+  const inflight = unitDetailsInflight.get(propertyId);
+  if (inflight) return inflight;
+
+  const promise = httpsCallable<
+    { action: string; propertyId: string },
+    { units: UnitDetailsCatalogueItem[] }
+  >(
+    firebaseFunctions!,
+    "unitDetails",
+  )({ action: "list", propertyId })
+    .then((result) => {
+      unitDetailsCache.set(propertyId, {
+        units: result.data.units,
+        expiresAt: Date.now() + UNIT_DETAILS_CACHE_TTL_MS,
+      });
+      return result.data.units;
+    })
+    .finally(() => {
+      unitDetailsInflight.delete(propertyId);
+    });
+
+  unitDetailsInflight.set(propertyId, promise);
+  return promise;
+}
+
   useEffect(() => {
     let active = true;
     const loadCatalogue = (background = false) => {
@@ -187,24 +228,15 @@ export default function IndividualUnitPicker({
         setCatalogueLoading(false);
         return;
       }
-      if (!background) setCatalogueLoading(true);
-      void httpsCallable<
-        { action: string; propertyId: string },
-        {
-          units: (UnitDetails & {
-            id: string;
-            maxGuests: number;
-            pricePerNight: number;
-            quantity?: number;
-          })[];
-        }
-      >(
-        firebaseFunctions,
-        "unitDetails",
-      )({ action: "list", propertyId })
-        .then((result) => {
+      const hasCached = Boolean(
+        unitDetailsCache.get(propertyId) &&
+          unitDetailsCache.get(propertyId)!.expiresAt > Date.now(),
+      );
+      if (!background && !hasCached) setCatalogueLoading(true);
+      void loadUnitDetailsList(propertyId)
+        .then((units) => {
           if (active) {
-            setCatalogue(result.data.units);
+            setCatalogue(units);
             setDetailsUnavailable(false);
           }
         })
@@ -215,7 +247,8 @@ export default function IndividualUnitPicker({
           if (active) setCatalogueLoading(false);
         });
     };
-    setCatalogue([]);
+    const initialCached = unitDetailsCache.get(propertyId);
+    setCatalogue(initialCached && initialCached.expiresAt > Date.now() ? initialCached.units : []);
     setDetailsUnavailable(false);
     loadCatalogue(false);
     const refresh = () => {

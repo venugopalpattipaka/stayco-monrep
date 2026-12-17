@@ -2,6 +2,7 @@ import { useAuth } from "@/features/auth/AuthProvider";
 import { isGoogleAuthEnabled } from "@/lib/firebase";
 import { isStaffRole, staffRoles, isCustomStaffRole } from "@/lib/roles";
 import {
+  getConfiguredAppOrigins,
   getCurrentAppKey,
   getCurrentOrigin,
   isMultiDomainRoutingEnabled,
@@ -216,7 +217,7 @@ export function LoginPage() {
   }, []);
 
   useEffect(() => {
-    if (user && !isLoading) {
+    if (user && !isLoading && !navigationStartedRef.current) {
       if (isNativePlatform()) {
         navigate(resolveNativeAppPath(roles, authorizedApps), { replace: true });
       } else if (isMultiDomainRoutingEnabled()) {
@@ -226,6 +227,36 @@ export function LoginPage() {
       }
     }
   }, [fallbackTarget.path, isLoading, navigate, user]);
+
+  useEffect(() => {
+    if (step !== "code" || typeof document === "undefined" || isNativePlatform()) return;
+    const currentOrigin = getCurrentOrigin();
+    const origins = Object.values(getConfiguredAppOrigins()).filter(
+      (origin) => origin && origin !== currentOrigin && origin.startsWith("http"),
+    );
+    const projectId = import.meta.env.VITE_FIREBASE_PROJECT_ID;
+    const preconnectTargets = [
+      ...origins,
+      ...(projectId && window.location.hostname !== "localhost"
+        ? [`https://asia-south1-${projectId}.cloudfunctions.net`]
+        : []),
+    ];
+    const createdLinks: HTMLLinkElement[] = [];
+    for (const origin of new Set(preconnectTargets)) {
+      if (document.head.querySelector(`link[data-stayco-preconnect="${origin}"]`)) continue;
+      const link = document.createElement("link");
+      link.rel = "preconnect";
+      link.href = origin;
+      link.crossOrigin = "anonymous";
+      link.setAttribute("data-stayco-preconnect", origin);
+      document.head.appendChild(link);
+      createdLinks.push(link);
+    }
+
+    return () => {
+      createdLinks.forEach((link) => link.remove());
+    };
+  }, [step]);
 
   useEffect(() => {
     if (resendCooldown <= 0) return;

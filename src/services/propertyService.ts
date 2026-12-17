@@ -203,13 +203,19 @@ export function toProperty(id: string, value: OwnerPropertyDraft & Record<string
     },
   };
 }
-async function filterAvailable(items: Property[], filters: SearchFilters) {
+async function filterAvailable(
+  items: Property[],
+  filters: SearchFilters,
+  preloadedCities?: typeof fallbackServiceCities,
+) {
   if (!items.length) return { items, blocked: [] as Property[] };
-  let serviceCities = fallbackServiceCities;
-  try {
-    serviceCities = await getEnabledServiceCities();
-  } catch {
-    // A temporary configuration outage must not hide existing public inventory.
+  let serviceCities = preloadedCities ?? fallbackServiceCities;
+  if (!preloadedCities) {
+    try {
+      serviceCities = await getEnabledServiceCities();
+    } catch {
+      // A temporary configuration outage must not hide existing public inventory.
+    }
   }
   const enabledNames = serviceCities.filter((city) => city.enabled).map((city) => city.name.toLowerCase());
   const cityFiltered = items.filter((property) => {
@@ -318,7 +324,10 @@ export const firestorePropertyRepository: PropertyRepository = {
       limit(24),
     ];
     if (cursor) constraints.push(startAfter(cursor));
-    const result = await getDocs(query(collection(firestore, "properties"), ...constraints));
+    const [result, serviceCities] = await Promise.all([
+      getDocs(query(collection(firestore, "properties"), ...constraints)),
+      getEnabledServiceCities().catch(() => fallbackServiceCities),
+    ]);
     const candidates = sort(
       result.docs
         .map((item) =>
@@ -327,7 +336,7 @@ export const firestorePropertyRepository: PropertyRepository = {
         .filter((property) => matches(property, filters)),
       filters.sort,
     );
-    const { items, blocked } = await filterAvailable(candidates, filters);
+    const { items, blocked } = await filterAvailable(candidates, filters, serviceCities);
     return {
       items,
       cursor: result.docs[result.docs.length - 1] ?? null,

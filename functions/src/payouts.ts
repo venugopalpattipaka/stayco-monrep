@@ -2,6 +2,7 @@ import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
 import { HttpsError, onCall } from "firebase-functions/https";
 import { z } from "zod";
+import { calculateCommissionSplit, resolveCommissionPercent } from "./domain/commission.js";
 
 const inputSchema = z.object({ ownerId: z.string().trim().min(1).max(160).optional() }).strict();
 const staffRoles = new Set([
@@ -52,17 +53,17 @@ export const hostPayouts = onCall({ region: "asia-south1", timeoutSeconds: 120 }
         typeof booking.propertyId === "string"
           ? (await db.doc(`properties/${booking.propertyId}`).get()).data() ?? {}
           : {};
-      const gross = money(booking.totalAmount);
-      // StayCo Policy: 0% booking commission for subscription-backed / trialing properties
-      const isZeroCommission =
-        booking.subscriptionCovered === true ||
-        property.subscriptionStatus === "active" ||
-        property.subscriptionStatus === "trialing" ||
-        property.commissionPercent === 0;
-      const commissionPercent = isZeroCommission
-        ? 0
-        : money(booking.commissionPercent ?? property.commissionPercent ?? defaultCommissionPercent);
-      const commission = Math.round((gross * commissionPercent) / 100);
+      const split = calculateCommissionSplit(
+        money(booking.totalAmount),
+        resolveCommissionPercent(
+          booking.commissionPercent,
+          property.commissionPercent,
+          defaultCommissionPercent,
+        ),
+      );
+      const gross = split.gross;
+      const commissionPercent = split.commissionPercent;
+      const commission = split.commissionAmount;
       const status = payoutStatus(booking, today);
       return {
         id: doc.id,
@@ -73,7 +74,7 @@ export const hostPayouts = onCall({ region: "asia-south1", timeoutSeconds: 120 }
         gross,
         commissionPercent,
         commission,
-        net: Math.max(0, gross - commission),
+        net: split.hostNetAmount,
         payoutStatus: status,
         bookingStatus: booking.status ?? "unknown",
         paymentStatus: booking.paymentStatus ?? "unknown",

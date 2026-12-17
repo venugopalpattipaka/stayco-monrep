@@ -186,7 +186,9 @@ export async function exchangeCrossDomainHandoff(handoff: string): Promise<Excha
           .catch(() => undefined);
       } else if (result.data.roles.includes("supervisor")) {
         void import("@/services/propertyStaffService")
-          .then(({ getSupervisorAssignedProperties }) => getSupervisorAssignedProperties())
+          .then(({ getSupervisorAssignedProperties }) =>
+            getSupervisorAssignedProperties({ includeDashboardData: true }),
+          )
           .catch(() => undefined);
       }
     }

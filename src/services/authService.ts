@@ -302,7 +302,15 @@ export async function verifyEmailOtp(email: string, code: string, routing?: OtpR
     "verifyEmailOtp",
   )(payload);
   pendingOtpDestination = result.data.destination ?? null;
-  const user = (await signInWithCustomToken(firebaseAuth!, result.data.token)).user;
+  const canDeferLocalSignIn =
+    typeof window !== "undefined" &&
+    window.location.pathname === "/login" &&
+    !isNativePlatform() &&
+    isMultiDomainRoutingEnabled() &&
+    Boolean(result.data.destination?.callbackUrl);
+  const user = canDeferLocalSignIn
+    ? (firebaseAuth!.currentUser as User)
+    : (await signInWithCustomToken(firebaseAuth!, result.data.token)).user;
   return {
     user,
     isNewUser: result.data.isNewUser,
@@ -532,7 +540,15 @@ export async function confirmPhoneSignUp(
       "verifyMobileOtp",
     )(payload);
     pendingOtpDestination = result.data.destination ?? null;
-    const user = (await signInWithCustomToken(firebaseAuth!, result.data.token)).user;
+    const canDeferLocalSignIn =
+      typeof window !== "undefined" &&
+      window.location.pathname === "/login" &&
+      !isNativePlatform() &&
+      isMultiDomainRoutingEnabled() &&
+      Boolean(result.data.destination?.callbackUrl);
+    const user = canDeferLocalSignIn
+      ? (firebaseAuth!.currentUser as User)
+      : (await signInWithCustomToken(firebaseAuth!, result.data.token)).user;
     pendingMobileOtpPhone = null;
     return user;
   }

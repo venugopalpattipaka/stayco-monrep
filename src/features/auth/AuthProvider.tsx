@@ -144,7 +144,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (disposed) return;
         unsubscribe = onIdTokenChanged(auth, async (user) => {
           const eventSeq = ++authEventSeq;
-          if (!user) {
+          const isLogoutPath =
+            typeof window !== "undefined" && window.location.pathname === "/logout";
+          if (!user || isLogoutPath) {
+            if (user && isLogoutPath) {
+              void signOut(auth).catch(() => undefined);
+            }
             if (disposed || eventSeq !== authEventSeq) return;
             setState({
               user: null,
@@ -281,16 +286,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             "guest";
           const authorizedApps = authorizedAppsForRoles(activeRoles, configuredPermissions);
 
-          setState({
-            user,
-            roles: activeRoles,
-            role: activeRole,
-            permissions: configuredPermissions,
-            authorizedApps,
-            // Older accounts predate onboarding; only explicitly incomplete profiles are gated.
-            profileComplete: profile?.data()?.profileComplete !== false,
-            isLoading: false,
-            isConfigured: true,
+          const nextProfileComplete = profile?.data()?.profileComplete !== false;
+          setState((current) => {
+            if (
+              current.user?.uid === user.uid &&
+              current.role === activeRole &&
+              current.profileComplete === nextProfileComplete &&
+              !current.isLoading &&
+              current.roles.length === activeRoles.length &&
+              current.roles.every((r, i) => r === activeRoles[i]) &&
+              current.authorizedApps.length === authorizedApps.length &&
+              current.authorizedApps.every((a, i) => a === authorizedApps[i]) &&
+              current.permissions.length === configuredPermissions.length &&
+              current.permissions.every((p, i) => p === configuredPermissions[i])
+            ) {
+              return current;
+            }
+            return {
+              user,
+              roles: activeRoles,
+              role: activeRole,
+              permissions: configuredPermissions,
+              authorizedApps,
+              // Older accounts predate onboarding; only explicitly incomplete profiles are gated.
+              profileComplete: nextProfileComplete,
+              isLoading: false,
+              isConfigured: true,
+            };
           });
         });
       });

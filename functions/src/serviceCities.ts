@@ -28,7 +28,7 @@ async function canManageCities(uid: string, role: string) {
   return Array.isArray(permissions) && permissions.includes("settings.manage");
 }
 
-export const serviceCities = onCall({ region: "asia-south1" }, async (request) => {
+export const serviceCities = onCall({ region: "asia-south1", memory: "512MiB" }, async (request) => {
   const input = z
     .discriminatedUnion("action", [
       z.object({ action: z.literal("public") }),

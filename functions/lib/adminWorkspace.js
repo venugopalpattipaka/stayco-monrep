@@ -8,6 +8,7 @@ const firestore_1 = require("firebase-admin/firestore");
 const https_1 = require("firebase-functions/https");
 const zod_1 = require("zod");
 const staffDirectory_js_1 = require("./auth/staffDirectory.js");
+const commission_js_1 = require("./domain/commission.js");
 const id = zod_1.z
     .string()
     .min(1)
@@ -370,17 +371,7 @@ exports.adminWorkspace = (0, https_1.onCall)({ region: "asia-south1", timeoutSec
             const amountRupees = kind === "refund"
                 ? (Number(value.amount) || 0) / 100
                 : Number(value.amountRupees ?? (Number(value.amount) || 0) / 100) || 0;
-            const isZeroCommission = bookingData.subscriptionCovered === true ||
-                property?.subscriptionStatus === "active" ||
-                property?.subscriptionStatus === "trialing" ||
-                property?.commissionPercent === 0;
-            const commissionPercent = isZeroCommission
-                ? 0
-                : Number(bookingData.commissionPercent ??
-                    property?.commissionPercent ??
-                    defaultCommissionPercent);
-            const commissionAmount = Math.round((amountRupees * commissionPercent) / 100);
-            const hostNetAmount = Math.max(0, amountRupees - commissionAmount);
+            const { commissionPercent, commissionAmount, hostNetAmount } = (0, commission_js_1.calculateCommissionSplit)(amountRupees, (0, commission_js_1.resolveCommissionPercent)(bookingData.commissionPercent, property?.commissionPercent, defaultCommissionPercent));
             const quoteBreakdown = bookingData.quote &&
                 typeof bookingData.quote === "object" &&
                 bookingData.quote.breakdown &&
@@ -566,16 +557,10 @@ exports.adminWorkspace = (0, https_1.onCall)({ region: "asia-south1", timeoutSec
                 ? booking.unitSelections.map((u) => u?.unitName).filter(Boolean)
                 : [];
             const unitName = booking.unitName ?? (unitNamesList.length ? unitNamesList.join(", ") : null);
-            const gross = Number(booking.totalAmount) || 0;
-            // StayCo Policy: 0% booking commission for subscription-backed / trialing properties
-            const isZeroCommission = booking.subscriptionCovered === true ||
-                property?.subscriptionStatus === "active" ||
-                property?.subscriptionStatus === "trialing" ||
-                property?.commissionPercent === 0;
-            const commissionPercent = isZeroCommission
-                ? 0
-                : Number(booking.commissionPercent ?? property?.commissionPercent ?? defaultCommissionPercent);
-            const commission = Math.round((gross * commissionPercent) / 100);
+            const split = (0, commission_js_1.calculateCommissionSplit)(booking.totalAmount, (0, commission_js_1.resolveCommissionPercent)(booking.commissionPercent, property?.commissionPercent, defaultCommissionPercent));
+            const gross = split.gross;
+            const commissionPercent = split.commissionPercent;
+            const commission = split.commissionAmount;
             const quoteBreakdown = booking.quote &&
                 typeof booking.quote === "object" &&
                 booking.quote.breakdown &&

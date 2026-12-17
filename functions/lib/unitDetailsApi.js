@@ -7,7 +7,7 @@ const https_1 = require("firebase-functions/https");
 const zod_1 = require("zod");
 const validation_js_1 = require("./domain/validation.js");
 const unitDetails_js_1 = require("./domain/unitDetails.js");
-exports.unitDetails = (0, https_1.onCall)({ region: "asia-south1" }, async (request) => {
+exports.unitDetails = (0, https_1.onCall)({ region: "asia-south1", memory: "512MiB" }, async (request) => {
     const command = zod_1.z
         .discriminatedUnion("action", [
         zod_1.z.object({ action: zod_1.z.literal("list"), propertyId: validation_js_1.documentIdSchema }).strict(),
@@ -44,15 +44,10 @@ exports.unitDetails = (0, https_1.onCall)({ region: "asia-south1" }, async (requ
             property.get("status") !== "published" ||
             property.get("approvalStatus") !== "approved")
             throw new https_1.HttpsError("not-found", "Property is unavailable.");
-        const units = await db
-            .collection("propertyUnits")
-            .where("propertyId", "==", actualPropertyId)
-            .limit(100)
-            .get();
-        const types = await db
-            .collection("unitTypes")
-            .where("propertyId", "==", actualPropertyId)
-            .get();
+        const [units, types] = await Promise.all([
+            db.collection("propertyUnits").where("propertyId", "==", actualPropertyId).limit(100).get(),
+            db.collection("unitTypes").where("propertyId", "==", actualPropertyId).get(),
+        ]);
         const submittedUnits = Array.isArray(property.get("units"))
             ? property.get("units")
             : [];

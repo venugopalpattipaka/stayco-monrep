@@ -519,7 +519,9 @@ async function finalizeOtpSignIn(params: {
       ? issueHandoffRecord({
           uid: account.uid,
           authorizedApps,
+          role: userRole,
           roles: userRoles,
+          profileComplete: profile.exists ? profile.data()?.profileComplete !== false : false,
           targetApp: defaultDestination.app,
           redirectPath: defaultDestination.path,
         })
@@ -541,7 +543,7 @@ async function finalizeOtpSignIn(params: {
 }
 
 export const requestEmailOtp = onCall(
-  { region: "asia-south1", secrets: [brevoApiKey], timeoutSeconds: 30, maxInstances: 5 },
+  { region: "asia-south1", memory: "512MiB", secrets: [brevoApiKey], timeoutSeconds: 30, maxInstances: 5 },
   async (request) => {
     const parsed = emailSchema.safeParse(request.data);
     if (!parsed.success) throw new HttpsError("invalid-argument", "Enter a valid email address.");
@@ -622,7 +624,7 @@ export const verifyEmailOtp = onCall(
 );
 
 export const requestMobileOtp = onCall(
-  { region: "asia-south1", secrets: [aisensyApiKey], timeoutSeconds: 30, maxInstances: 5 },
+  { region: "asia-south1", memory: "512MiB", secrets: [aisensyApiKey], timeoutSeconds: 30, maxInstances: 5 },
   async (request) => {
     const parsed = mobileSchema.safeParse(request.data);
     if (!parsed.success) {

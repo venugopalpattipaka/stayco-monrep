@@ -7,18 +7,21 @@ import { onCall, onRequest, HttpsError } from "firebase-functions/https";
 import { onDocumentWritten } from "firebase-functions/firestore";
 import { onSchedule } from "firebase-functions/scheduler";
 import { defineSecret } from "firebase-functions/params";
-import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import Razorpay from "razorpay";
 import { z } from "zod";
 import { warn } from "firebase-functions/logger";
+import {
+  DEFAULT_PLATFORM_COMMISSION_PERCENT,
+  calculateCommissionSplit,
+  resolveCommissionPercent,
+} from "./domain/commission.js";
 import { submittedUnitFields } from "./domain/submittedUnits.js";
 import {
   calculateSelectedAddOns,
   normalizePropertyAddOns,
   selectedAddOnsSchema,
 } from "./domain/addOns.js";
-import { migratePublicMediaBatch } from "./mediaMigration.js";
 import { setUnitBookingEnabled } from "./unitBookingControl.js";
 import { setupUnitInventory } from "./unitInventorySetup.js";
 import { ensureCustomerReference } from "./customerReferences.js";
@@ -1296,10 +1299,17 @@ async function confirmPayment(
       return { bookingId, status };
     }
 
+    const split = calculateCommissionSplit(
+      booking.totalAmount,
+      resolveCommissionPercent(booking.commissionPercent, null, DEFAULT_PLATFORM_COMMISSION_PERCENT),
+    );
     transaction.update(bookingRef, {
       status: "confirmed",
       paymentStatus: "paid",
       razorpayPaymentId: paymentId,
+      commissionPercent: split.commissionPercent,
+      commissionAmount: split.commissionAmount,
+      hostNetAmount: split.hostNetAmount,
       confirmedAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp(),
     });
@@ -1312,6 +1322,9 @@ async function confirmPayment(
         status: "paid",
         amount: Math.round(asNumber(booking.totalAmount) * 100),
         amountRupees: booking.totalAmount,
+        commissionPercent: split.commissionPercent,
+        commissionAmount: split.commissionAmount,
+        hostNetAmount: split.hostNetAmount,
         currency: "INR",
         razorpayOrderId: orderId,
         razorpayPaymentId: paymentId,
@@ -1865,6 +1878,7 @@ async function promotePendingPropertyImages(propertyId: string, ownerId: string,
   const baseUrl = process.env.R2_PUBLIC_BASE_URL?.trim().replace(/\/$/, "");
   if (!accountId || !bucket || !baseUrl)
     throw new Error("R2 publishing configuration is incomplete.");
+  const { PutObjectCommand, S3Client } = await import("@aws-sdk/client-s3");
   const client = new S3Client({
     region: "auto",
     endpoint: `https://${accountId}.r2.cloudflarestorage.com`,
@@ -1954,6 +1968,7 @@ export const adminOperation = onCall(
     if (input.action === "migrate_public_media") {
       if (callerRole !== "super_admin")
         throw new HttpsError("permission-denied", "Only a Super Admin can migrate public media.");
+      const { migratePublicMediaBatch } = await import("./mediaMigration.js");
       return migratePublicMediaBatch(db, caller.uid, {
         reportId: input.migrationReportId,
         cursor: input.migrationCursor,

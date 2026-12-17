@@ -20,3 +20,10 @@ it("rejects identical check-in and check-out before submitting", () => {
   expect(onSearch).not.toHaveBeenCalled();
   expect(screen.getByRole("alert").textContent).toContain("after check-in");
 });
+
+it("uses multi-row responsive grid layout at tablet width instead of squished 5 columns", () => {
+  const { container } = render(<SearchBar onSearch={vi.fn()} />);
+  const grid = container.querySelector("form > div.grid");
+  expect(grid?.className).toContain("md:grid-cols-2");
+  expect(grid?.className).toContain("lg:grid-cols-[1.3fr_0.85fr_0.85fr_0.8fr_auto]");
+});

@@ -77,26 +77,47 @@ export function OwnerCalendarPage() {
 
   useEffect(() => {
     if (!user) return;
+    let active = true;
     void (async () => {
-      let items = await listOwnerProperties(user.uid);
+      const hasOwnerAccess =
+        roles.includes("owner") ||
+        roles.includes("super_admin") ||
+        roles.includes("operations_admin");
+      let items: OwnerPropertyDraft[] = [];
+      if (hasOwnerAccess) {
+        try {
+          items = await listOwnerProperties(user.uid);
+        } catch {
+          items = [];
+        }
+      }
       if (items.length === 0 || roles.includes("supervisor")) {
         try {
           const supRes = await getSupervisorAssignedProperties();
           if (supRes.properties && supRes.properties.length > 0) {
             const existingIds = new Set(items.map((i) => i.id));
-            const newProps = (supRes.properties as any[]).filter((p) => !existingIds.has(p.id));
+            const newProps = (supRes.properties as any[])
+              .filter((p) => !existingIds.has(p.id))
+              .map((p) => ({
+                ...p,
+                name: p.name || p.title || "StayCo Stay",
+              }));
             items = [...items, ...newProps];
           }
         } catch {
           // ignore
         }
       }
+      if (!active) return;
       setProperties(items);
       if (items.length > 0) {
         setPropertyId((prev) => prev || items[0].id);
         setUnitId((prev) => prev || (items[0]?.units?.length ? `${items[0].id}_unit_1_1` : items[0].id));
       }
     })();
+    return () => {
+      active = false;
+    };
   }, [user, roles]);
 
   useEffect(() => {
@@ -129,7 +150,11 @@ export function OwnerCalendarPage() {
     let active = true;
 
     const loadBookings = async () => {
-      if (firestore) {
+      const hasOwnerAccess =
+        roles.includes("owner") ||
+        roles.includes("super_admin") ||
+        roles.includes("operations_admin");
+      if (firestore && hasOwnerAccess) {
         try {
           const q = query(
             collection(firestore, "bookings"),
@@ -160,7 +185,7 @@ export function OwnerCalendarPage() {
     return () => {
       active = false;
     };
-  }, [propertyId]);
+  }, [propertyId, roles]);
 
   const selectedProperty = properties.find((property) => property.id === propertyId);
 
@@ -215,13 +240,14 @@ export function OwnerCalendarPage() {
       if (!b.checkIn || !b.checkOut) continue;
 
       // Filter by unit if a specific unit is active
-      if (
-        !entirePropertySelected &&
-        b.unitId &&
-        b.unitId !== activeUnitId &&
-        activeUnitId !== propertyId
-      ) {
-        continue;
+      if (!entirePropertySelected && activeUnitId !== propertyId) {
+        const hasUnitMatch =
+          b.unitId === activeUnitId ||
+          (Array.isArray(b.unitSelections) &&
+            b.unitSelections.some((sel: any) => sel?.unitId === activeUnitId));
+        if ((b.unitId || (Array.isArray(b.unitSelections) && b.unitSelections.length > 0)) && !hasUnitMatch) {
+          continue;
+        }
       }
 
       try {
@@ -973,7 +999,7 @@ export function OwnerCalendarPage() {
                               </span>
                             ) : null}
                             <span
-                              className={`block truncate text-[10px] font-semibold uppercase tracking-wider ${
+                              className={`block truncate text-[9px] font-semibold tracking-tight sm:text-[10px] sm:uppercase sm:tracking-wider ${
                                 cell.record?.status === "booked"
                                   ? "text-rose-700"
                                   : cell.record?.status === "held"
@@ -981,7 +1007,16 @@ export function OwnerCalendarPage() {
                                     : "text-emerald-700"
                               }`}
                             >
-                              {statusLabel(cell.record?.status, cell.record?.blockReason === "owner")}
+                              <span className="hidden sm:inline">
+                                {statusLabel(cell.record?.status, cell.record?.blockReason === "owner")}
+                              </span>
+                              <span className="sm:hidden">
+                                {cell.record?.status === "booked"
+                                  ? "Booked"
+                                  : cell.record?.status === "held" || cell.record?.blockReason === "owner"
+                                    ? "Block"
+                                    : "Free"}
+                              </span>
                             </span>
                             {cell.record?.status === "booked" && cell.record?.bookingDetailsName && (
                               <span className="block truncate text-[9px] font-medium text-slate-500">

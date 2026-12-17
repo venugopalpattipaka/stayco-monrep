@@ -187,10 +187,10 @@ export function SearchBar({
       <div
         className={`${
           compact ? "gap-2.5" : "gap-3"
-        } grid md:grid-cols-[1.3fr_0.85fr_0.85fr_0.8fr_auto] md:items-end`}
+        } grid grid-cols-1 md:grid-cols-2 lg:grid-cols-[1.3fr_0.85fr_0.85fr_0.8fr_auto] md:items-end`}
       >
         {/* Destination Field */}
-        <div className="space-y-1.5">
+        <div className="min-w-0 space-y-1.5 md:col-span-2 lg:col-span-1">
           <label
             htmlFor="stay-destination"
             className="block text-xs font-bold uppercase tracking-wider text-slate-600"
@@ -318,18 +318,18 @@ export function SearchBar({
           </div>
         </div>
 
-        {/* Check-in and Check-out Grid Container: 2-cols on mobile, contents on desktop */}
-        <div className="grid grid-cols-2 gap-2.5 sm:gap-3 md:contents">
+        {/* Check-in and Check-out Grid Container: 2-cols on mobile & tablet, contents on desktop */}
+        <div className="grid min-w-0 grid-cols-2 gap-2 sm:gap-3 md:col-span-2 lg:contents">
           {/* Check-in Field */}
-          <div className="space-y-1.5">
+          <div className="min-w-0 space-y-1.5">
             <label
               htmlFor="stay-check-in"
               className="block text-xs font-bold uppercase tracking-wider text-slate-600"
             >
               Check-in
             </label>
-            <div className="relative flex items-center rounded-xl border border-slate-200 bg-slate-50/70 transition-all hover:bg-slate-50 focus-within:border-[#1b2e4b] focus-within:bg-white focus-within:ring-2 focus-within:ring-[#1b2e4b]/15">
-              <Calendar className="pointer-events-none absolute left-3 h-4 w-4 text-slate-400" />
+            <div className="relative flex min-h-[42px] items-center rounded-xl border border-slate-200 bg-slate-50/70 transition-all hover:bg-slate-50 focus-within:border-[#1b2e4b] focus-within:bg-white focus-within:ring-2 focus-within:ring-[#1b2e4b]/15">
+              <Calendar className="pointer-events-none absolute left-3 hidden h-4 w-4 text-slate-400 sm:block" />
               <input
                 id="stay-check-in"
                 type="date"
@@ -341,21 +341,21 @@ export function SearchBar({
                   setCheckIn(value && value >= today ? value : "");
                   if (checkOut && value && checkOut < value) setCheckOut("");
                 }}
-                className="w-full cursor-pointer bg-transparent py-2.5 pl-9.5 pr-2.5 text-xs sm:text-sm text-slate-900 outline-none"
+                className="w-full min-w-0 cursor-pointer bg-transparent px-2 py-2.5 text-xs text-slate-900 outline-none sm:pl-9.5 sm:pr-2.5 sm:text-sm"
               />
             </div>
           </div>
 
           {/* Check-out Field */}
-          <div className="space-y-1.5">
+          <div className="min-w-0 space-y-1.5">
             <label
               htmlFor="stay-check-out"
               className="block text-xs font-bold uppercase tracking-wider text-slate-600"
             >
               Check-out
             </label>
-            <div className="relative flex items-center rounded-xl border border-slate-200 bg-slate-50/70 transition-all hover:bg-slate-50 focus-within:border-[#1b2e4b] focus-within:bg-white focus-within:ring-2 focus-within:ring-[#1b2e4b]/15">
-              <Calendar className="pointer-events-none absolute left-3 h-4 w-4 text-slate-400" />
+            <div className="relative flex min-h-[42px] items-center rounded-xl border border-slate-200 bg-slate-50/70 transition-all hover:bg-slate-50 focus-within:border-[#1b2e4b] focus-within:bg-white focus-within:ring-2 focus-within:ring-[#1b2e4b]/15">
+              <Calendar className="pointer-events-none absolute left-3 hidden h-4 w-4 text-slate-400 sm:block" />
               <input
                 id="stay-check-out"
                 type="date"
@@ -366,14 +366,14 @@ export function SearchBar({
                   setDateError("");
                   setCheckOut(value && value >= (checkIn || today) ? value : "");
                 }}
-                className="w-full cursor-pointer bg-transparent py-2.5 pl-9.5 pr-2.5 text-xs sm:text-sm text-slate-900 outline-none"
+                className="w-full min-w-0 cursor-pointer bg-transparent px-2 py-2.5 text-xs text-slate-900 outline-none sm:pl-9.5 sm:pr-2.5 sm:text-sm"
               />
             </div>
           </div>
         </div>
 
         {/* Guests Field */}
-        <div ref={guestPickerRef} className="relative space-y-1.5">
+        <div ref={guestPickerRef} className="relative min-w-0 space-y-1.5">
           <label
             htmlFor="stay-guests"
             className="block text-xs font-bold uppercase tracking-wider text-slate-600"
@@ -466,7 +466,7 @@ export function SearchBar({
               setDateError("Check-out must be after check-in.");
             }
           }}
-          className="inline-flex h-[42px] w-full items-center justify-center gap-2 rounded-xl bg-[#1b2e4b] px-6 text-sm font-semibold text-white shadow-xs outline-none transition-all duration-200 hover:bg-[#243d64] hover:shadow-sm focus-visible:ring-2 focus-visible:ring-[#1b2e4b] focus-visible:ring-offset-2 active:scale-95 md:w-auto"
+          className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#1b2e4b] px-6 text-sm font-semibold text-white shadow-xs outline-none transition-all duration-200 hover:bg-[#243d64] hover:shadow-sm focus-visible:ring-2 focus-visible:ring-[#1b2e4b] focus-visible:ring-offset-2 active:scale-95 lg:w-auto"
         >
           <Search className="h-4 w-4" />
           <span>Search</span>
@@ -542,7 +542,7 @@ function GuestStepper({
           onClick={onDecrease}
           disabled={!canDecrease}
           title={!canDecrease ? `Minimum ${label.toLowerCase()} reached` : undefined}
-          className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-slate-700 outline-none transition hover:border-slate-300 hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-[#1b2e4b] disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-slate-50 active:scale-95"
+          className="flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-slate-700 outline-none transition hover:border-slate-300 hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-[#1b2e4b] disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-slate-50 active:scale-95"
         >
           <Minus className="h-3.5 w-3.5" />
         </button>
@@ -551,7 +551,7 @@ function GuestStepper({
           type="button"
           aria-label={`Increase ${label}`}
           onClick={onIncrease}
-          className="flex h-8 w-8 items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-slate-700 outline-none transition hover:border-slate-300 hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-[#1b2e4b] active:scale-95"
+          className="flex h-10 w-10 items-center justify-center rounded-full border border-slate-200 bg-slate-50 text-slate-700 outline-none transition hover:border-slate-300 hover:bg-slate-100 focus-visible:ring-2 focus-visible:ring-[#1b2e4b] active:scale-95"
         >
           <Plus className="h-3.5 w-3.5" />
         </button>

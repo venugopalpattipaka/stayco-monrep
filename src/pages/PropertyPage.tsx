@@ -670,21 +670,23 @@ export function PropertyPage() {
           title={`${property.title} gallery`}
           fullScreen
           hideHeader
+          disableBodyScroll
+          compact
           onClose={() => setPhotoIndex(null)}
           topBar={
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+            <div className="flex w-full min-w-0 items-center justify-between gap-2 border-b border-slate-200 pb-2.5">
               <button
                 type="button"
                 onClick={() =>
                   galleryMode === "single" ? setGalleryMode("grid") : setPhotoIndex(null)
                 }
-                className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-700 outline-none transition hover:bg-slate-100 hover:text-slate-900 focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-slate-700 outline-none transition hover:bg-slate-100 hover:text-slate-900 focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
               >
                 <ChevronLeft className="h-4 w-4" />
                 <span>{galleryMode === "single" ? "All Photos" : "Back"}</span>
               </button>
 
-              <div className="flex items-center gap-3">
+              <div className="flex min-w-0 items-center gap-2">
                 <h2
                   id="modal-title"
                   className="hidden truncate text-sm font-bold text-slate-900 sm:block max-w-xs md:max-w-md"
@@ -697,7 +699,7 @@ export function PropertyPage() {
                     setPhotoIndex(null);
                     setGalleryMode(null);
                   }}
-                  className="rounded-xl bg-[#1b2e4b] px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs outline-none transition hover:bg-[#243d64] focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
+                  className="shrink-0 whitespace-nowrap rounded-xl bg-[#1b2e4b] px-3 py-1.5 text-xs font-semibold text-white shadow-xs outline-none transition hover:bg-[#243d64] focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
                 >
                   Reserve now
                 </a>
@@ -709,7 +711,7 @@ export function PropertyPage() {
                   setPhotoIndex(null);
                   setGalleryMode(null);
                 }}
-                className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-700 outline-none transition hover:bg-slate-100 hover:text-slate-900 focus-visible:ring-2 focus-visible:ring-slate-400"
+                className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-slate-700 outline-none transition hover:bg-slate-100 hover:text-slate-900 focus-visible:ring-2 focus-visible:ring-slate-400"
               >
                 <span>Close</span>
                 <X className="h-4 w-4" />
@@ -718,7 +720,7 @@ export function PropertyPage() {
           }
         >
           {galleryMode === "grid" ? (
-            <div className="min-h-0 flex-1 overflow-y-auto">
+            <div className="min-h-0 w-full min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
               <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
                 {galleryImages.map((src, index) => (
                   <button
@@ -741,13 +743,13 @@ export function PropertyPage() {
               </div>
             </div>
           ) : (
-            <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-hidden rounded-2xl bg-slate-900/95 p-3 sm:p-5">
-              <div className="relative flex min-h-0 w-full flex-1 items-center justify-center">
+            <div className="flex min-h-0 w-full max-w-full min-w-0 flex-1 flex-col items-center justify-between overflow-hidden rounded-2xl bg-slate-900/95 p-2.5 sm:p-5">
+              <div className="relative flex min-h-0 w-full max-w-full min-w-0 flex-1 items-center justify-center overflow-hidden">
                 <GalleryImage
                   key={galleryImages[photoIndex]}
                   src={galleryImages[photoIndex]}
                   alt={`${property.title}, photo ${photoIndex + 1}`}
-                  className="max-h-[65vh] sm:max-h-[75vh] max-w-full rounded-xl object-contain shadow-2xl"
+                  className="max-h-[calc(100dvh_-_14rem)] sm:max-h-[calc(100dvh_-_15rem)] max-w-full rounded-xl object-contain shadow-2xl"
                 />
                 {galleryImages.length > 1 && (
                   <>
@@ -775,14 +777,14 @@ export function PropertyPage() {
                 )}
               </div>
 
-              <div className="mt-3 flex items-center justify-between w-full max-w-lg px-2">
+              <div className="mt-2 flex shrink-0 w-full max-w-lg min-w-0 items-center justify-between gap-2 px-1 sm:px-2">
                 <span className="text-xs font-semibold text-slate-200">
                   Photo {photoIndex + 1} of {galleryImages.length}
                 </span>
                 <button
                   type="button"
                   onClick={() => setGalleryMode("grid")}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-amber-400 hover:text-amber-300 outline-none"
+                  className="inline-flex min-h-[36px] items-center gap-1 text-xs font-semibold text-amber-400 hover:text-amber-300 outline-none"
                 >
                   <LayoutGrid className="h-3.5 w-3.5" />
                   <span>View all photos</span>
@@ -791,7 +793,7 @@ export function PropertyPage() {
 
               {/* Thumbnails strip */}
               <div
-                className="mt-2.5 flex max-w-full gap-2 overflow-x-auto pb-1"
+                className="mt-1.5 flex shrink-0 w-full max-w-full min-w-0 gap-2 overflow-x-auto pb-1"
                 aria-label="Photo thumbnails"
               >
                 {galleryImages.map((src, index) => (
@@ -1011,6 +1013,7 @@ export function PropertyPage() {
                   <GalleryImage
                     src={galleryImages[0]}
                     alt={`${property.title}, primary photo`}
+                    priority
                     className="h-full w-full object-cover transition duration-500 group-hover:scale-105"
                   />
                 </button>
@@ -1049,6 +1052,7 @@ export function PropertyPage() {
                   <GalleryImage
                     src={galleryImages[0]}
                     alt={property.title}
+                    priority
                     className="h-full w-full object-cover"
                   />
                 </button>
@@ -1948,7 +1952,17 @@ function guestSummary(adults: number, children: number, infants: number) {
   return parts.join(", ");
 }
 
-function GalleryImage({ src, alt, className }: { src?: string; alt: string; className: string }) {
+function GalleryImage({
+  src,
+  alt,
+  className,
+  priority = false,
+}: {
+  src?: string;
+  alt: string;
+  className: string;
+  priority?: boolean;
+}) {
   const [failed, setFailed] = useState(!src);
   if (failed) {
     return (
@@ -1963,8 +1977,9 @@ function GalleryImage({ src, alt, className }: { src?: string; alt: string; clas
     <img
       src={src}
       alt={alt}
-      loading="lazy"
-      decoding="async"
+      loading={priority ? "eager" : "lazy"}
+      fetchPriority={priority ? "high" : undefined}
+      decoding={priority ? "sync" : "async"}
       onError={() => setFailed(true)}
       className={className}
     />

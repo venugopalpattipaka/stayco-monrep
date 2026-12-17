@@ -49,9 +49,13 @@ type LiveBookingData = {
     phone?: string;
   };
   quote?: {
+    accommodation?: number;
     base?: number;
+    cleaningFee?: number;
     cleaning?: number;
+    serviceFee?: number;
     service?: number;
+    extraGuestFee?: number;
     extraGuests?: number;
     taxes?: number;
     discount?: number;
@@ -137,6 +141,138 @@ function formatDate(dateValue?: string | number | Date | { toDate?: () => Date }
   return isNaN(parsed.getTime())
     ? String(dateValue)
     : parsed.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+}
+
+export function computeLiveInvoiceBreakdown(
+  liveBooking: LiveBookingData,
+  nights: number,
+  fallbackPropertyName = "StayCo Stay",
+) {
+  const q = liveBooking.quote;
+  const totalAmount = liveBooking.totalAmount;
+  const cleaningFee = Number(q?.cleaningFee ?? q?.cleaning ?? 0) || 0;
+  const extraGuestFee = Number(q?.extraGuestFee ?? q?.extraGuests ?? 0) || 0;
+  const serviceFee = Number(q?.serviceFee ?? q?.service ?? 0) || 0;
+  const discount = Math.max(0, Number(q?.discount ?? 0) || 0);
+  const hasExplicitTax = q?.taxes !== undefined && q?.taxes !== null;
+  const explicitTaxes = hasExplicitTax ? Math.max(0, Number(q?.taxes) || 0) : null;
+  const addOnsTotal = (liveBooking.selectedAddOns ?? []).reduce(
+    (sum, addon) => sum + (Number(addon.amount) || 0),
+    0,
+  );
+  const explicitBase = q?.accommodation ?? q?.base;
+  const inferredBase =
+    explicitBase !== undefined && explicitBase !== null
+      ? Math.max(0, Number(explicitBase) || 0)
+      : Math.max(
+          0,
+          Math.round(
+            (explicitTaxes !== null
+              ? totalAmount + discount - explicitTaxes
+              : totalAmount + discount) -
+              cleaningFee -
+              extraGuestFee -
+              serviceFee -
+              addOnsTotal,
+          ),
+        );
+
+  let invoiceLines: InvoiceLine[] = [];
+  if (liveBooking.unitSelections && liveBooking.unitSelections.length > 0) {
+    const hasAllPrices = liveBooking.unitSelections.every(
+      (sel) => typeof sel.pricePerNight === "number" && sel.pricePerNight > 0,
+    );
+    if (hasAllPrices) {
+      invoiceLines = liveBooking.unitSelections.map((sel) => {
+        const qty = sel.quantity || 1;
+        const nightly = Number(sel.pricePerNight);
+        const lineTotal = nightly * qty * nights;
+        return {
+          description: `${sel.unitName || "Accommodation"} — ${nights} night${nights > 1 ? "s" : ""}`,
+          quantity: qty,
+          rate: nightly * nights,
+          amount: lineTotal,
+        };
+      });
+    } else {
+      const totalUnits = liveBooking.unitSelections.reduce(
+        (sum, sel) => sum + Math.max(1, sel.quantity || 1),
+        0,
+      );
+      let allocated = 0;
+      invoiceLines = liveBooking.unitSelections.map((sel, index) => {
+        const qty = Math.max(1, sel.quantity || 1);
+        const isLast = index === liveBooking.unitSelections!.length - 1;
+        const lineTotal = isLast
+          ? Math.max(0, inferredBase - allocated)
+          : Math.round((inferredBase * qty) / Math.max(1, totalUnits));
+        allocated += lineTotal;
+        return {
+          description: `${sel.unitName || "Accommodation"} — ${nights} night${nights > 1 ? "s" : ""}`,
+          quantity: qty,
+          rate: Math.round(lineTotal / qty),
+          amount: lineTotal,
+        };
+      });
+    }
+  } else {
+    invoiceLines.push({
+      description: `${liveBooking.unitName || fallbackPropertyName} — ${nights} night${nights > 1 ? "s" : ""}`,
+      quantity: 1,
+      rate: inferredBase,
+      amount: inferredBase,
+    });
+  }
+
+  if (cleaningFee > 0) {
+    invoiceLines.push({
+      description: "Cleaning & Care Fee",
+      quantity: 1,
+      rate: cleaningFee,
+      amount: cleaningFee,
+    });
+  }
+
+  if (extraGuestFee > 0) {
+    invoiceLines.push({
+      description: "Extra Guest Fee",
+      quantity: 1,
+      rate: extraGuestFee,
+      amount: extraGuestFee,
+    });
+  }
+
+  if (liveBooking.selectedAddOns && liveBooking.selectedAddOns.length > 0) {
+    for (const addon of liveBooking.selectedAddOns) {
+      invoiceLines.push({
+        description: `Add-on: ${addon.title}`,
+        quantity: addon.quantity || 1,
+        rate: addon.unitPrice ?? Math.round(addon.amount / Math.max(1, addon.quantity || 1)),
+        amount: addon.amount,
+      });
+    }
+  }
+
+  const subtotalBeforeServiceFee = invoiceLines.reduce((sum, l) => sum + l.amount, 0);
+  const shouldAddSeparateServiceFee =
+    serviceFee > 0 &&
+    subtotalBeforeServiceFee + (explicitTaxes ?? 0) - discount + serviceFee <= totalAmount + 2 &&
+    Math.abs(
+      totalAmount - (subtotalBeforeServiceFee + (explicitTaxes ?? 0) - discount) - serviceFee,
+    ) <= 2;
+
+  if (shouldAddSeparateServiceFee) {
+    invoiceLines.push({
+      description: "Platform Service Fee",
+      quantity: 1,
+      rate: serviceFee,
+      amount: serviceFee,
+    });
+  }
+
+  const subtotal = invoiceLines.reduce((sum, l) => sum + l.amount, 0);
+  const taxes = explicitTaxes !== null ? explicitTaxes : Math.max(0, totalAmount + discount - subtotal);
+  return { invoiceLines, subtotal, taxes, discount, totalAmount };
 }
 
 export default function GuestBookingInvoice() {
@@ -271,60 +407,16 @@ export default function GuestBookingInvoice() {
   let invoiceLines: InvoiceLine[] = [];
   let subtotal = 0;
   let taxes = 0;
+  let discount = 0;
   let totalAmount = isLive ? liveBooking!.totalAmount : sampleBooking.total;
 
   if (isLive && liveBooking) {
-    if (liveBooking.unitSelections && liveBooking.unitSelections.length > 0) {
-      invoiceLines = liveBooking.unitSelections.map((sel) => {
-        const qty = sel.quantity || 1;
-        const approxNightly = sel.pricePerNight || Math.round(totalAmount / (qty * nights * 1.18));
-        const lineTotal = approxNightly * qty * nights;
-        return {
-          description: `${sel.unitName || "Accommodation"} — ${nights} night${nights > 1 ? "s" : ""}`,
-          quantity: qty,
-          rate: approxNightly * nights,
-          amount: lineTotal,
-        };
-      });
-      subtotal = invoiceLines.reduce((sum, l) => sum + l.amount, 0);
-    } else {
-      const approxBase = liveBooking.quote?.base || Math.round(totalAmount / 1.18);
-      invoiceLines.push({
-        description: `${liveBooking.unitName || propertyName} — ${nights} night${nights > 1 ? "s" : ""}`,
-        quantity: 1,
-        rate: approxBase,
-        amount: approxBase,
-      });
-      subtotal = approxBase;
-    }
-
-    if (liveBooking.quote?.cleaning) {
-      invoiceLines.push({
-        description: "Cleaning & Care Fee",
-        quantity: 1,
-        rate: liveBooking.quote.cleaning,
-        amount: liveBooking.quote.cleaning,
-      });
-      subtotal += liveBooking.quote.cleaning;
-    }
-
-    if (liveBooking.selectedAddOns && liveBooking.selectedAddOns.length > 0) {
-      for (const addon of liveBooking.selectedAddOns) {
-        invoiceLines.push({
-          description: `Add-on: ${addon.title}`,
-          quantity: addon.quantity || 1,
-          rate: addon.unitPrice ?? Math.round(addon.amount / Math.max(1, addon.quantity || 1)),
-          amount: addon.amount,
-        });
-        subtotal += addon.amount;
-      }
-    }
-
-    if (liveBooking.quote?.taxes) {
-      taxes = liveBooking.quote.taxes;
-    } else {
-      taxes = Math.max(0, totalAmount - subtotal);
-    }
+    const breakdown = computeLiveInvoiceBreakdown(liveBooking, nights, propertyName);
+    invoiceLines = breakdown.invoiceLines;
+    subtotal = breakdown.subtotal;
+    taxes = breakdown.taxes;
+    discount = breakdown.discount;
+    totalAmount = breakdown.totalAmount;
   } else {
     invoiceLines = sampleBooking.lines;
     subtotal = sampleBooking.subtotal;
@@ -422,7 +514,7 @@ export default function GuestBookingInvoice() {
               <div className="space-y-4 max-w-lg">
                 <div className="flex items-center gap-3">
                   <img
-                    src="/brand/StayCo-transparent.png"
+                    src="/brand/StayCo-no-tagline.svg"
                     alt="StayCo"
                     className="h-9 sm:h-11 w-auto max-w-[170px] sm:max-w-[210px] object-contain shrink-0"
                   />
@@ -540,6 +632,12 @@ export default function GuestBookingInvoice() {
                   <dt>SGST <span className="text-xs">(State Tax)</span></dt>
                   <dd className="font-medium text-slate-800">{money(sgst)}</dd>
                 </div>
+                {discount > 0 && (
+                  <div className="flex justify-between text-emerald-700">
+                    <dt>Promotional Discount</dt>
+                    <dd className="font-medium">−{money(discount)}</dd>
+                  </div>
+                )}
                 <div className="flex justify-between border-t-2 border-[#1b2e4b] pt-3 text-lg font-bold text-[#1b2e4b]">
                   <dt>Total Amount</dt>
                   <dd>{money(totalAmount)}</dd>

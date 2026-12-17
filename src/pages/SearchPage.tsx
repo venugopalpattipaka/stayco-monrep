@@ -445,7 +445,7 @@ export function SearchPage() {
               destination={filters.destination}
               onClearDates={() => update({ ...filters, checkIn: "", checkOut: "" })}
             />
-            {hasMore && !isLoading && (
+            {hasMore && !isLoading && data.length > 0 && (
               <div className="mt-6 flex justify-center">
                 <button
                   type="button"

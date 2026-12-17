@@ -135,7 +135,8 @@ export function CheckoutPage({
       })
       .catch((reason) => {
         setCouponPercent(null);
-        const msg = reason instanceof Error ? reason.message : "Coupon is not valid.";
+        const rawMsg = reason instanceof Error ? reason.message : "Coupon is not valid.";
+        const msg = rawMsg.replace(/\s*\[\d{3}\]\s*$/, "").trim() || "Coupon is not valid.";
         setCouponMessage(msg);
         toast.error(msg);
       })

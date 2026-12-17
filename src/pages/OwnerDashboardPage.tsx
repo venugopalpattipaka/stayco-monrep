@@ -35,6 +35,11 @@ import {
   getOwnerApprovalRequests,
   recordCheckIn,
 } from "@/services/propertyStaffService";
+import {
+  DEFAULT_PLATFORM_COMMISSION_PERCENT,
+  calculateCommissionSplit,
+  resolveCommissionPercent,
+} from "../../functions/src/domain/commission";
 import { toast } from "sonner";
 
 export function OwnerDashboardPage() {
@@ -68,7 +73,7 @@ export function OwnerDashboardPage() {
     (async () => {
       setSupervisorLoading(true);
       try {
-        const propRes = await getSupervisorAssignedProperties();
+        const propRes = await getSupervisorAssignedProperties({ includeDashboardData: true });
         if (!active) return;
         setSupervisorProperties(propRes.properties || []);
         if (propRes.assignments && propRes.assignments.length > 0) {
@@ -79,6 +84,14 @@ export function OwnerDashboardPage() {
               sessionStorage.setItem("stayco_staff_name", sName);
             }
           }
+        }
+
+        if (Array.isArray(propRes.bookings) && Array.isArray(propRes.approvalRequests)) {
+          setSupervisorBookings(propRes.bookings);
+          setPendingApprovalRequestsCount(
+            propRes.approvalRequests.filter((r) => r.status === "PENDING").length,
+          );
+          return;
         }
 
         const propList = propRes.properties || [];
@@ -144,9 +157,15 @@ export function OwnerDashboardPage() {
   const upcomingDepartures = confirmed.filter((booking) => booking.checkOut >= today);
 
   const gross = confirmed.reduce((total, booking) => total + (booking.totalAmount || 0), 0);
-  // Zero StayCo Booking Commission Policy (100% host payout)
-  const commission = 0;
-  const estimatedPayout = gross;
+  const commission = confirmed.reduce((total, booking) => {
+    const rate = resolveCommissionPercent(
+      booking.commissionPercent,
+      null,
+      DEFAULT_PLATFORM_COMMISSION_PERCENT,
+    );
+    return total + calculateCommissionSplit(booking.totalAmount, rate).commissionAmount;
+  }, 0);
+  const estimatedPayout = Math.max(0, gross - commission);
 
   const hostName =
     (isSupervisor && supervisorStaffName) ||
@@ -255,9 +274,9 @@ export function OwnerDashboardPage() {
                     <Sparkles className="h-3.5 w-3.5" />
                     60-Day Free Trial Active
                   </span>
-                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-bold text-emerald-800">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-800">
                     <Percent className="h-3 w-3" />
-                    0% StayCo Booking Commission
+                    8% StayCo Platform Commission
                   </span>
                 </div>
 
@@ -631,8 +650,8 @@ export function OwnerDashboardPage() {
                   <Coins className="h-5 w-5" />
                 </div>
               </div>
-              <p className="mt-2 text-xs font-semibold text-emerald-700">
-                StayCo booking commission: 0% (₹0) · You keep 100% of room revenue
+              <p className="mt-2 text-xs font-semibold text-slate-600">
+                StayCo platform commission: 8% (−₹{commission.toLocaleString("en-IN")}) · 92% net payout to host
               </p>
             </div>
           </div>

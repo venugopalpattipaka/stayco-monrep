@@ -10,6 +10,11 @@ import { warn } from "firebase-functions/logger";
 import { createCheckInCode } from "./checkIn.js";
 import { normalizeCouponCode } from "./coupons.js";
 import { calculateSelectedAddOns, selectedAddOnsSchema } from "./domain/addOns.js";
+import {
+  DEFAULT_PLATFORM_COMMISSION_PERCENT,
+  calculateCommissionSplit,
+  resolveCommissionPercent,
+} from "./domain/commission.js";
 
 const stamp = () => FieldValue.serverTimestamp();
 const money = z.number().finite().nonnegative().max(10000000);
@@ -1075,11 +1080,28 @@ export class IndividualBookingService {
       } else if (!["expired", "cancelled"].includes(booking.status))
         throw new HttpsError("failed-precondition", "Booking cannot accept a payment.");
       const status = confirmed ? "confirmed" : "refund_pending";
+      const amountRupees =
+        Number(booking.totalAmount) || Math.round((Number(payment.amount) || 0) / 100);
+      const split = calculateCommissionSplit(
+        amountRupees,
+        resolveCommissionPercent(
+          booking.commissionPercent,
+          null,
+          DEFAULT_PLATFORM_COMMISSION_PERCENT,
+        ),
+      );
       tx.update(ref, {
         status,
         paymentStatus: "paid",
         razorpayPaymentId: paymentId,
-        ...(confirmed ? { confirmedAt: stamp() } : {}),
+        ...(confirmed
+          ? {
+              commissionPercent: split.commissionPercent,
+              commissionAmount: split.commissionAmount,
+              hostNetAmount: split.hostNetAmount,
+              confirmedAt: stamp(),
+            }
+          : {}),
         updatedAt: stamp(),
       });
       if (confirmed) createCheckInCode(tx, bookingId, String(booking.guestId), this.db);
@@ -1097,7 +1119,19 @@ export class IndividualBookingService {
         );
       tx.set(
         this.db.doc(`payments/${bookingId}`),
-        { status: "paid", razorpayPaymentId: paymentId, updatedAt: stamp() },
+        {
+          status: "paid",
+          razorpayPaymentId: paymentId,
+          amountRupees,
+          ...(confirmed
+            ? {
+                commissionPercent: split.commissionPercent,
+                commissionAmount: split.commissionAmount,
+                hostNetAmount: split.hostNetAmount,
+              }
+            : {}),
+          updatedAt: stamp(),
+        },
         { merge: true },
       );
       if (!confirmed) this.queueRefund(tx, bookingId, booking, paymentId, payment.amount);

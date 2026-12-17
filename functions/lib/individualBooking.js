@@ -13,6 +13,7 @@ const logger_1 = require("firebase-functions/logger");
 const checkIn_js_1 = require("./checkIn.js");
 const coupons_js_1 = require("./coupons.js");
 const addOns_js_1 = require("./domain/addOns.js");
+const commission_js_1 = require("./domain/commission.js");
 const stamp = () => firestore_1.FieldValue.serverTimestamp();
 const money = zod_1.z.number().finite().nonnegative().max(10000000);
 const administrator = (role) => ["super_admin", "operations_admin"].includes(role);
@@ -922,11 +923,20 @@ class IndividualBookingService {
             else if (!["expired", "cancelled"].includes(booking.status))
                 throw new https_1.HttpsError("failed-precondition", "Booking cannot accept a payment.");
             const status = confirmed ? "confirmed" : "refund_pending";
+            const amountRupees = Number(booking.totalAmount) || Math.round((Number(payment.amount) || 0) / 100);
+            const split = (0, commission_js_1.calculateCommissionSplit)(amountRupees, (0, commission_js_1.resolveCommissionPercent)(booking.commissionPercent, null, commission_js_1.DEFAULT_PLATFORM_COMMISSION_PERCENT));
             tx.update(ref, {
                 status,
                 paymentStatus: "paid",
                 razorpayPaymentId: paymentId,
-                ...(confirmed ? { confirmedAt: stamp() } : {}),
+                ...(confirmed
+                    ? {
+                        commissionPercent: split.commissionPercent,
+                        commissionAmount: split.commissionAmount,
+                        hostNetAmount: split.hostNetAmount,
+                        confirmedAt: stamp(),
+                    }
+                    : {}),
                 updatedAt: stamp(),
             });
             if (confirmed)
@@ -941,7 +951,19 @@ class IndividualBookingService {
                     status: confirmed ? "confirmed" : "expired",
                     updatedAt: stamp(),
                 }, { merge: true }));
-            tx.set(this.db.doc(`payments/${bookingId}`), { status: "paid", razorpayPaymentId: paymentId, updatedAt: stamp() }, { merge: true });
+            tx.set(this.db.doc(`payments/${bookingId}`), {
+                status: "paid",
+                razorpayPaymentId: paymentId,
+                amountRupees,
+                ...(confirmed
+                    ? {
+                        commissionPercent: split.commissionPercent,
+                        commissionAmount: split.commissionAmount,
+                        hostNetAmount: split.hostNetAmount,
+                    }
+                    : {}),
+                updatedAt: stamp(),
+            }, { merge: true });
             if (!confirmed)
                 this.queueRefund(tx, bookingId, booking, paymentId, payment.amount);
             this.event(tx, bookingId, booking, status);

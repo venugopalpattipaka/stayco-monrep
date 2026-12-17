@@ -214,8 +214,6 @@ export function usePropertySearch(filters: SearchFilters) {
           data = [];
           notice = `No properties found in ${destination}, and nearby destinations could not be located.`;
         }
-      } else if (guestCoordinates) {
-        data = sortByDistance(candidates, guestCoordinates);
       } else if (filters.sort === "price-low") {
         data.sort(
           (a, b) =>
@@ -250,7 +248,7 @@ export function usePropertySearch(filters: SearchFilters) {
           error: null,
           isLoading: false,
           isLoadingMore: false,
-          hasMore: Boolean(result.cursor),
+          hasMore: Boolean(result.cursor) && data.length > 0,
           notice,
           blockedCount,
           blockedProperties: blockedProps,
@@ -273,7 +271,12 @@ export function usePropertySearch(filters: SearchFilters) {
     return () => {
       active = false;
     };
-  }, [filters, guestCoordinates]);
+  }, [filters]);
+
+  const sortedData =
+    !filters.destination.trim() && filters.sort === "recommended" && guestCoordinates
+      ? sortByDistance(state.data, guestCoordinates)
+      : state.data;
 
   const loadMore = async () => {
     const currentCursor = cursorRef.current;
@@ -295,5 +298,5 @@ export function usePropertySearch(filters: SearchFilters) {
     }
   };
 
-  return { ...state, locationMessage, loadMore };
+  return { ...state, data: sortedData, locationMessage, loadMore };
 }

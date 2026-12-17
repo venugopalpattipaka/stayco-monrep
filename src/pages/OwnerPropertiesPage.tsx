@@ -92,21 +92,39 @@ export function OwnerPropertiesPage() {
       setIsLoading(true);
       getSupervisorAssignedProperties()
         .then((res) => {
-          const mapped = (res.properties || []).map((p) => ({
-            id: p.id,
-            name: p.title,
-            title: p.title,
-            city: p.location,
-            state: "",
-            status: "published",
-            images: p.images || [],
-            units: p.units || [],
-            pricing: { basePrice: 0 },
-            category: "Assigned Property",
-            ownerId: "",
-            createdAt: "",
-            updatedAt: "",
-          })) as unknown as OwnerPropertyDraft[];
+          const mapped = (res.properties || []).map((p: any) => {
+            const propUnits = Array.isArray(p.units) ? p.units : [];
+            const derivedGuests = propUnits.reduce(
+              (sum: number, u: any) => sum + Number(u?.maxGuests ?? 0) * Math.max(1, Number(u?.quantity ?? 1)),
+              0,
+            );
+            const derivedBedrooms = propUnits.reduce(
+              (sum: number, u: any) => sum + Number(u?.bedrooms ?? 0) * Math.max(1, Number(u?.quantity ?? 1)),
+              0,
+            );
+            const derivedBathrooms = propUnits.reduce(
+              (sum: number, u: any) => sum + Number(u?.bathrooms ?? 0) * Math.max(1, Number(u?.quantity ?? 1)),
+              0,
+            );
+            return {
+              id: p.id,
+              name: p.title,
+              title: p.title,
+              city: p.location,
+              state: "",
+              status: "published",
+              images: p.images || [],
+              units: propUnits,
+              guests: p.guests || derivedGuests || undefined,
+              bedrooms: p.bedrooms || derivedBedrooms || undefined,
+              bathrooms: p.bathrooms || derivedBathrooms || undefined,
+              pricing: { basePrice: 0 },
+              category: "Assigned Property",
+              ownerId: "",
+              createdAt: "",
+              updatedAt: "",
+            };
+          }) as unknown as OwnerPropertyDraft[];
           setProperties(mapped);
           setError("");
         })
