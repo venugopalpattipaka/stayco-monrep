@@ -169,7 +169,6 @@ export function PropertyCard({
               <p className="text-xl font-bold text-slate-900 sm:text-2xl">
                 {formatINR(displayedNightlyPrice)}
               </p>
-              <p className="text-[11px] text-slate-500">Commission included</p>
             </div>
 
             <Link

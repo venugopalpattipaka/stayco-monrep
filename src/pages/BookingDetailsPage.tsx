@@ -5,6 +5,11 @@ import { business } from "@/data/business";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { firestore } from "@/lib/firebase";
 import { formatINR } from "@/utils/format";
+import {
+  getConfiguredAppOrigins,
+  getCurrentAppKey,
+  isMultiDomainRoutingEnabled,
+} from "@/lib/domainConfig";
 import { doc, getDoc, getDocFromCache, onSnapshot } from "firebase/firestore";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { Link, useLocation, useParams } from "react-router-dom";
@@ -110,6 +115,8 @@ export function BookingDetailsPage() {
   const { bookingId = "" } = useParams();
   const pageLocation = useLocation();
   const { user } = useAuth();
+  const isHostPortal = getCurrentAppKey() === "host";
+  const bookingsListPath = isHostPortal ? "/host/bookings" : "/account/bookings";
   const [booking, setBooking] = useState<BookingView | null | undefined>(undefined);
   const [property, setProperty] = useState<BookingProperty | null>(null);
   const [checkInCode, setCheckInCode] = useState<string | null>(null);
@@ -404,7 +411,7 @@ export function BookingDetailsPage() {
       {/* Top Action Bar: Back Link + Download & Print buttons */}
       <div className="booking-print-hide mb-4 flex flex-wrap items-center justify-between gap-3">
         <Link
-          to="/account/bookings"
+          to={bookingsListPath}
           className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--color-navy)] hover:text-[#243d64] hover:underline"
         >
           <ArrowLeft className="size-4" aria-hidden="true" />
@@ -415,10 +422,10 @@ export function BookingDetailsPage() {
             type="button"
             onClick={() => setChatOpen(true)}
             className="focus-ring inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs sm:text-sm font-bold text-blue-900 shadow-2xs hover:bg-blue-100 transition active:scale-98 cursor-pointer"
-            title="Chat with property host"
+            title={isHostPortal ? "Chat with guest" : "Chat with property host"}
           >
             <MessageSquare className="size-4 text-blue-700" aria-hidden="true" />
-            <span>Message Host</span>
+            <span>{isHostPortal ? "Message Guest" : "Message Host"}</span>
           </button>
           {isInvoiceAvailable ? (
             <Link
@@ -596,13 +603,28 @@ export function BookingDetailsPage() {
           <h2>Need Help?</h2>
           <p><strong>You can view, change or cancel your booking online.</strong></p>
           <p>For questions about the property, contact {propertyEmail ? <a href={`mailto:${propertyEmail}`}>{propertyEmail}</a> : "the property using the phone number above"}.</p>
-          {property?.slug ? <Link className="booking-print-hide" to={`/properties/${property.slug}`}>View property details</Link> : null}
+          {property?.slug ? (
+            isHostPortal && isMultiDomainRoutingEnabled() ? (
+              <a
+                className="booking-print-hide"
+                href={`${getConfiguredAppOrigins().guest}/properties/${property.slug}`}
+                target="_blank"
+                rel="noreferrer"
+              >
+                View property details
+              </a>
+            ) : (
+              <Link className="booking-print-hide" to={`/properties/${property.slug}`}>
+                View property details
+              </Link>
+            )
+          ) : null}
         </section>
         <footer className="booking-document-footer booking-print-hide print:hidden">This confirmation contains the important information about your booking. Keep it available when you arrive at the property.</footer>
       </article>
 
       {/* Guest Review Banner & Submission Trigger */}
-      {(booking.status === "confirmed" || booking.status === "completed") ? (
+      {!isHostPortal && (booking.status === "confirmed" || booking.status === "completed") ? (
         <div className="booking-print-hide mt-5 rounded-2xl border border-amber-200/80 bg-gradient-to-r from-amber-50/70 to-orange-50/50 p-4 sm:p-5 shadow-2xs">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3">
@@ -663,10 +685,18 @@ export function BookingDetailsPage() {
             propertyId={booking.propertyId}
             propertyName={property?.name || property?.title || "StayCo Stay"}
             currentUserId={user.uid}
-            currentUserName={booking.guestDetails?.fullName || user.displayName || "Guest"}
-            currentUserRole="guest"
-            recipientId={booking.ownerId || "host"}
-            recipientName={property?.name || "Host"}
+            currentUserName={
+              isHostPortal
+                ? user.displayName || "Host"
+                : booking.guestDetails?.fullName || user.displayName || "Guest"
+            }
+            currentUserRole={isHostPortal ? "owner" : "guest"}
+            recipientId={isHostPortal ? booking.guestId || "guest" : booking.ownerId || "host"}
+            recipientName={
+              isHostPortal
+                ? booking.guestDetails?.fullName || "Guest"
+                : property?.name || "Host"
+            }
             propertyDetails={{
               checkInTime: property?.checkIn || booking.cancellationPolicySnapshot?.checkInTime || "12:00 PM",
               checkOutTime: property?.checkOut || booking.cancellationPolicySnapshot?.checkOutTime || "10:00 AM",

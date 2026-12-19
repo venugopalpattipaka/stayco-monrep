@@ -43,9 +43,18 @@ export async function getHostPayoutStatement(ownerId?: string) {
 async function getFirestorePayoutStatement(ownerId?: string): Promise<HostPayoutStatement> {
   const currentOwnerId = ownerId ?? firebaseAuth?.currentUser?.uid;
   if (!firestore || !currentOwnerId) throw new Error("Sign in to view your earnings.");
-  const result = await getDocs(
-    query(collection(firestore, "bookings"), where("ownerId", "==", currentOwnerId)),
-  );
+  const [result, propertiesSnap] = await Promise.all([
+    getDocs(query(collection(firestore, "bookings"), where("ownerId", "==", currentOwnerId))),
+    getDocs(query(collection(firestore, "properties"), where("ownerId", "==", currentOwnerId))).catch(
+      () => null,
+    ),
+  ]);
+  const propertyNameMap = new Map<string, string>();
+  propertiesSnap?.forEach((propDoc) => {
+    const pData = propDoc.data() as Record<string, unknown>;
+    const resolvedName = String(pData.name ?? pData.title ?? "").trim();
+    if (resolvedName) propertyNameMap.set(propDoc.id, resolvedName);
+  });
   const today = new Date();
   const todayIst = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(today);
   const rows = result.docs
@@ -55,17 +64,18 @@ async function getFirestorePayoutStatement(ownerId?: string): Promise<HostPayout
       const bookingStatus = String(data.status ?? "").toLowerCase();
       const paymentStatus = String(data.paymentStatus ?? "").toLowerCase();
       const gross = Number(data.totalAmount ?? data.total ?? 0);
-      // StayCo Commercial Policy: 0% booking commission for subscription-backed / active trial properties
-      const isZeroCommission =
-        data.subscriptionCovered === true ||
-        data.commissionPercent === 0 ||
-        data.serviceFeePercent === 0;
-      const commissionPercent = isZeroCommission ? 0 : Number(data.serviceFeePercent ?? (data.commissionPercent ?? 8));
-      const commission = Math.round((gross * commissionPercent) / 100);
+      const commissionPercent = 0;
+      const commission = 0;
+      const propertyId = String(data.propertyId ?? "");
+      const resolvedPropertyName =
+        String(data.propertyName ?? data.propertyTitle ?? "").trim() ||
+        propertyNameMap.get(propertyId) ||
+        propertyId ||
+        "Stay booking";
       return {
         id: item.id,
         reference: String(data.reference ?? data.bookingReference ?? item.id),
-        propertyName: String(data.propertyName ?? data.propertyId ?? "Stay booking"),
+        propertyName: resolvedPropertyName,
         checkIn: String(data.checkIn ?? "—"),
         checkOut: checkout || "—",
         gross,
@@ -76,7 +86,7 @@ async function getFirestorePayoutStatement(ownerId?: string): Promise<HostPayout
         bookingStatus,
         paymentStatus,
         eligible:
-          bookingStatus === "confirmed" &&
+          (bookingStatus === "confirmed" || bookingStatus === "completed") &&
           (paymentStatus === "paid" || paymentStatus === "captured") &&
           (!checkout || checkout <= todayIst),
       };

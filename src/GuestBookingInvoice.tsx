@@ -4,6 +4,7 @@ import { firestore } from "@/lib/firebase";
 import { doc, getDoc } from "firebase/firestore";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { getPublicSiteOrigin, printOrShareSummary } from "@/platform";
+import { getCurrentAppKey } from "@/lib/domainConfig";
 import { toast } from "sonner";
 import {
   ArrowLeft,
@@ -307,15 +308,16 @@ export default function GuestBookingInvoice() {
         const bData = { id: bookingSnap.id, ...bookingSnap.data() } as LiveBookingData;
         if (active) setLiveBooking(bData);
 
-        if (bData.propertyId) {
-          const propSnap = await getDoc(doc(firestore!, "properties", bData.propertyId));
-          if (propSnap.exists() && active) {
-            setLiveProperty(propSnap.data() as LivePropertyData);
-          }
+        const [propSnap, paymentSnap] = await Promise.all([
+          bData.propertyId
+            ? getDoc(doc(firestore!, "properties", bData.propertyId)).catch(() => null)
+            : Promise.resolve(null),
+          getDoc(doc(firestore!, "payments", bookingId!)).catch(() => null),
+        ]);
+        if (propSnap?.exists() && active) {
+          setLiveProperty(propSnap.data() as LivePropertyData);
         }
-
-        const paymentSnap = await getDoc(doc(firestore!, "payments", bookingId!));
-        if (paymentSnap.exists() && active) {
+        if (paymentSnap?.exists() && active) {
           setLivePayment(paymentSnap.data() as LivePaymentData);
         }
       } catch (err) {
@@ -353,7 +355,7 @@ export default function GuestBookingInvoice() {
           <p className="mt-2 text-sm text-slate-600">{error}</p>
           <div className="mt-6 flex justify-center gap-3">
             <Link
-              to="/account/bookings"
+              to={getCurrentAppKey() === "host" ? "/host/bookings" : "/account/bookings"}
               className="rounded-xl bg-[#1b2e4b] px-4 py-2.5 text-xs font-semibold text-white shadow hover:bg-[#243d64]"
             >
               Back to Bookings
@@ -457,7 +459,7 @@ export default function GuestBookingInvoice() {
               </Link>
             ) : (
               <Link
-                to="/account/bookings"
+                to={getCurrentAppKey() === "host" ? "/host/bookings" : "/account/bookings"}
                 className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 transition active:scale-95 shrink-0"
               >
                 <ArrowLeft className="h-4 w-4 text-slate-600" />

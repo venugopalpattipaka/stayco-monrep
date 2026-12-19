@@ -19,6 +19,7 @@ import {
   primaryAppForUser,
   resolveDestinationForUser,
   resolvePrimaryRole,
+  resolveVerifiedRoleSet,
   sanitizeRelativePath,
 } from "./rolePolicy.js";
 
@@ -90,34 +91,13 @@ export async function verifyActiveSession(
     }
   }
 
-  const claimedRoles: unknown[] = [];
-  if (Array.isArray(user.customClaims?.roles)) {
-    claimedRoles.push(...user.customClaims!.roles);
-  }
-  if (user.customClaims?.role) {
-    claimedRoles.push(user.customClaims.role);
-  }
-
-  // Only non-staff customer roles (guest/owner) may fall back to server-protected Firestore profile fields
-  // if custom claims are missing during legacy migration; staff privileges strictly require custom claims.
-  const hasStaffClaim = claimedRoles.some((r) => isStaffRoleName(r));
-  if (!hasStaffClaim) {
-    if (userData.role === "owner" || userData.role === "guest") {
-      claimedRoles.push(userData.role);
-    }
-    if (Array.isArray(userData.roles)) {
-      for (const r of userData.roles) {
-        if (r === "owner" || r === "guest") claimedRoles.push(r);
-      }
-    }
-  }
-
   const hasActiveSupervisor = !staffSnap.empty;
-  const roles = normalizeRoleSet(claimedRoles, {
+  const { role: primaryRole, roles } = resolveVerifiedRoleSet({
+    customClaims: user.customClaims,
+    profileRole: userData.role,
+    profileRoles: userData.roles,
     hasActiveSupervisor,
-    includeGuest: !hasStaffClaim || claimedRoles.includes("guest"),
   });
-  const primaryRole = resolvePrimaryRole(roles);
 
   const staffRole = roles.find((r) => isStaffRoleName(r));
   let configuredPermissions: string[] | null = null;
@@ -370,7 +350,9 @@ export const createAuthHandoff = onCall({ region: REGION, memory: "512MiB" }, as
   });
 });
 
-export const exchangeAuthHandoff = onCall({ region: REGION, memory: "512MiB" }, async (request) => {
+export const exchangeAuthHandoff = onCall(
+  { region: REGION, memory: "512MiB", minInstances: 1 },
+  async (request) => {
   const schema = z.object({
     handoff: z.string().trim().min(16).max(256),
   });

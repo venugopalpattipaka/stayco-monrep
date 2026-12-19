@@ -53,6 +53,11 @@ const StaffInvitationAcceptPage = lazyNamed(
   () => import("@/pages/StaffInvitationAcceptPage"),
   "StaffInvitationAcceptPage",
 );
+const BookingDetailsPage = lazyNamed(
+  () => import("@/pages/BookingDetailsPage"),
+  "BookingDetailsPage",
+);
+const GuestBookingInvoice = lazy(() => import("@/GuestBookingInvoice"));
 
 function HostRootShell() {
   useMobileAppIntegration();
@@ -143,6 +148,10 @@ export const hostRoutes = [
         ),
       },
       {
+        path: "host/payouts",
+        element: <Navigate to="/host/earnings" replace />,
+      },
+      {
         path: "host/reports",
         element: (
           <OwnerRoute>
@@ -188,6 +197,26 @@ export const hostRoutes = [
         element: (
           <OwnerRoute>
             <PropertyStaffPage />
+          </OwnerRoute>
+        ),
+      },
+      {
+        path: "booking/:bookingId",
+        element: (
+          <OwnerRoute>
+            <div className="h-full overflow-y-auto">
+              <BookingDetailsPage />
+            </div>
+          </OwnerRoute>
+        ),
+      },
+      {
+        path: "booking-invoice",
+        element: (
+          <OwnerRoute>
+            <div className="h-full overflow-y-auto">
+              <GuestBookingInvoice />
+            </div>
           </OwnerRoute>
         ),
       },

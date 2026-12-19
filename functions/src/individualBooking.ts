@@ -440,19 +440,8 @@ export class IndividualBookingService {
       Math.max(0, input.guests - baseGuests) *
       money.parse(type.extraGuestPrice ?? 0) *
       dates.length;
-    const servicePercent = Math.max(0, Math.min(100, Number(property.serviceFeePercent ?? 8)));
-    const serviceFee = Math.round(
-      ((baseAccommodation + extraGuestFee) * servicePercent) / 100,
-    );
-    let allocatedServiceFee = 0;
-    const nightlyRates = baseNightlyRates.map((rate, index) => {
-      const included =
-        index === baseNightlyRates.length - 1
-          ? serviceFee - allocatedServiceFee
-          : Math.round((rate / baseAccommodation) * serviceFee);
-      allocatedServiceFee += included;
-      return rate + included;
-    });
+    const serviceFee = 0;
+    const nightlyRates = baseNightlyRates;
     const accommodation = nightlyRates.reduce((total, rate) => total + rate, 0);
     const nightlyRate = Math.round(accommodation / dates.length);
     const addOnResult = calculateSelectedAddOns(

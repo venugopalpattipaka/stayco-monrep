@@ -120,6 +120,62 @@ export function resolvePrimaryRole(roles: readonly string[]): string {
   );
 }
 
+/**
+ * Resolves the authoritative role set from verified Firebase Auth custom claims
+ * and safe Firestore fallbacks without leaking `guest` into staff-only accounts.
+ */
+export function resolveVerifiedRoleSet(params: {
+  customClaims?: { role?: unknown; roles?: unknown } | null;
+  profileRole?: unknown;
+  profileRoles?: unknown;
+  hasActiveSupervisor?: boolean;
+  forceStaffRole?: string | null;
+}): { role: string; roles: string[] } {
+  const {
+    customClaims,
+    profileRole,
+    profileRoles,
+    hasActiveSupervisor = false,
+    forceStaffRole = null,
+  } = params;
+
+  if (forceStaffRole && isStaffRoleName(forceStaffRole)) {
+    const roles = normalizeRoleSet([forceStaffRole], {
+      hasActiveSupervisor,
+      includeGuest: false,
+    });
+    return { role: resolvePrimaryRole(roles), roles };
+  }
+
+  const claimedRoles: unknown[] = [];
+  if (Array.isArray(customClaims?.roles)) {
+    claimedRoles.push(...customClaims.roles);
+  }
+  if (customClaims?.role) {
+    claimedRoles.push(customClaims.role);
+  }
+
+  // Only non-staff customer roles (guest/owner) may fall back to server-protected Firestore profile fields
+  // if custom claims are missing during legacy migration; staff privileges strictly require custom claims.
+  const hasStaffClaim = claimedRoles.some((r) => isStaffRoleName(r));
+  if (!hasStaffClaim) {
+    if (profileRole === "owner" || profileRole === "guest") {
+      claimedRoles.push(profileRole);
+    }
+    if (Array.isArray(profileRoles)) {
+      for (const r of profileRoles) {
+        if (r === "owner" || r === "guest") claimedRoles.push(r);
+      }
+    }
+  }
+
+  const roles = normalizeRoleSet(claimedRoles, {
+    hasActiveSupervisor,
+    includeGuest: !hasStaffClaim || claimedRoles.includes("guest"),
+  });
+  return { role: resolvePrimaryRole(roles), roles };
+}
+
 export function effectiveStaffPermissions(
   roles: readonly string[],
   configuredPermissions?: readonly string[] | null,

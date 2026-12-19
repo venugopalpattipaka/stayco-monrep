@@ -348,20 +348,13 @@ async function finalizeOtpSignIn(params) {
     }
     const fallbackDisplayName = account.displayName ??
         (email ? email.split("@")[0] : phoneNumber ? `Guest ${phoneNumber.slice(-4)}` : "Guest");
-    const rawUserRoles = shouldBootstrapSuperAdmin
-        ? ["super_admin"]
-        : [
-            ...(Array.isArray(account.customClaims?.roles) ? account.customClaims.roles : []),
-            account.customClaims?.role,
-            profile.data()?.role === "owner" || profile.data()?.role === "guest"
-                ? profile.data()?.role
-                : undefined,
-        ];
-    const userRoles = (0, rolePolicy_js_1.normalizeRoleSet)(rawUserRoles, {
+    const { role: userRole, roles: userRoles } = (0, rolePolicy_js_1.resolveVerifiedRoleSet)({
+        customClaims: account.customClaims,
+        profileRole: profile.data()?.role,
+        profileRoles: profile.data()?.roles,
         hasActiveSupervisor: !staffSnap.empty,
-        includeGuest: !shouldBootstrapSuperAdmin,
+        forceStaffRole: shouldBootstrapSuperAdmin ? "super_admin" : null,
     });
-    const userRole = (0, rolePolicy_js_1.resolvePrimaryRole)(userRoles);
     const staffRole = userRoles.find((r) => (0, rolePolicy_js_1.isStaffRoleName)(r));
     let configuredPermissions = null;
     if (staffRole && staffRole !== "super_admin") {
@@ -462,7 +455,7 @@ exports.requestEmailOtp = (0, https_1.onCall)({ region: "asia-south1", memory: "
     }
     return { status: "sent", channel: "email" };
 });
-exports.verifyEmailOtp = (0, https_1.onCall)({ region: "asia-south1", memory: "512MiB", timeoutSeconds: 30, maxInstances: 10 }, async (request) => {
+exports.verifyEmailOtp = (0, https_1.onCall)({ region: "asia-south1", memory: "512MiB", minInstances: 1, timeoutSeconds: 30, maxInstances: 10 }, async (request) => {
     const parsed = verifySchema.safeParse(request.data);
     if (!parsed.success)
         throw new https_1.HttpsError("invalid-argument", "Enter the six-digit code.");

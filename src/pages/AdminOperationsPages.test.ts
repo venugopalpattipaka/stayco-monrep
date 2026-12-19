@@ -9,6 +9,7 @@ import {
   AdminPayoutsPage,
   AdminReportsPage,
   AdminSupportDetailPage,
+  AdminSupportPage,
   AdminSystemHealthPage,
 } from "./AdminOperationsPages";
 
@@ -327,6 +328,59 @@ describe("Admin operational screens", () => {
     fireEvent.click(screen.getByRole("button", { name: /Ready to pay \(1\)/i }));
     expect(screen.getByRole("link", { name: "STAYCO-101" })).toBeTruthy();
     expect(screen.queryByRole("link", { name: "STAYCO-102" })).toBeNull();
+  });
+  it("filters support tickets by search query, status, and priority", async () => {
+    api.mockResolvedValue({
+      data: {
+        rows: [
+          {
+            id: "ticket-urgent-1",
+            subject: "Check-in keypad locked",
+            name: "Ananya",
+            email: "ananya@example.com",
+            status: "open",
+            priority: "urgent",
+            updatedAt: "2026-12-18T06:51:31.000Z",
+          },
+          {
+            id: "ticket-low-2",
+            subject: "Invoice copy request",
+            name: "Vikram",
+            email: "vikram@example.com",
+            status: "resolved",
+            priority: "low",
+            updatedAt: "2026-12-17T06:51:31.000Z",
+          },
+        ],
+      },
+    });
+    mount(AdminSupportPage);
+    expect(await screen.findByText("Check-in keypad locked")).toBeTruthy();
+    expect(screen.getByText("Invoice copy request")).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText("Filter by ticket status"), {
+      target: { value: "open" },
+    });
+    expect(screen.getByText("Check-in keypad locked")).toBeTruthy();
+    expect(screen.queryByText("Invoice copy request")).toBeNull();
+
+    fireEvent.change(screen.getByLabelText("Filter by ticket status"), {
+      target: { value: "all" },
+    });
+    fireEvent.change(screen.getByLabelText("Filter by ticket priority"), {
+      target: { value: "low" },
+    });
+    expect(screen.queryByText("Check-in keypad locked")).toBeNull();
+    expect(screen.getByText("Invoice copy request")).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText("Filter by ticket priority"), {
+      target: { value: "all" },
+    });
+    fireEvent.change(screen.getByLabelText("Search tickets"), {
+      target: { value: "ananya@example.com" },
+    });
+    expect(screen.getByText("Check-in keypad locked")).toBeTruthy();
+    expect(screen.queryByText("Invoice copy request")).toBeNull();
   });
   it("does not claim missing job heartbeats are healthy", async () => {
     api.mockResolvedValue({

@@ -174,7 +174,7 @@ describe("Stay Add-ons domain & UI", () => {
     );
   });
 
-  it("matches server quote math (commission + untaxed cleaning fee) for single-stay checkout", async () => {
+  it("matches server quote math (zero commission + untaxed cleaning fee) for single-stay checkout", async () => {
     vi.mocked(publicPropertyRepository.getBySlug).mockResolvedValue({
       id: "prop-single",
       slug: "prop-single",
@@ -207,9 +207,9 @@ describe("Stay Add-ons domain & UI", () => {
       host: { name: "Host", role: "Owner", note: "" },
     });
 
-    // 1 night @ 10000 + 8% serviceFee = 10800 accommodation;
-    // GST 10% on 10800 (NOT on 1000 cleaningFee) = 1080;
-    // Total = 10800 + 1000 + 1080 = 12880 (₹12,880)
+    // 1 night @ 10000 with zero commission = 10000 accommodation;
+    // GST 10% on 10000 (NOT on 1000 cleaningFee) = 1000;
+    // Total = 10000 + 1000 + 1000 = 12000 (₹12,000)
     render(
       <MemoryRouter
         initialEntries={["/checkout/prop-single?checkIn=2030-01-10&checkOut=2030-01-11&guests=2"]}
@@ -220,9 +220,9 @@ describe("Stay Add-ons domain & UI", () => {
       </MemoryRouter>,
     );
 
-    expect((await screen.findAllByText("₹12,880")).length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByText("₹10,800")).toBeTruthy();
-    expect(screen.getByText("₹1,080")).toBeTruthy();
+    expect((await screen.findAllByText("₹12,000")).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText("₹10,000")).toBeTruthy();
+    expect(screen.getAllByText("₹1,000").length).toBeGreaterThanOrEqual(1);
   });
 
   it("renders Pay Now banner on MobileBookingPass for accepted request bookings", () => {

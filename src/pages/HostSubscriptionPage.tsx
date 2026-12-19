@@ -118,12 +118,13 @@ export function HostSubscriptionPage() {
     }
   }, [searchParams]);
 
-  // Current active plan metadata
+  // Current active plan metadata (align default trial fallback to Growth plan to match Dashboard)
   const currentPlan = subscription
     ? SUBSCRIPTION_PLANS[subscription.planId]
-    : SUBSCRIPTION_PLANS.starter;
+    : SUBSCRIPTION_PLANS.growth;
+  const activeCycle: BillingCycle = subscription?.billingCycle === "annual" ? "annual" : "monthly";
   const isPlanActive = subscription ? isSubscriptionActive(subscription.status) : false;
-  const isTrial = subscription?.status === "trialing";
+  const isTrial = !subscription || subscription.status === "trialing";
   const daysLeft = subscription ? calculateDaysRemaining(subscription) : 60;
   const maxUnits = currentPlan.maximumUnits;
   const unitUsagePercent = Math.min(100, Math.round((totalUnits / maxUnits) * 100));
@@ -294,19 +295,15 @@ export function HostSubscriptionPage() {
                 {currentPlan.name} Tier
               </h3>
               <p className="mt-1 text-xs text-slate-500">
-                {subscription?.billingCycle === "annual" ? "Annual Billing" : "Monthly Billing"} · ₹
-                {subscription?.billingCycle === "annual"
+                {activeCycle === "annual" ? "Annual Billing" : "Monthly Billing"} · ₹
+                {activeCycle === "annual"
                   ? currentPlan.annualPrice.toLocaleString("en-IN")
                   : currentPlan.monthlyPrice.toLocaleString("en-IN")}
                 /cycle (+18% GST)
               </p>
             </div>
 
-            <div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-between">
-              <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-600">
-                <Sparkles className="h-4 w-4" />
-                <span>0% StayCo Commission</span>
-              </div>
+            <div className="mt-6 pt-4 border-t border-slate-100 flex items-center justify-end">
               <button
                 type="button"
                 onClick={() => setShowCheckoutModal(true)}
@@ -411,13 +408,7 @@ export function HostSubscriptionPage() {
             Active platform tools and features unlocked for your StayCo host account.
           </p>
 
-          <div className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-2xl border border-slate-100 bg-slate-50/70 p-4">
-              <span className="text-xs text-slate-400 font-semibold">StayCo Commission</span>
-              <p className="mt-1 text-sm font-bold text-emerald-600">0% Fixed Commission</p>
-              <span className="text-[11px] text-slate-500">100% room revenue kept</span>
-            </div>
-
+          <div className="mt-6 grid gap-4 sm:grid-cols-3">
             <div className="rounded-2xl border border-slate-100 bg-slate-50/70 p-4">
               <span className="text-xs text-slate-400 font-semibold">Bookings Allowance</span>
               <p className="mt-1 text-sm font-bold text-slate-900">Unlimited Bookings</p>
@@ -435,7 +426,7 @@ export function HostSubscriptionPage() {
             <div className="rounded-2xl border border-slate-100 bg-slate-50/70 p-4">
               <span className="text-xs text-slate-400 font-semibold">WhatsApp Automation</span>
               <p className="mt-1 text-sm font-bold text-slate-900 capitalize">
-                {currentPlan.features.whatsappAutomation}
+                {currentPlan.features.whatsappAutomation.replace(/_/g, " ")}
               </p>
               <span className="text-[11px] text-slate-500">Instant reservation notifications</span>
             </div>
@@ -524,8 +515,8 @@ export function HostSubscriptionPage() {
 
       {/* Plan Checkout & Upgrade Modal */}
       {showCheckoutModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
-          <div className="relative w-full max-w-2xl rounded-3xl bg-white p-6 sm:p-8 shadow-2xl">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-3 sm:p-4 backdrop-blur-xs">
+          <div className="relative w-full max-w-2xl max-h-[calc(100dvh-1.5rem)] overflow-y-auto rounded-3xl bg-white p-5 sm:p-8 shadow-2xl">
             <button
               type="button"
               onClick={() => setShowCheckoutModal(false)}
@@ -536,7 +527,7 @@ export function HostSubscriptionPage() {
 
             <h3 className="text-xl font-bold text-slate-900">Choose Your Subscription Plan</h3>
             <p className="mt-1 text-xs text-slate-500">
-              Upgrade or activate your plan with 0% StayCo booking commission.
+              Manage your StayCo listing tier and bookable unit capacity.
             </p>
 
             {/* Cycle Selector */}

@@ -54,7 +54,6 @@ export const hostNavigation: OwnerNavItem[] = [
     to: "/host/subscription",
     icon: CreditCard,
     section: "Host Management",
-    badge: "0% Comm",
   },
   { label: "Staff & Access", to: "/host/staff", icon: Users, section: "Host Management" },
   {
@@ -130,7 +129,6 @@ export const guestNavigation: OwnerNavItem[] = [
     to: "/pricing",
     icon: CreditCard,
     section: "Host on StayCo",
-    badge: "0% Comm",
   },
   { label: "Host Program Info", to: "/host", icon: Sparkles, section: "Host on StayCo" },
 ];
@@ -172,30 +170,41 @@ export function OwnerShell({
     }
     void navigateToApplication(targetApp, targetPath, (to) => navigate(to));
   };
-  const [hasSupervisorAssignment, setHasSupervisorAssignment] = useState(() => {
-    return (
-      typeof window !== "undefined" && sessionStorage.getItem("stayco_has_supervisor") === "true"
-    );
-  });
-  const [supervisorName, setSupervisorName] = useState(() => {
-    return (typeof window !== "undefined" && sessionStorage.getItem("stayco_staff_name")) || "";
-  });
+  const [hasSupervisorAssignment, setHasSupervisorAssignment] = useState(false);
+  const [supervisorName, setSupervisorName] = useState("");
 
   useEffect(() => {
-    if (!user || roles.includes("owner")) return;
+    setMobileMenuOpen(false);
+  }, [location.pathname, location.search]);
+
+  useEffect(() => {
+    if (!user || roles.includes("owner")) {
+      setHasSupervisorAssignment(false);
+      setSupervisorName("");
+      return;
+    }
+    const uid = user.uid;
+    const cachedSup =
+      typeof window !== "undefined" &&
+      sessionStorage.getItem(`stayco_has_supervisor_${uid}`) === "true";
+    const cachedName =
+      (typeof window !== "undefined" && sessionStorage.getItem(`stayco_staff_name_${uid}`)) || "";
+    setHasSupervisorAssignment(Boolean(cachedSup));
+    setSupervisorName(cachedName);
+
     let active = true;
     getSupervisorAssignedProperties()
       .then((res) => {
         if (!active) return;
         if (res.properties && res.properties.length > 0) {
           setHasSupervisorAssignment(true);
-          sessionStorage.setItem("stayco_has_supervisor", "true");
+          sessionStorage.setItem(`stayco_has_supervisor_${uid}`, "true");
         }
         if (res.assignments && res.assignments.length > 0) {
           const found = res.assignments.find((a: any) => a.staffName)?.staffName;
           if (found) {
             setSupervisorName(found);
-            sessionStorage.setItem("stayco_staff_name", found);
+            sessionStorage.setItem(`stayco_staff_name_${uid}`, found);
           }
         }
       })
@@ -276,22 +285,22 @@ export function OwnerShell({
   }, []);
 
   const userDisplayName =
-    (isSupervisor && supervisorName) ||
+    (!isHost && isSupervisor && supervisorName) ||
     user?.displayName?.trim() ||
-    supervisorName ||
+    (!isHost && supervisorName) ||
     (isHost ? "Host Partner" : isSupervisor ? "Property Supervisor" : "Guest Profile");
   const userInitial = userDisplayName.charAt(0).toUpperCase();
 
   return (
     <div className="h-app-shell flex flex-col overflow-hidden bg-slate-50 text-slate-900 antialiased">
       {/* Top Navigation Bar */}
-      <header className="safe-area-top min-h-16 shrink-0 z-40 flex w-full items-center justify-between border-b border-slate-200 bg-white/95 px-4 backdrop-blur-md lg:px-6">
-        <div className="flex items-center gap-2.5">
+      <header className="safe-area-top min-h-16 shrink-0 z-40 flex w-full items-center justify-between gap-1.5 overflow-hidden border-b border-slate-200 bg-white/95 px-2.5 backdrop-blur-md sm:gap-2 sm:px-4 lg:px-6">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
           {isNativePlatform() && currentApp !== "host" ? (
             <Link
               to="/"
               aria-label="Back to StayCo Home"
-              className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 text-slate-700 transition hover:bg-slate-100 lg:hidden"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-700 transition hover:bg-slate-100 sm:h-10 sm:w-10 lg:hidden"
             >
               <ArrowLeft className="h-5 w-5" />
             </Link>
@@ -301,7 +310,7 @@ export function OwnerShell({
             type="button"
             onClick={() => setMobileMenuOpen(true)}
             aria-label="Open host navigation menu"
-            className="flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] lg:hidden"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-600 transition hover:bg-slate-100 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] sm:h-10 sm:w-10 lg:hidden"
           >
             <Menu className="h-5 w-5" />
           </button>
@@ -309,14 +318,14 @@ export function OwnerShell({
           {/* Logo */}
           <Link
             to={isHost || isSupervisor ? "/host/dashboard" : "/account/profile"}
-            className="flex items-center gap-2.5 transition hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded-lg p-1"
+            className="flex shrink-0 items-center gap-2 transition hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded-lg p-0.5 sm:gap-2.5 sm:p-1"
           >
             <img
               src="/brand/StayCo-no-tagline.svg"
               alt="StayCo"
-              className="block h-9 w-auto max-w-[130px] shrink-0 object-contain"
+              className="block h-7 w-auto max-w-[92px] shrink-0 object-contain sm:h-9 sm:max-w-[130px]"
             />
-            <div className="hidden sm:block border-l border-slate-200 pl-2.5">
+            <div className="hidden whitespace-nowrap border-l border-slate-200 pl-2.5 lg:block">
               <span className="block text-xs font-bold tracking-tight text-[#1b2e4b]">
                 {isHost ? "StayCo Host" : isSupervisor ? "StayCo Operations" : "StayCo Account"}
               </span>
@@ -328,7 +337,7 @@ export function OwnerShell({
         </div>
 
         {/* Global Host Search / Quick Jump */}
-        <div ref={searchContainerRef} className="relative mx-4 hidden max-w-md flex-1 md:block">
+        <div ref={searchContainerRef} className="relative mx-2 hidden min-w-[160px] max-w-sm flex-1 md:block lg:mx-4 lg:max-w-md">
           <div className="relative">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
@@ -393,23 +402,23 @@ export function OwnerShell({
         </div>
 
         {/* Right Actions */}
-        <div className="flex items-center gap-2 sm:gap-3">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
           {/* Add property / Become a Host CTA */}
           {isHost ? (
             <Link
               to="/host/properties/new"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-[#243d64] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
+              className="inline-flex min-h-[36px] shrink-0 whitespace-nowrap items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-3 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-[#243d64] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] sm:px-3.5"
             >
-              <Plus className="h-3.5 w-3.5" />
+              <Plus className="h-3.5 w-3.5 shrink-0" />
               <span className="hidden sm:inline">Add property</span>
               <span className="sm:hidden">Add</span>
             </Link>
           ) : !isSupervisor ? (
             <Link
               to="/host/onboarding"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-bold text-slate-950 shadow-xs transition hover:bg-amber-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
+              className="inline-flex min-h-[36px] shrink-0 whitespace-nowrap items-center gap-1.5 rounded-xl bg-amber-500 px-3 py-2 text-xs font-bold text-slate-950 shadow-xs transition hover:bg-amber-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] sm:px-3.5"
             >
-              <Sparkles className="h-3.5 w-3.5" />
+              <Sparkles className="h-3.5 w-3.5 shrink-0" />
               <span className="hidden sm:inline">Become a Host</span>
               <span className="sm:hidden">Host</span>
             </Link>
@@ -419,7 +428,7 @@ export function OwnerShell({
           <button
             type="button"
             onClick={() => openGuestOrAdminPath("guest", "/")}
-            className="hidden items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-xs transition hover:bg-slate-50 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] sm:inline-flex"
+            className="hidden shrink-0 whitespace-nowrap items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-xs transition hover:bg-slate-50 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] xl:inline-flex"
             title="View public guest storefront"
           >
             <span>Storefront</span>
@@ -428,7 +437,7 @@ export function OwnerShell({
 
           {/* Environment / Verified Host / Supervisor Badge */}
           <div
-            className={`hidden items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold md:flex ${
+            className={`hidden shrink-0 whitespace-nowrap items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold xl:flex ${
               isHost
                 ? "border-emerald-200 bg-emerald-50 text-emerald-700"
                 : isSupervisor
@@ -463,12 +472,12 @@ export function OwnerShell({
               onClick={() => setAccountMenuOpen((prev) => !prev)}
               aria-expanded={accountMenuOpen}
               aria-haspopup="menu"
-              className="flex items-center gap-2 rounded-xl border border-slate-200/80 bg-white p-1.5 pr-2.5 transition hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
+              className="flex items-center gap-2 rounded-xl border border-slate-200/80 bg-white p-1 transition hover:bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] lg:p-1.5 lg:pr-2.5"
             >
-              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-tr from-amber-600 to-[#1b2e4b] text-xs font-bold text-white shadow-xs">
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-gradient-to-tr from-amber-600 to-[#1b2e4b] text-xs font-bold text-white shadow-xs">
                 {userInitial}
               </div>
-              <div className="hidden text-left sm:block">
+              <div className="hidden text-left lg:block">
                 <p className="max-w-[120px] truncate text-xs font-semibold text-slate-900">
                   {userDisplayName}
                 </p>
@@ -730,7 +739,7 @@ export function OwnerShell({
                   <span>Host on StayCo</span>
                 </div>
                 <p className="mt-1 text-[11px] leading-relaxed text-amber-800">
-                  60-day free trial &amp; 0% commission on all guest bookings.
+                  60-day free trial for listing and managing your properties.
                 </p>
                 <Link
                   to="/host/onboarding"

@@ -211,13 +211,22 @@ export function BookingChatDrawer({
                 <MessageSquare className="h-6 w-6 text-blue-600" />
               </span>
               <p className="text-xs sm:text-sm font-bold text-slate-800">
-                Message {recipientName || "Host"}
+                Message {recipientName || (currentUserRole === "guest" ? "Host" : "Guest")}
               </p>
               <p className="mt-1 text-[11px] sm:text-xs max-w-xs text-slate-500 leading-relaxed">
-                Coordinate check-in time, ask questions about parking, landmarks, or key collection.
+                {currentUserRole === "guest"
+                  ? "Coordinate check-in time, ask questions about parking, landmarks, or key collection."
+                  : "Share check-in instructions, confirm arrival timing, or assist the guest with stay details."}
               </p>
               <div className="mt-4 flex flex-wrap justify-center gap-1.5 max-w-xs">
-                {["What time is check-in?", "Where can I park?", "Can I drop luggage early?"].map((quick) => (
+                {(currentUserRole === "guest"
+                  ? ["What time is check-in?", "Where can I park?", "Can I drop luggage early?"]
+                  : [
+                      "Here are your check-in instructions.",
+                      "Let us know your estimated arrival time.",
+                      "Parking & directions are ready for you.",
+                    ]
+                ).map((quick) => (
                   <button
                     key={quick}
                     type="button"
@@ -285,7 +294,7 @@ export function BookingChatDrawer({
             type="text"
             value={inputText}
             onChange={(e) => setInputText(e.target.value)}
-            placeholder={`Message ${recipientName || "host"}...`}
+            placeholder={`Message ${recipientName || (currentUserRole === "guest" ? "host" : "guest")}...`}
             className="flex-1 rounded-xl border border-slate-200 bg-slate-50/80 px-3.5 py-2.5 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 outline-none focus:border-[#1b2e4b] focus:bg-white focus:ring-1 focus:ring-[#1b2e4b] transition"
           />
           <button

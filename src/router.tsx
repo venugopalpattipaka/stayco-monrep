@@ -214,6 +214,7 @@ export const router = createBrowserRouter([
           </AdminRoute>
         ),
       },
+      { path: "admin/dashboard", element: <Navigate to="/admin" replace /> },
       { path: "admin/setup", element: <Navigate to="/admin" replace /> },
       {
         path: "admin/properties",
@@ -268,6 +269,14 @@ export const router = createBrowserRouter([
         element: (
           <AdminRoute permission="staff.manage">
             <AdminPage title="Staff" collectionName="users" directory="staff" />
+          </AdminRoute>
+        ),
+      },
+      {
+        path: "admin/profile",
+        element: (
+          <AdminRoute>
+            <AdminStaffProfilePage />
           </AdminRoute>
         ),
       },

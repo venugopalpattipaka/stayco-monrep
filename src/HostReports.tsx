@@ -19,57 +19,16 @@ import {
 
 type BookingReport = {
   id: string;
+  bookingReference?: string;
   guest: string;
   property: string;
   dates: string;
-  status: "Paid" | "Pending";
+  checkInIso?: string;
+  status: "Paid" | "Pending" | "Inactive";
   gross: number;
   commission: number;
   payout: number;
 };
-
-const sampleRows: BookingReport[] = [
-  {
-    id: "STO-84A92K",
-    guest: "Aarav Mehta",
-    property: "The Fern Residency, Goa",
-    dates: "18–21 Oct 2026",
-    status: "Paid",
-    gross: 19306,
-    commission: 1931,
-    payout: 17375,
-  },
-  {
-    id: "STO-84A76P",
-    guest: "Nisha Kapoor",
-    property: "The Fern Residency, Goa",
-    dates: "23–26 Oct 2026",
-    status: "Paid",
-    gross: 21240,
-    commission: 2124,
-    payout: 19116,
-  },
-  {
-    id: "STO-83B11M",
-    guest: "Rohan Shah",
-    property: "Palm Grove Villa",
-    dates: "01–04 Nov 2026",
-    status: "Pending",
-    gross: 28500,
-    commission: 2850,
-    payout: 25650,
-  },
-  {
-    id: "STO-82C45R",
-    guest: "Diya Iyer",
-    property: "Palm Grove Villa",
-    dates: "07–10 Nov 2026",
-    status: "Paid",
-    gross: 31900,
-    commission: 3190,
-    payout: 28710,
-  },
-];
 
 const money = (value: number) =>
   new Intl.NumberFormat("en-IN", {
@@ -79,42 +38,65 @@ const money = (value: number) =>
   }).format(value);
 
 export default function HostReports() {
-  const [period, setPeriod] = useState("This month");
+  const [period, setPeriod] = useState("All time");
   const [property, setProperty] = useState("All properties");
   const [activeTab, setActiveTab] = useState<"Overview" | "Bookings" | "Payments">("Overview");
   const [liveRows, setLiveRows] = useState<LiveHostBooking[]>([]);
-  const [dataSource, setDataSource] = useState<"live" | "sample">("sample");
+  const [dataSource, setDataSource] = useState<"live" | "loading">("loading");
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
 
   useEffect(() => {
     return subscribeToHostBookings(
       (nextRows) => {
-        if (nextRows.length) {
-          setLiveRows(nextRows);
-          setDataSource("live");
-        }
+        setLiveRows(nextRows);
+        setDataSource("live");
       },
-      () => undefined,
+      () => setDataSource("live"),
     );
   }, []);
 
-  const reportRows = dataSource === "live" ? liveRows : sampleRows;
+  const propertyOptions = useMemo(
+    () => Array.from(new Set(liveRows.map((row) => row.property).filter(Boolean))),
+    [liveRows],
+  );
+
+  const reportRows = useMemo(() => {
+    const now = new Date();
+    const currentMonthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+    const lastMonthDate = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const lastMonthKey = `${lastMonthDate.getFullYear()}-${String(lastMonthDate.getMonth() + 1).padStart(2, "0")}`;
+    const threeMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 2, 1).toISOString().slice(0, 10);
+    const currentYear = String(now.getFullYear());
+
+    return liveRows.filter((row) => {
+      if (property !== "All properties" && row.property !== property) return false;
+      if (period === "All time" || !row.checkInIso) return true;
+      if (period === "This month") return row.checkInIso.startsWith(currentMonthKey);
+      if (period === "Last month") return row.checkInIso.startsWith(lastMonthKey);
+      if (period === "Last 3 months") return row.checkInIso >= threeMonthsAgo;
+      if (period === "This year") return row.checkInIso.startsWith(currentYear);
+      return true;
+    });
+  }, [liveRows, property, period]);
+
   const paid = useMemo(() => reportRows.filter((row) => row.status === "Paid"), [reportRows]);
+  const pendingRows = useMemo(() => reportRows.filter((row) => row.status === "Pending"), [reportRows]);
   const gross = paid.reduce((sum, row) => sum + row.gross, 0);
-  const commission = paid.reduce((sum, row) => sum + row.commission, 0);
   const payouts = paid.reduce((sum, row) => sum + row.payout, 0);
-  const pending = reportRows
-    .filter((row) => row.status === "Pending")
-    .reduce((sum, row) => sum + row.payout, 0);
+  const pending = pendingRows.reduce((sum, row) => sum + row.payout, 0);
 
   const columns = useMemo<ColumnDef<BookingReport>[]>(
     () => [
       {
-        accessorKey: "id",
-        header: "Booking ID",
+        accessorKey: "bookingReference",
+        header: "Booking Ref",
         sortable: true,
-        cell: ({ row }) => <span className="font-mono font-bold text-[#1b2e4b]">{row.id}</span>,
+        cell: ({ row }) => (
+          <span className="font-mono font-bold text-[#1b2e4b]">
+            {row.bookingReference || row.id}
+          </span>
+        ),
       },
       {
         id: "guestProperty",
@@ -147,14 +129,12 @@ export default function HostReports() {
         cell: ({ row }) => <span className="font-medium text-slate-700">{money(row.gross)}</span>,
       },
       {
-        id: "commissionOrPayout",
-        header: activeTab === "Payments" ? "Commission" : "Host Payout",
+        id: "hostPayout",
+        header: "Host Payout",
         align: "right",
         sortable: true,
         cell: ({ row }) => (
-          <span className="font-bold text-emerald-700">
-            {money(activeTab === "Payments" ? row.commission : row.payout)}
-          </span>
+          <span className="font-bold text-emerald-700">{money(row.payout)}</span>
         ),
       },
       {
@@ -167,7 +147,9 @@ export default function HostReports() {
             className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
               row.status === "Paid"
                 ? "border border-emerald-200 bg-emerald-50 text-emerald-700"
-                : "border border-amber-200 bg-amber-50 text-amber-800"
+                : row.status === "Pending"
+                  ? "border border-amber-200 bg-amber-50 text-amber-800"
+                  : "border border-slate-200 bg-slate-100 text-slate-600"
             }`}
           >
             <span className="h-1.5 w-1.5 rounded-full bg-current" />
@@ -180,7 +162,7 @@ export default function HostReports() {
   );
 
   const exportReport = () => {
-    const header = "Booking ID,Guest,Property,Dates,Status,Gross,Commission,Host Payout";
+    const header = "Booking ID,Guest,Property,Dates,Status,Gross,Host Payout";
     const csv = [
       header,
       ...reportRows.map((row) =>
@@ -191,7 +173,6 @@ export default function HostReports() {
           `"${row.dates}"`,
           row.status,
           row.gross,
-          row.commission,
           row.payout,
         ].join(","),
       ),
@@ -209,7 +190,7 @@ export default function HostReports() {
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <p className="text-sm text-slate-500">
-              Track multi-month earnings, commission reconciliations, and payout projections.
+              Track multi-month earnings, stay activity, and payout projections.
             </p>
             <div className="mt-2 inline-flex items-center gap-2">
               <span
@@ -222,7 +203,7 @@ export default function HostReports() {
                 <span className="h-1.5 w-1.5 rounded-full bg-current" />
                 {dataSource === "live"
                   ? "Live account data connected"
-                  : "Pinned demonstration data (live sync pending)"}
+                  : "Loading live account bookings..."}
               </span>
             </div>
           </div>
@@ -259,9 +240,13 @@ export default function HostReports() {
           <div className="flex flex-wrap items-center gap-2.5">
             <select
               value={period}
-              onChange={(e) => setPeriod(e.target.value)}
+              onChange={(e) => {
+                setPeriod(e.target.value);
+                setCurrentPage(1);
+              }}
               className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-xs focus:border-[#1b2e4b] focus:outline-none"
             >
+              <option>All time</option>
               <option>This month</option>
               <option>Last month</option>
               <option>Last 3 months</option>
@@ -270,12 +255,18 @@ export default function HostReports() {
 
             <select
               value={property}
-              onChange={(e) => setProperty(e.target.value)}
+              onChange={(e) => {
+                setProperty(e.target.value);
+                setCurrentPage(1);
+              }}
               className="rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-xs focus:border-[#1b2e4b] focus:outline-none"
             >
               <option>All properties</option>
-              <option>The Fern Residency, Goa</option>
-              <option>Palm Grove Villa</option>
+              {propertyOptions.map((propName) => (
+                <option key={propName} value={propName}>
+                  {propName}
+                </option>
+              ))}
             </select>
           </div>
         </div>
@@ -292,46 +283,47 @@ export default function HostReports() {
             <p className="mt-2 text-2xl font-extrabold text-slate-900">{money(gross)}</p>
             <p className="mt-1 flex items-center gap-1 text-xs font-semibold text-emerald-600">
               <ArrowUpRight className="h-3.5 w-3.5" />
-              +12.8% vs previous cycle
+              Across {paid.length} paid {paid.length === 1 ? "stay" : "stays"}
             </p>
           </div>
 
           <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-5 shadow-xs">
             <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-emerald-800">
-              <span>Payouts Settled</span>
+              <span>Host Payout</span>
               <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-100 text-emerald-700">
                 <CheckCircle2 className="h-3.5 w-3.5" />
               </div>
             </div>
             <p className="mt-2 text-2xl font-extrabold text-slate-900">{money(payouts)}</p>
             <p className="mt-1 text-xs font-semibold text-emerald-700">
-              {paid.length} bookings reconciled & paid
+              Paid stay earnings settled to host
             </p>
           </div>
 
           <div className="rounded-2xl border border-amber-200 bg-amber-50/40 p-5 shadow-xs">
             <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-amber-800">
-              <span>Upcoming Payouts</span>
+              <span>Awaiting Confirmation / Payment</span>
               <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-amber-100 text-amber-700">
                 <Clock className="h-3.5 w-3.5" />
               </div>
             </div>
             <p className="mt-2 text-2xl font-extrabold text-slate-900">{money(pending)}</p>
             <p className="mt-1 text-xs font-semibold text-amber-700">
-              Next scheduled batch: 15th of the month
+              {pendingRows.length} pending {pendingRows.length === 1 ? "request" : "requests"}
             </p>
           </div>
 
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
             <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-500">
-              <span>Total Bookings</span>
+              <span>Total Reservations</span>
               <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-100 text-slate-600">
                 <BarChart3 className="h-3.5 w-3.5" />
               </div>
             </div>
             <p className="mt-2 text-2xl font-extrabold text-slate-900">{reportRows.length}</p>
             <p className="mt-1 text-xs text-slate-500">
-              {paid.length} completed · {reportRows.length - paid.length} upcoming
+              {paid.length} paid · {pendingRows.length} pending ·{" "}
+              {Math.max(0, reportRows.length - paid.length - pendingRows.length)} inactive
             </p>
           </div>
         </div>
@@ -418,21 +410,11 @@ export default function HostReports() {
 
                 <div>
                   <div className="flex justify-between text-xs">
-                    <span className="font-semibold text-slate-600">Host Net Settlement (90%)</span>
+                    <span className="font-semibold text-slate-600">Host Settlement</span>
                     <span className="font-bold text-emerald-700">{money(payouts)}</span>
                   </div>
                   <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
-                    <div className="h-full rounded-full bg-emerald-500" style={{ width: "90%" }} />
-                  </div>
-                </div>
-
-                <div>
-                  <div className="flex justify-between text-xs">
-                    <span className="font-semibold text-slate-600">StayCo Platform Fee (10%)</span>
-                    <span className="font-bold text-slate-700">{money(commission)}</span>
-                  </div>
-                  <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
-                    <div className="h-full rounded-full bg-amber-500" style={{ width: "10%" }} />
+                    <div className="h-full rounded-full bg-emerald-500" style={{ width: "100%" }} />
                   </div>
                 </div>
 
@@ -463,7 +445,7 @@ export default function HostReports() {
               </h3>
               <p className="mt-0.5 text-xs text-slate-500">
                 {activeTab === "Payments"
-                  ? "Track disbursements, commissions, and bank transfer receipts"
+                  ? "Track disbursements and bank transfer receipts"
                   : "Per-stay metrics, guest names, and confirmation statuses"}
               </p>
             </div>

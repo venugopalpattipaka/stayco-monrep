@@ -306,7 +306,7 @@ export function PropertyPage() {
         weekendNightlyRate: property.weekendNightlyRate,
         cleaningFee: property.cleaningFee,
         extraGuestFee: property.extraGuestFee ?? 0,
-        serviceFeePercent: property.serviceFeePercent ?? 8,
+        serviceFeePercent: 0,
         taxPercent: property.taxPercent ?? 0,
       });
     } catch {
@@ -1498,9 +1498,6 @@ export function PropertyPage() {
                       <span className="text-xs text-slate-500">/ night</span>
                     </div>
                   </div>
-                  <span className="text-[11px] text-slate-500 font-medium">
-                    Commission included
-                  </span>
                 </div>
 
                 {/* Availability Notice */}
@@ -1687,12 +1684,6 @@ export function PropertyPage() {
                         </dd>
                       </div>
                     )}
-                    <div className="flex justify-between">
-                      <dt>Commission included</dt>
-                      <dd className="font-semibold text-slate-800">
-                        {formatINR(estimate.serviceFee)}
-                      </dd>
-                    </div>
                     {estimate.taxes > 0 && (
                       <div className="flex justify-between">
                         <dt>Taxes</dt>

@@ -150,7 +150,7 @@ it("updates the selected preview quantity and reservation summary", () => {
   fireEvent.change(select, { target: { value: "2" } });
   expect(select).toHaveProperty("value", "2");
   expect(screen.getByText("Capacity 12 of 4 guests · 2 cottages")).toBeTruthy();
-  expect(screen.getAllByText("₹8,640").length).toBeGreaterThan(0);
+  expect(screen.getAllByText("₹8,000").length).toBeGreaterThan(0);
 });
 it("keeps multiple preview unit selections independent", () => {
   render(

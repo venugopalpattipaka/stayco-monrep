@@ -8,10 +8,9 @@ import {
   authorizedAppsForRoles,
   effectiveStaffPermissions,
   isStaffRoleName,
-  normalizeRoleSet,
   primaryAppForUser,
   resolveDestinationForUser,
-  resolvePrimaryRole,
+  resolveVerifiedRoleSet,
 } from "./auth/rolePolicy.js";
 import { configuredAppOrigins, isAllowedAppOrigin } from "./environmentSafety.js";
 import { brevoFailure } from "./email.js";
@@ -446,20 +445,13 @@ async function finalizeOtpSignIn(params: {
     account.displayName ??
     (email ? email.split("@")[0] : phoneNumber ? `Guest ${phoneNumber.slice(-4)}` : "Guest");
 
-  const rawUserRoles: unknown[] = shouldBootstrapSuperAdmin
-    ? ["super_admin"]
-    : [
-        ...(Array.isArray(account.customClaims?.roles) ? account.customClaims.roles : []),
-        account.customClaims?.role,
-        profile.data()?.role === "owner" || profile.data()?.role === "guest"
-          ? profile.data()?.role
-          : undefined,
-      ];
-  const userRoles = normalizeRoleSet(rawUserRoles, {
+  const { role: userRole, roles: userRoles } = resolveVerifiedRoleSet({
+    customClaims: account.customClaims,
+    profileRole: profile.data()?.role,
+    profileRoles: profile.data()?.roles,
     hasActiveSupervisor: !staffSnap.empty,
-    includeGuest: !shouldBootstrapSuperAdmin,
+    forceStaffRole: shouldBootstrapSuperAdmin ? "super_admin" : null,
   });
-  const userRole = resolvePrimaryRole(userRoles);
 
   const staffRole = userRoles.find((r) => isStaffRoleName(r));
   let configuredPermissions: string[] | null = null;
@@ -571,7 +563,7 @@ export const requestEmailOtp = onCall(
 );
 
 export const verifyEmailOtp = onCall(
-  { region: "asia-south1", memory: "512MiB", timeoutSeconds: 30, maxInstances: 10 },
+  { region: "asia-south1", memory: "512MiB", minInstances: 1, timeoutSeconds: 30, maxInstances: 10 },
   async (request) => {
     const parsed = verifySchema.safeParse(request.data);
     if (!parsed.success) throw new HttpsError("invalid-argument", "Enter the six-digit code.");

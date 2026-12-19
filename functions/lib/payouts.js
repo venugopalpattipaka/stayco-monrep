@@ -25,7 +25,7 @@ function payoutStatus(booking, today) {
         return "upcoming";
     return "eligible";
 }
-exports.hostPayouts = (0, https_1.onCall)({ region: "asia-south1", timeoutSeconds: 120 }, async (request) => {
+exports.hostPayouts = (0, https_1.onCall)({ region: "asia-south1", timeoutSeconds: 120, invoker: "public" }, async (request) => {
     if (!request.auth)
         throw new https_1.HttpsError("unauthenticated", "Sign in to view payout statements.");
     const parsed = inputSchema.safeParse(request.data ?? {});
@@ -42,8 +42,7 @@ exports.hostPayouts = (0, https_1.onCall)({ region: "asia-south1", timeoutSecond
     if (ownerId === request.auth.uid && role !== "owner" && !staffRoles.has(role))
         throw new https_1.HttpsError("permission-denied", "A host account is required.");
     const db = (0, firestore_1.getFirestore)();
-    const commissionSetting = (await db.doc("settings/commission").get()).data();
-    const defaultCommissionPercent = Number(commissionSetting?.defaultCommissionPercent ?? 8);
+    const defaultCommissionPercent = 0;
     const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
     const snapshot = await db.collection("bookings").where("ownerId", "==", ownerId).limit(500).get();
     const rows = await Promise.all(snapshot.docs.map(async (doc) => {

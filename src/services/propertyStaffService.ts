@@ -254,6 +254,25 @@ export function clearSupervisorPropertyCache() {
   }
 }
 
+export function hasCachedSupervisorAccess(uid: string | undefined | null): boolean {
+  if (!uid) return false;
+  if (cachedAssignedProps && cachedAssignedProps.uid === uid && cachedAssignedProps.expiresAtMs > Date.now()) {
+    return Boolean(
+      cachedAssignedProps.data.properties?.length || cachedAssignedProps.data.assignments?.length,
+    );
+  }
+  const sessionData = readSupervisorPropsSession(uid);
+  if (sessionData && (sessionData.properties?.length || sessionData.assignments?.length)) {
+    cachedAssignedProps = {
+      uid,
+      expiresAtMs: Date.now() + SUPERVISOR_PROPS_CACHE_TTL_MS,
+      data: sessionData,
+    };
+    return true;
+  }
+  return false;
+}
+
 export async function getSupervisorAssignedProperties(
   options?: { forceRefresh?: boolean; includeDashboardData?: boolean },
 ): Promise<SupervisorAssignedPropertiesResult> {

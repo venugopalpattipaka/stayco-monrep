@@ -12,7 +12,16 @@ import {
 } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 
-export type OwnerCalendarUnit = { id: string; name: string; unitTypeId: string };
+export type OwnerCalendarUnit = {
+  id: string;
+  name: string;
+  unitTypeId: string;
+  pricePerNight?: number;
+  maxGuests?: number;
+  bedrooms?: number;
+  beds?: number;
+  bathrooms?: number;
+};
 
 function ready() {
   if (!firestore || !isFirebaseConfigured)
@@ -28,14 +37,30 @@ export async function getAvailabilityDays(propertyId: string) {
 
 export async function getOwnerCalendarUnits(propertyId: string) {
   ready();
-  const result = await getDocs(
-    query(collection(firestore!, "propertyUnits"), where("propertyId", "==", propertyId)),
-  );
-  return result.docs.map((item) => ({
-    id: item.id,
-    name: String(item.data().name ?? `Unit ${item.id.slice(-4)}`),
-    unitTypeId: String(item.data().unitTypeId ?? ""),
-  }));
+  const [result, typesSnap] = await Promise.all([
+    getDocs(query(collection(firestore!, "propertyUnits"), where("propertyId", "==", propertyId))),
+    getDocs(query(collection(firestore!, "unitTypes"), where("propertyId", "==", propertyId))).catch(
+      () => null,
+    ),
+  ]);
+  const unitTypeMap = new Map<string, Record<string, unknown>>();
+  typesSnap?.forEach((typeDoc) => unitTypeMap.set(typeDoc.id, typeDoc.data() as Record<string, unknown>));
+
+  return result.docs.map((item) => {
+    const data = item.data() as Record<string, unknown>;
+    const unitTypeId = String(data.unitTypeId ?? "");
+    const typeData = unitTypeMap.get(unitTypeId) ?? {};
+    return {
+      id: item.id,
+      name: String(data.name ?? typeData.name ?? `Unit ${item.id.slice(-4)}`),
+      unitTypeId,
+      pricePerNight: Number(data.pricePerNight ?? typeData.basePrice ?? typeData.pricePerNight ?? 0) || undefined,
+      maxGuests: Number(data.maxGuests ?? typeData.maxGuests ?? 0) || undefined,
+      bedrooms: data.bedrooms !== undefined ? Number(data.bedrooms) : typeData.bedrooms !== undefined ? Number(typeData.bedrooms) : undefined,
+      beds: data.beds !== undefined ? Number(data.beds) : typeData.beds !== undefined ? Number(typeData.beds) : undefined,
+      bathrooms: data.bathrooms !== undefined ? Number(data.bathrooms) : typeData.bathrooms !== undefined ? Number(typeData.bathrooms) : undefined,
+    };
+  });
 }
 
 export async function manageOwnerUnitBlock(input: {

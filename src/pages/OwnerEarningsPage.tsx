@@ -60,21 +60,14 @@ export function OwnerEarningsPage() {
       },
       {
         accessorKey: "gross",
-        header: "Gross Paid",
+        header: "Booking Value",
         align: "right",
         sortable: true,
         cell: ({ row }) => <span className="font-medium text-slate-700">{money(row.gross)}</span>,
       },
       {
-        accessorKey: "commission",
-        header: "Fee (8%)",
-        align: "right",
-        sortable: true,
-        cell: ({ row }) => <span className="text-slate-500">- {money(row.commission)}</span>,
-      },
-      {
         accessorKey: "net",
-        header: "Host Net",
+        header: "Host Payout",
         align: "right",
         sortable: true,
         cell: ({ row }) => <span className="font-bold text-emerald-700">{money(row.net)}</span>,
@@ -128,9 +121,8 @@ export function OwnerEarningsPage() {
         "Property Name",
         "Check-In",
         "Check-Out",
-        "Gross Value",
-        "StayCo Commission",
-        "Host Net Payout",
+        "Booking Value",
+        "Host Payout",
         "Payout Status",
       ],
       ...statement.rows.map((row) => [
@@ -139,7 +131,6 @@ export function OwnerEarningsPage() {
         row.checkIn,
         row.checkOut,
         row.gross,
-        row.commission,
         row.net,
         row.payoutStatus,
       ]),
@@ -164,7 +155,7 @@ export function OwnerEarningsPage() {
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <p className="text-sm text-slate-500">
-              Review completed stays, calculated platform fees, and host net transfers.
+              Review completed stays and host payout statements.
             </p>
           </div>
           {statement && (
@@ -205,12 +196,12 @@ export function OwnerEarningsPage() {
         {statement && !loading && (
           <>
             {/* KPI Metric Cards */}
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid gap-4 sm:grid-cols-3">
               {/* Host Net Payout */}
               <div className="relative overflow-hidden rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50/70 to-white p-5 shadow-xs">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold uppercase tracking-wider text-emerald-800">
-                    Host Net Payout
+                    Host Payout
                   </span>
                   <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
                     <IndianRupee className="h-4 w-4" />
@@ -221,7 +212,7 @@ export function OwnerEarningsPage() {
                 </p>
                 <p className="mt-1 flex items-center gap-1 text-xs font-semibold text-emerald-700">
                   <ShieldCheck className="h-3.5 w-3.5" />
-                  After 8% StayCo platform fee
+                  Eligible guest payments for payout
                 </p>
               </div>
 
@@ -229,7 +220,7 @@ export function OwnerEarningsPage() {
               <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                    Eligible Gross Value
+                    Total Booking Value
                   </span>
                   <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-slate-100 text-slate-600">
                     <TrendingUp className="h-4 w-4" />
@@ -239,22 +230,6 @@ export function OwnerEarningsPage() {
                   {money(Number(statement.totals.gross))}
                 </p>
                 <p className="mt-1 text-xs text-slate-500">Total guest payments received</p>
-              </div>
-
-              {/* StayCo Commission */}
-              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                    StayCo Fee (8%)
-                  </span>
-                  <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-slate-100 text-slate-600">
-                    <Receipt className="h-4 w-4" />
-                  </div>
-                </div>
-                <p className="mt-3 text-2xl font-extrabold text-slate-700 sm:text-3xl">
-                  {money(Number(statement.totals.commission))}
-                </p>
-                <p className="mt-1 text-xs text-slate-500">Technology & payment processing</p>
               </div>
 
               {/* Eligible Bookings Count */}
@@ -270,7 +245,7 @@ export function OwnerEarningsPage() {
                 <p className="mt-3 text-2xl font-extrabold text-slate-900 sm:text-3xl">
                   {statement.totals.eligibleBookings}
                 </p>
-                <p className="mt-1 text-xs text-slate-500">Checked-out bookings</p>
+                <p className="mt-1 text-xs text-slate-500">Paid stays past checkout date</p>
               </div>
             </div>
 
@@ -315,7 +290,7 @@ export function OwnerEarningsPage() {
               <div className="border-b border-slate-100 px-5 py-4">
                 <h3 className="text-sm font-bold text-slate-900">Line Item Reconciliation</h3>
                 <p className="mt-0.5 text-xs text-slate-500">
-                  Individual booking breakdown with gross, commission, and net amounts.
+                  Individual booking breakdown and payout totals.
                 </p>
               </div>
 

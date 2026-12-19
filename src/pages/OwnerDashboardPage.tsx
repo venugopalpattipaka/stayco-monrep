@@ -21,7 +21,6 @@ import {
   Sparkles,
   ShieldCheck,
   CreditCard,
-  Percent,
   ChevronRight,
   ListChecks,
   FileCheck2,
@@ -35,11 +34,6 @@ import {
   getOwnerApprovalRequests,
   recordCheckIn,
 } from "@/services/propertyStaffService";
-import {
-  DEFAULT_PLATFORM_COMMISSION_PERCENT,
-  calculateCommissionSplit,
-  resolveCommissionPercent,
-} from "../../functions/src/domain/commission";
 import { toast } from "sonner";
 
 export function OwnerDashboardPage() {
@@ -58,9 +52,8 @@ export function OwnerDashboardPage() {
   const [supervisorBookings, setSupervisorBookings] = useState<any[]>([]);
   const [pendingApprovalRequestsCount, setPendingApprovalRequestsCount] = useState(0);
   const [supervisorStaffName, setSupervisorStaffName] = useState<string>(() => {
-    return (
-      (typeof window !== "undefined" && sessionStorage.getItem("stayco_staff_name")) || ""
-    );
+    if (typeof window === "undefined" || !isSupervisor) return "";
+    return sessionStorage.getItem("stayco_staff_name") || "";
   });
   const [supervisorLoading, setSupervisorLoading] = useState(isSupervisor);
 
@@ -68,7 +61,10 @@ export function OwnerDashboardPage() {
   const [subLoading, setSubLoading] = useState(isHost);
 
   useEffect(() => {
-    if (!isSupervisor) return;
+    if (!isSupervisor) {
+      setSupervisorStaffName("");
+      return;
+    }
     let active = true;
     (async () => {
       setSupervisorLoading(true);
@@ -157,20 +153,11 @@ export function OwnerDashboardPage() {
   const upcomingDepartures = confirmed.filter((booking) => booking.checkOut >= today);
 
   const gross = confirmed.reduce((total, booking) => total + (booking.totalAmount || 0), 0);
-  const commission = confirmed.reduce((total, booking) => {
-    const rate = resolveCommissionPercent(
-      booking.commissionPercent,
-      null,
-      DEFAULT_PLATFORM_COMMISSION_PERCENT,
-    );
-    return total + calculateCommissionSplit(booking.totalAmount, rate).commissionAmount;
-  }, 0);
-  const estimatedPayout = Math.max(0, gross - commission);
+  const estimatedPayout = gross;
 
   const hostName =
-    (isSupervisor && supervisorStaffName) ||
-    user?.displayName?.trim() ||
-    supervisorStaffName ||
+    (isSupervisor && (supervisorStaffName || user?.displayName?.trim())) ||
+    (!isSupervisor && user?.displayName?.trim()) ||
     (isSupervisor ? "Supervisor" : "Host Partner");
 
   // Trial calculations
@@ -273,10 +260,6 @@ export function OwnerDashboardPage() {
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-600 px-3 py-1 text-xs font-bold text-white shadow-xs">
                     <Sparkles className="h-3.5 w-3.5" />
                     60-Day Free Trial Active
-                  </span>
-                  <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-800">
-                    <Percent className="h-3 w-3" />
-                    8% StayCo Platform Commission
                   </span>
                 </div>
 
@@ -650,8 +633,8 @@ export function OwnerDashboardPage() {
                   <Coins className="h-5 w-5" />
                 </div>
               </div>
-              <p className="mt-2 text-xs font-semibold text-slate-600">
-                StayCo platform commission: 8% (−₹{commission.toLocaleString("en-IN")}) · 92% net payout to host
+              <p className="mt-2 text-xs text-slate-500">
+                Full confirmed booking value settled to host
               </p>
             </div>
           </div>

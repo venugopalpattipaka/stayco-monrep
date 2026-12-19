@@ -159,7 +159,7 @@ export default function IndividualUnitPicker({
   fallbackImage,
   previewUnits = [],
   weekendPremium = 0,
-  serviceFeePercent = 8,
+  serviceFeePercent = 0,
   bookingEnabled,
   dateError,
   occupancyLabel,
@@ -464,8 +464,7 @@ function loadUnitDetailsList(propertyId: string): Promise<UnitDetailsCatalogueIt
     validDates && indiaDateRange(checkIn, checkOut).some(isWeekendIndia),
   );
   const weekendMultiplier = weekendSelected ? 1 + Math.max(0, weekendPremium) / 100 : 1;
-  const displayPrice = (price: number) =>
-    Math.round(price * weekendMultiplier * (1 + Math.max(0, serviceFeePercent) / 100));
+  const displayPrice = (price: number) => Math.round(price * weekendMultiplier);
 
   const liveRows = bookingEnabled && user && validDates;
   const liveUnitNames = new Set((units ?? []).map((unit) => unit.unitName));

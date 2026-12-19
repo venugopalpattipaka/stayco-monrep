@@ -307,19 +307,27 @@ export async function adminListTrials() {
 export async function getAdminTrialQueue() {
   try {
     const data = await adminListTrials();
-    const trials = (data.properties || []).map((p) => ({
-      propertyId: p.propertyId,
-      propertyName: p.propertyName || "Untitled Property",
-      ownerName: "Host Owner",
-      ownerEmail: "owner@stayco.app",
-      planId: "starter",
-      totalUnits: 1,
-      trialStart: p.trialStartAt || new Date().toISOString(),
-      trialEnd: p.trialEndAt || new Date(Date.now() + 60 * 86400000).toISOString(),
-      daysRemaining: p.remainingDays,
-      status: p.status === "active" ? "trialing" : p.status,
-      subscriptionRestrictionActive: p.isDeactivated,
-    }));
+    const trials = (data.properties || []).map((p: any) => {
+      const normalizedStatus =
+        p.status === "paid_active" || p.subscriptionStatus === "active"
+          ? "active"
+          : p.status === "active"
+            ? "trialing"
+            : p.status;
+      return {
+        propertyId: p.propertyId,
+        propertyName: p.propertyName || "Untitled Property",
+        ownerName: p.ownerName || "Host Owner",
+        ownerEmail: p.ownerEmail || "No email on file",
+        planId: p.planId || "starter",
+        totalUnits: Number(p.totalUnits) || 1,
+        trialStart: p.trialStartAt || new Date().toISOString(),
+        trialEnd: p.trialEndAt || new Date(Date.now() + 60 * 86400000).toISOString(),
+        daysRemaining: p.remainingDays,
+        status: normalizedStatus,
+        subscriptionRestrictionActive: p.isDeactivated,
+      };
+    });
     return {
       trials,
       policy: {

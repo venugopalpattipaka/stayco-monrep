@@ -97,12 +97,15 @@ export function readableAuthError(error: unknown) {
     error && typeof error === "object" && "code" in error
       ? String((error as { code: unknown }).code)
       : "";
-  const rawMessage =
+  const rawMessage = (
     error && typeof error === "object" && "message" in error && typeof error.message === "string"
-      ? error.message.trim()
+      ? error.message
       : error instanceof Error
-        ? error.message.trim()
-        : "";
+        ? error.message
+        : ""
+  )
+    .replace(/\s*\[\d{3}\]\s*$/, "")
+    .trim();
   const authMessages: Record<string, string> = {
     "auth/invalid-credential":
       "That email or password is not recognised. If you signed up with Google, continue with Google instead.",

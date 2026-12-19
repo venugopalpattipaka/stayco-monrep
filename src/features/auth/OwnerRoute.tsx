@@ -5,7 +5,10 @@ import { Link, useNavigate } from "react-router-dom";
 import { ArrowRight, Clock, Loader2, LogOut, ShieldAlert } from "lucide-react";
 import { getConfiguredAppOrigins, getCurrentAppKey } from "@/lib/domainConfig";
 import { isNativePlatform, openExternalUrl } from "@/platform";
-import { getSupervisorAssignedProperties } from "@/services/propertyStaffService";
+import {
+  getSupervisorAssignedProperties,
+  hasCachedSupervisorAccess,
+} from "@/services/propertyStaffService";
 import { navigateToApplication, signOutAcrossApplications } from "@/services/sessionService";
 
 export function OwnerRoute({
@@ -20,9 +23,10 @@ export function OwnerRoute({
   const isOwner = roles.includes("owner");
   const isSupervisorRole = roles.includes("supervisor");
   const needsCheck = Boolean(user && !isOwner && !isSupervisorRole && allowSupervisor);
+  const cachedSupervisorHit = needsCheck ? hasCachedSupervisorAccess(user?.uid) : false;
 
-  const [checkingSupervisor, setCheckingSupervisor] = useState(needsCheck);
-  const [hasSupervisorAccess, setHasSupervisorAccess] = useState(false);
+  const [checkingSupervisor, setCheckingSupervisor] = useState(needsCheck && !cachedSupervisorHit);
+  const [hasSupervisorAccess, setHasSupervisorAccess] = useState(cachedSupervisorHit);
 
   useEffect(() => {
     let active = true;
@@ -31,7 +35,12 @@ export function OwnerRoute({
       return;
     }
 
-    setCheckingSupervisor(true);
+    if (hasCachedSupervisorAccess(user.uid)) {
+      setHasSupervisorAccess(true);
+      setCheckingSupervisor(false);
+    } else {
+      setCheckingSupervisor(true);
+    }
     getSupervisorAssignedProperties()
       .then((res) => {
         if (!active) return;

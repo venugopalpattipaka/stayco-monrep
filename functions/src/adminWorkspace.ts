@@ -123,7 +123,7 @@ function serial(value: any): any {
   return value ?? null;
 }
 export const adminWorkspace = onCall(
-  { region: "asia-south1", timeoutSeconds: 120 },
+  { region: "asia-south1", minInstances: 1, timeoutSeconds: 120 },
   async (request) => {
     if (!request.auth) throw new HttpsError("unauthenticated", "Sign in as staff.");
     const user = await getAuth().getUser(request.auth.uid);
@@ -205,6 +205,17 @@ export const adminWorkspace = onCall(
         }))
         .catch(() => ({ name: "Former account", email: "" }));
     }
+    function cleanBookingRecord(raw: FirebaseFirestore.DocumentData) {
+      const {
+        requestFingerprint: _rf,
+        cancellationPolicySnapshot: _cps,
+        commissionPercent: _cp,
+        commissionAmount: _ca,
+        hostNetAmount: _hna,
+        ...rest
+      } = raw;
+      return serial(rest) as Record<string, unknown>;
+    }
     async function bookingRow(
       doc: FirebaseFirestore.QueryDocumentSnapshot | FirebaseFirestore.DocumentSnapshot,
     ) {
@@ -215,7 +226,7 @@ export const adminWorkspace = onCall(
           : null;
       return {
         id: doc.id,
-        ...serial(b),
+        ...cleanBookingRecord(b),
         reference: b.bookingReference || b.reference || doc.id,
         guests: b.guestCount ?? b.guests ?? 0,
         propertyName: property?.name || property?.title || "Property unavailable",
@@ -293,12 +304,11 @@ export const adminWorkspace = onCall(
         bookingPaths.push(`bookings/${bId}`);
         settlementPaths.push(`payoutSettlements/${bId}`);
       });
-      const [bookingMap, settlementMap, commissionSnap] = await Promise.all([
+      const [bookingMap, settlementMap] = await Promise.all([
         batchGetDocs(bookingPaths),
         batchGetDocs(settlementPaths),
-        db.doc("settings/commission").get(),
       ]);
-      const defaultCommissionPercent = Number(commissionSnap.data()?.defaultCommissionPercent ?? 8);
+      const defaultCommissionPercent = 0;
 
       const propertyPaths: string[] = [];
       const userIds: string[] = [];
@@ -481,8 +491,37 @@ export const adminWorkspace = onCall(
         if (cursor.exists) q = q.startAfter(cursor);
       }
       const rows = await q.get();
+      const propertyPaths = rows.docs
+        .map((d) => {
+          const propId = d.data()?.propertyId;
+          return typeof propId === "string" && propId ? `properties/${propId}` : "";
+        })
+        .filter(Boolean);
+      const propertyMap = await batchGetDocs(propertyPaths);
       return {
-        rows: await Promise.all(rows.docs.map(bookingRow)),
+        rows: rows.docs.map((doc) => {
+          const b = doc.data()!;
+          const propSnap =
+            typeof b.propertyId === "string" && b.propertyId
+              ? propertyMap.get(`properties/${b.propertyId}`)
+              : undefined;
+          const property = propSnap?.data();
+          return {
+            id: doc.id,
+            reference: b.bookingReference || b.reference || doc.id,
+            propertyId: b.propertyId ?? "",
+            propertyName: property?.name || property?.title || "Property unavailable",
+            checkIn: serial(b.checkIn),
+            checkOut: serial(b.checkOut),
+            guests: b.guestCount ?? b.guests ?? 0,
+            status: b.status ?? "unknown",
+            paymentStatus: b.paymentStatus ?? "unknown",
+            checkedIn: Boolean(b.checkedIn),
+            totalAmount: Number(b.totalAmount ?? 0) || 0,
+            createdAt: serial(b.createdAt),
+            updatedAt: serial(b.updatedAt),
+          };
+        }),
         next: rows.size === 50 ? rows.docs.at(-1)!.id : null,
       };
     }
@@ -517,8 +556,7 @@ export const adminWorkspace = onCall(
       };
     }
     if (p.action === "payouts") {
-      const commissionSetting = (await db.doc("settings/commission").get()).data();
-      const defaultCommissionPercent = Number(commissionSetting?.defaultCommissionPercent ?? 8);
+      const defaultCommissionPercent = 0;
       const pageSize = p.pageSize ?? 200;
       let payoutsQuery = db
         .collection("bookings")
@@ -1032,21 +1070,50 @@ export const adminWorkspace = onCall(
           "Records created in this India-time period, grouped by their current status. Collected payments exclude refunded records. Payout and occupancy ledgers are not configured.",
       };
     }
+    const toEpochMs = (raw: unknown): number => {
+      if (!raw) return 0;
+      if (typeof raw === "number" && Number.isFinite(raw)) return raw;
+      if (typeof raw === "string") {
+        const parsed = Date.parse(raw);
+        return Number.isFinite(parsed) ? parsed : 0;
+      }
+      if (typeof raw === "object") {
+        const obj = raw as { toMillis?: () => number; _seconds?: number; seconds?: number };
+        if (typeof obj.toMillis === "function") return obj.toMillis();
+        if (typeof obj._seconds === "number") return obj._seconds * 1000;
+        if (typeof obj.seconds === "number") return obj.seconds * 1000;
+      }
+      return 0;
+    };
     const started = Date.now();
-    await db.doc("emailConfiguration/workflows").get();
+    const configSnap = await db
+      .doc("emailConfiguration/workflows")
+      .get()
+      .catch(() => null);
     const firestoreMs = Date.now() - started;
-    const [queues, notificationOutboxCounts, unitRefundsPendingCount] = await Promise.all([
+    const [queues, notificationOutboxCounts, unitRefundsPendingCount, jobsSnap] = await Promise.all([
       Promise.all(
         ["queued", "sending", "failed", "unknown", "accepted"].map(async (s) => [
           s,
-          (await db.collection("emailOutbox").where("status", "==", s).count().get()).data().count,
+          await db
+            .collection("emailOutbox")
+            .where("status", "==", s)
+            .count()
+            .get()
+            .then((r) => r.data().count)
+            .catch(() => 0),
         ]),
       ),
       Promise.all(
         ["PENDING", "RETRY_PENDING", "FAILED"].map(async (s) => [
           s,
-          (await db.collection("notificationOutbox").where("status", "==", s).count().get()).data()
-            .count,
+          await db
+            .collection("notificationOutbox")
+            .where("status", "==", s)
+            .count()
+            .get()
+            .then((r) => r.data().count)
+            .catch(() => 0),
         ]),
       ),
       db
@@ -1056,9 +1123,13 @@ export const adminWorkspace = onCall(
         .get()
         .then((res) => res.data().count)
         .catch(() => 0),
+      db
+        .collection("systemJobHealth")
+        .get()
+        .catch(() => null),
     ]);
-    const config = (await db.doc("emailConfiguration/workflows").get()).data();
-    const jobs = await db.collection("systemJobHealth").get();
+    const config = configSnap?.data();
+    const jobDocs = jobsSnap?.docs ?? [];
     return {
       checkedAt: new Date().toISOString(),
       firestoreMs,
@@ -1067,9 +1138,9 @@ export const adminWorkspace = onCall(
       emailQueue: Object.fromEntries(queues),
       notificationOutbox: Object.fromEntries(notificationOutboxCounts),
       unitRefundsPending: unitRefundsPendingCount,
-      jobs: jobs.docs.map((d) => {
+      jobs: jobDocs.map((d) => {
         const job = d.data();
-        const age = Date.now() - (job.lastStartedAt?.toMillis() ?? 0);
+        const age = Date.now() - toEpochMs(job.lastStartedAt);
         const overdue = age > (d.id === "scheduleStayEmails" ? 90 : 20) * 60000;
         return {
           name: d.id,

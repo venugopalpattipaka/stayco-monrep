@@ -1,3 +1,4 @@
+import { useAuth } from "@/features/auth/AuthProvider";
 import { firestore } from "@/lib/firebase";
 import { isStaffRole, roleLabel } from "@/lib/roles";
 import type { UserRole } from "@/types/firestore";
@@ -27,7 +28,9 @@ type StaffProfile = {
 };
 
 export function AdminStaffProfilePage() {
-  const { id } = useParams();
+  const { id: paramId } = useParams();
+  const { user } = useAuth();
+  const id = paramId ?? user?.uid;
   const [profile, setProfile] = useState<StaffProfile | null>(null);
   const [error, setError] = useState("");
 
@@ -66,11 +69,11 @@ export function AdminStaffProfilePage() {
   return (
     <div className="mx-auto max-w-4xl space-y-6">
       <Link
-        to="/admin/staff"
+        to={paramId ? "/admin/staff" : "/admin"}
         className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1b2e4b] hover:underline"
       >
         <ArrowLeft className="h-3.5 w-3.5" />
-        <span>Back to staff</span>
+        <span>{paramId ? "Back to staff" : "Back to dashboard"}</span>
       </Link>
 
       {error && (
@@ -139,13 +142,20 @@ function ProfileField({
   value: string;
   icon?: React.ComponentType<{ className?: string }>;
 }) {
+  const shouldCapitalize = label === "Role" || label === "Account Status";
   return (
     <div className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-xs">
       <div className="flex items-center gap-1.5 text-slate-400">
         {Icon && <Icon className="h-3.5 w-3.5" />}
         <span className="text-[10px] font-bold uppercase tracking-wider">{label}</span>
       </div>
-      <p className="mt-1.5 break-words text-xs font-bold text-slate-900 capitalize">{value}</p>
+      <p
+        className={`mt-1.5 break-words text-xs font-bold text-slate-900 ${
+          shouldCapitalize ? "capitalize" : ""
+        }`}
+      >
+        {value}
+      </p>
     </div>
   );
 }

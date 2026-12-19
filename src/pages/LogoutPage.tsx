@@ -32,6 +32,8 @@ export function LogoutPage() {
         if (active) {
           if (reason === "signed_out") {
             toast.success("You have been signed out.");
+            navigate("/login", { replace: true });
+            return;
           }
           navigate("/", { replace: true });
         }

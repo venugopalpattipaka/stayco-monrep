@@ -161,7 +161,7 @@ export function toProperty(id: string, value: OwnerPropertyDraft & Record<string
     extraGuestFee: Number(value.extraGuestFee ?? 0),
     weekendNightlyRate: configuredWeekendRate,
     weekendPremium: Number(value.weekendPremium ?? 0),
-    serviceFeePercent: Number(value.serviceFeePercent ?? 8),
+    serviceFeePercent: 0,
     taxPercent: Number(value.taxPercent ?? 0),
     bedrooms: value.bedrooms,
     beds: value.beds,

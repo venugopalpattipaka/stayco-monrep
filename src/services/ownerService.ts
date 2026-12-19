@@ -21,6 +21,21 @@ function ready() {
   if (!firestore || !isFirebaseConfigured)
     throw new Error("Firebase is not configured for owner tools.");
 }
+function stripUndefinedFields<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value
+      .filter((item) => item !== undefined)
+      .map((item) => stripUndefinedFields(item)) as unknown as T;
+  }
+  if (value && typeof value === "object" && Object.getPrototypeOf(value) === Object.prototype) {
+    const cleaned: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined) cleaned[k] = stripUndefinedFields(v);
+    }
+    return cleaned as T;
+  }
+  return value;
+}
 async function refreshOwnerToken() {
   await firebaseAuth?.currentUser?.getIdToken(true);
 }
@@ -52,7 +67,7 @@ export const emptyDraft = (): Omit<OwnerPropertyDraft, "id" | "ownerId"> => ({
   basePrice: 0,
   cleaningFee: 0,
   serviceFee: 0,
-  serviceFeePercent: 8,
+  serviceFeePercent: 0,
   taxPercent: 0,
   weekendPremium: 0,
   minimumStay: 1,
@@ -186,7 +201,7 @@ export async function saveOwnerDraft(
   await setDoc(
     doc(firestore!, "properties", id),
     {
-      ...editableDraft,
+      ...stripUndefinedFields(editableDraft),
       ownerId,
       status: draft.status === "submitted" ? "submitted" : "draft",
       updatedAt: serverTimestamp(),
@@ -203,7 +218,7 @@ export async function saveOwnerPropertyChanges(
   ready();
   await refreshOwnerToken();
   await updateDoc(doc(firestore!, "properties", id), {
-    pendingChanges: changes,
+    pendingChanges: stripUndefinedFields(changes),
     pendingChangeStatus: submit ? "submitted" : "draft",
     pendingChangesUpdatedAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
@@ -226,12 +241,25 @@ export async function submitOwnerProperty(
     city: "City",
     state: "State",
     postcode: "Postcode",
+    guests: "Max guests",
+    bedrooms: "Bedrooms",
+    beds: "Beds",
+    bathrooms: "Bathrooms",
+    basePrice: "Base price per night",
+    cleaningFee: "Cleaning fee",
+    serviceFee: "Additional fee",
+    minimumStay: "Minimum nights",
+    bookingMode: "Booking mode",
   };
   const validationMessages = result.success
     ? []
     : result.error.issues.map((issue) => {
-        const field = fieldNames[String(issue.path[0])] ?? "This field";
-        return issue.code === "invalid_type" ? `${field} is required.` : issue.message;
+        const key = String(issue.path[0] ?? "");
+        const field = fieldNames[key] ?? "This field";
+        if (issue.code === "invalid_type") return `${field} is required.`;
+        if (key === "basePrice") return "Enter a base price/night greater than ₹0.";
+        if (issue.message.toLowerCase().startsWith("too small")) return `${field} is invalid or below minimum.`;
+        return issue.message;
       });
 
   if (!draft.images.length) validationMessages.push("Add at least one image before submitting.");
@@ -247,7 +275,7 @@ export async function submitOwnerProperty(
     ...editableDraft
   } = draft;
   await updateDoc(doc(firestore!, "properties", id), {
-    ...editableDraft,
+    ...stripUndefinedFields(editableDraft),
     ownerId,
     status: "submitted",
     updatedAt: serverTimestamp(),

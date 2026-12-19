@@ -461,12 +461,6 @@ export function MobilePropertyDetail({
                       <dd className="font-semibold text-slate-900">{formatINR(estimate.extraGuestFee)}</dd>
                     </div>
                   ) : null}
-                  {estimate.serviceFee > 0 ? (
-                    <div className="flex justify-between">
-                      <dt>Commission included</dt>
-                      <dd className="font-semibold text-slate-900">{formatINR(estimate.serviceFee)}</dd>
-                    </div>
-                  ) : null}
                   {estimate.taxes > 0 ? (
                     <div className="flex justify-between">
                       <dt>Taxes</dt>

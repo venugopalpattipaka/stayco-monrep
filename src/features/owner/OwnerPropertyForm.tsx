@@ -164,13 +164,25 @@ export function OwnerPropertyForm({
   const [dirty, setDirty] = useState(false);
   const [activeProperty, setActiveProperty] = useState(false);
   const [customAmenity, setCustomAmenity] = useState("");
-  const [editingSection, setEditingSection] = useState<number | null>(null);
+  const [editingSection, setEditingSection] = useState<number | null>(propertyId ? null : 0);
   const update = <Key extends keyof DraftFields>(key: Key, value: DraftFields[Key]) => {
     setDraft((current) => ({ ...current, [key]: value }));
     setDirty(true);
   };
   useEffect(() => {
-    if (!propertyId) return;
+    if (!propertyId) {
+      setId("");
+      setDraft(emptyDraft());
+      setActiveProperty(false);
+      setLoading(false);
+      setDirty(false);
+      setError("");
+      setMessage("");
+      setEditingSection(0);
+      return;
+    }
+    setLoading(true);
+    setError("");
     void getOwnerProperty(propertyId)
       .then(async (item) => {
         if (item) {
@@ -265,6 +277,9 @@ export function OwnerPropertyForm({
           pricePerNight: Number(unit.pricePerNight || 0),
         })),
       };
+      if (!next.units) {
+        delete next.units;
+      }
       if (activeProperty) {
         const { status: _, ...changes } = next;
         await saveOwnerPropertyChanges(draftId, user.uid, changes, submit);
@@ -376,7 +391,7 @@ export function OwnerPropertyForm({
           {steps.map((label, index) => (
             <section
               key={label}
-              className="rounded-2xl border border-slate-200 bg-white p-5 shadow-[0_8px_24px_rgba(27,46,75,0.04)]"
+              className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 shadow-[0_8px_24px_rgba(27,46,75,0.04)] sm:p-5"
             >
               <div className="mb-4 flex items-center justify-between gap-3 border-b border-slate-200 pb-3">
                 <div>
@@ -448,18 +463,18 @@ export function OwnerPropertyForm({
                       )}
                     </div>
                   </>
-                ) : (
-                  renderCompactStep(
-                    index,
-                    draft,
-                    update,
-                    uploadFiles,
-                    removeImage,
-                    customAmenity,
-                    setCustomAmenity,
-                    adminMode,
-                  )
-                )}
+                  ) : (
+                    renderCompactStep(
+                      index === 6 ? 7 : index,
+                      draft,
+                      update,
+                      uploadFiles,
+                      removeImage,
+                      customAmenity,
+                      setCustomAmenity,
+                      adminMode,
+                    )
+                  )}
               </fieldset>
             </section>
           ))}
@@ -943,18 +958,18 @@ function renderCompactStep(
             Choose a category and describe the stay clearly for review.
           </p>
         </div>
-        <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-4">
           {categories.map(([icon, label]) => (
             <button
               key={label}
               type="button"
               onClick={() => update("category", label)}
-              className={`outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] flex min-h-16 items-center gap-2 rounded-xl border px-2 py-2 text-left text-xs font-semibold transition ${draft.category === label ? "border-[#1b2e4b] bg-[#1b2e4b] !text-white" : "border-slate-300 bg-white text-slate-900"}`}
+              className={`outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] flex min-h-14 min-w-0 items-center gap-2 rounded-xl border px-2.5 py-2 text-left text-xs font-semibold transition ${draft.category === label ? "border-[#1b2e4b] bg-[#1b2e4b] !text-white" : "border-slate-300 bg-white text-slate-900"}`}
             >
-              <span className="text-base" aria-hidden="true">
+              <span className="shrink-0 text-base" aria-hidden="true">
                 {icon}
               </span>
-              <span>{label}</span>
+              <span className="min-w-0 break-words leading-tight">{label}</span>
             </button>
           ))}
         </div>
@@ -1280,11 +1295,11 @@ function renderCompactStep(
     return (
       <section className="space-y-4">
         <h3 className="text-base font-semibold text-slate-900">Pricing and booking</h3>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className={`grid gap-3 sm:grid-cols-2 ${adminMode ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
           {input("basePrice", "Base price/night", "number")}
           {input("cleaningFee", "Cleaning fee", "number")}
           {input("taxPercent", "GST (%)", "number", !adminMode)}
-          {input("serviceFeePercent", "Service fee (%)", "number", !adminMode)}
+          {adminMode ? input("serviceFeePercent", "Service fee (%)", "number") : null}
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <FormField id="compact-booking-mode" label="Booking mode">
@@ -1702,8 +1717,7 @@ function renderStep(
       <div className="grid gap-4 sm:grid-cols-3">
         {input("basePrice", "Base price/night", "number")}{" "}
         {input("cleaningFee", "Cleaning fee", "number")}{" "}
-        {input("serviceFee", "Additional fee amount", "number")}{" "}
-        {input("serviceFeePercent", "Service fee (%)", "number")}
+        {input("serviceFee", "Additional fee amount", "number")}
       </div>
     );
   if (step === 11) return input("minimumStay", "Minimum nights", "number");

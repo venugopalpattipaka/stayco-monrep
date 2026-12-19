@@ -6,6 +6,11 @@ import {
   type AdminSection,
 } from "@/lib/adminNavigation";
 import { useAuth } from "@/features/auth/AuthProvider";
+import {
+  formatBreadcrumbSegment,
+  getPortalEnvironmentLabel,
+  openStorefrontForSession,
+} from "@/lib/portalLayoutHelpers";
 import { navigateToApplication, signOutAcrossApplications } from "@/services/sessionService";
 import { NotificationCenter } from "@/components/NotificationCenter";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -18,6 +23,7 @@ import {
   Menu,
   Search,
   ShieldCheck,
+  Headset,
   User,
   X,
 } from "lucide-react";
@@ -31,9 +37,15 @@ const SECTIONS: AdminSection[] = [
 ];
 
 export function AdminLayout({ children }: { children: ReactNode }) {
-  const { user, role, roles, permissions } = useAuth();
+  const { user, role, roles, permissions, authorizedApps } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
+  const envLabel = getPortalEnvironmentLabel();
+
+  const openGuestStorefront = () => {
+    setAccountMenuOpen(false);
+    openStorefrontForSession(authorizedApps, (to) => navigate(to));
+  };
   const [open, setOpen] = useState(false);
   const [idleWarning, setIdleWarning] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
@@ -113,7 +125,7 @@ export function AdminLayout({ children }: { children: ReactNode }) {
     <div className="h-app-shell flex flex-col overflow-hidden bg-slate-50 text-slate-900 antialiased">
       {/* Top Navigation Bar */}
       <header className="safe-area-top min-h-16 shrink-0 z-40 flex w-full items-center justify-between border-b border-slate-200 bg-white/95 px-4 backdrop-blur-md lg:px-6">
-        <div className="flex items-center gap-3">
+        <div className="flex shrink-0 items-center gap-2 sm:gap-3">
           {/* Mobile menu trigger */}
           <button
             type="button"
@@ -137,14 +149,14 @@ export function AdminLayout({ children }: { children: ReactNode }) {
           {/* Logo */}
           <Link
             to="/admin"
-            className="flex items-center gap-2.5 transition hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded-lg p-1"
+            className="flex shrink-0 items-center gap-2.5 transition hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded-lg p-1"
           >
             <img
               src="/brand/StayCo-no-tagline.svg"
               alt="StayCo"
-              className="block h-9 w-auto max-w-[130px] shrink-0 object-contain"
+              className="block h-8 sm:h-9 w-auto max-w-[120px] shrink-0 object-contain"
             />
-            <div className="hidden sm:block border-l border-slate-200 pl-2.5">
+            <div className="hidden xl:block whitespace-nowrap border-l border-slate-200 pl-2.5">
               <span className="block text-xs font-bold tracking-tight text-[#1b2e4b]">
                 StayCo Control
               </span>
@@ -156,7 +168,7 @@ export function AdminLayout({ children }: { children: ReactNode }) {
         </div>
 
         {/* Global Admin Search / Quick Jump */}
-        <div ref={searchContainerRef} className="relative mx-4 hidden max-w-md flex-1 md:block">
+        <div ref={searchContainerRef} className="relative mx-3 hidden min-w-0 max-w-sm flex-1 md:block xl:max-w-md">
           <div className="relative">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
@@ -215,24 +227,38 @@ export function AdminLayout({ children }: { children: ReactNode }) {
         </div>
 
         {/* Right Actions */}
-        <div className="flex items-center gap-2 sm:gap-3">
+        <div className="flex shrink-0 items-center gap-2 sm:gap-2.5">
           {/* Storefront Link */}
           <button
             type="button"
-            onClick={() => void navigateToApplication("guest", "/", (to) => navigate(to))}
-            className="hidden items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-xs transition hover:bg-slate-50 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] sm:inline-flex"
+            onClick={openGuestStorefront}
+            className="hidden items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 shadow-xs transition hover:bg-slate-50 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] md:inline-flex"
           >
             <span>Storefront</span>
             <ExternalLink className="h-3.5 w-3.5 text-slate-400" />
           </button>
 
           {/* Environment Status Badge */}
-          <div className="hidden items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 sm:flex">
+          <div
+            className={`hidden items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-semibold lg:flex ${
+              envLabel === "Production"
+                ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                : "border-amber-200 bg-amber-50 text-amber-800"
+            }`}
+          >
             <span className="relative flex h-2 w-2">
-              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75"></span>
-              <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500"></span>
+              <span
+                className={`absolute inline-flex h-full w-full animate-ping rounded-full opacity-75 ${
+                  envLabel === "Production" ? "bg-emerald-400" : "bg-amber-400"
+                }`}
+              ></span>
+              <span
+                className={`relative inline-flex h-2 w-2 rounded-full ${
+                  envLabel === "Production" ? "bg-emerald-500" : "bg-amber-500"
+                }`}
+              ></span>
             </span>
-            <span>Production</span>
+            <span>{envLabel}</span>
           </div>
 
           {/* Notification Center */}
@@ -274,43 +300,57 @@ export function AdminLayout({ children }: { children: ReactNode }) {
                     {role ? roleLabel(role) : "Staff"}
                   </p>
                 </div>
-                {[
-                  {
-                    label: "Public Storefront",
-                    to: "/",
-                    app: "guest" as const,
-                    icon: ExternalLink,
-                  },
-                  {
-                    label: "My Profile",
-                    to: "/account/profile",
-                    app: "guest" as const,
-                    icon: User,
-                  },
-                  {
-                    label: "Roles & Permissions",
-                    to: "/admin/roles",
-                    app: "admin" as const,
-                    icon: ShieldCheck,
-                  },
-                ].map((item) => {
-                  const Icon = item.icon;
-                  return (
-                    <button
-                      key={item.to}
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setAccountMenuOpen(false);
-                        void navigateToApplication(item.app, item.to, (to) => navigate(to));
-                      }}
-                      className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-slate-700 transition hover:bg-slate-100 hover:text-slate-900"
-                    >
-                      <Icon className="h-4 w-4 text-slate-400" />
-                      <span>{item.label}</span>
-                    </button>
-                  );
-                })}
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={openGuestStorefront}
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-slate-700 transition hover:bg-slate-100 hover:text-slate-900"
+                >
+                  <ExternalLink className="h-4 w-4 text-slate-400" />
+                  <span>Public Storefront</span>
+                </button>
+                {authorizedApps.includes("support") && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setAccountMenuOpen(false);
+                      void navigateToApplication("support", "/tickets", (to) => navigate(to));
+                    }}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-slate-700 transition hover:bg-slate-100 hover:text-slate-900"
+                  >
+                    <Headset className="h-4 w-4 text-slate-400" />
+                    <span>Support Desk</span>
+                  </button>
+                )}
+                {authorizedApps.includes("guest") && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setAccountMenuOpen(false);
+                      void navigateToApplication("guest", "/account/profile", (to) =>
+                        navigate(to),
+                      );
+                    }}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-slate-700 transition hover:bg-slate-100 hover:text-slate-900"
+                  >
+                    <User className="h-4 w-4 text-slate-400" />
+                    <span>My Profile</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setAccountMenuOpen(false);
+                    navigate("/admin/roles");
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-slate-700 transition hover:bg-slate-100 hover:text-slate-900"
+                >
+                  <ShieldCheck className="h-4 w-4 text-slate-400" />
+                  <span>Roles & Permissions</span>
+                </button>
                 <div className="my-1 border-t border-slate-100" />
                 <button
                   type="button"
@@ -458,14 +498,21 @@ export function AdminLayout({ children }: { children: ReactNode }) {
               >
                 Admin
               </Link>
-              {breadcrumbs.slice(1).map((crumb, index) => (
-                <div key={`${crumb}-${index}`} className="flex items-center gap-1.5">
-                  <ChevronRight className="h-3 w-3 text-slate-300" />
-                  <span className="capitalize text-slate-800 font-semibold">
-                    {crumb.replace(/-/g, " ")}
-                  </span>
-                </div>
-              ))}
+              {breadcrumbs.slice(1).map((crumb, index) => {
+                const { label, isTechnicalId } = formatBreadcrumbSegment(crumb);
+                return (
+                  <div key={`${crumb}-${index}`} className="flex items-center gap-1.5">
+                    <ChevronRight className="h-3 w-3 text-slate-300" />
+                    <span
+                      className={`text-slate-800 font-semibold ${
+                        isTechnicalId ? "font-mono text-[11px]" : "capitalize"
+                      }`}
+                    >
+                      {label}
+                    </span>
+                  </div>
+                );
+              })}
             </nav>
           </div>
 

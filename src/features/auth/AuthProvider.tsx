@@ -1,6 +1,9 @@
 import { firebaseAuth, firestore, isFirebaseConfigured } from "@/lib/firebase";
 import { completeGoogleRedirectSignIn } from "@/services/authService";
-import { consumeVerifiedCallbackSession } from "@/services/sessionService";
+import {
+  consumeVerifiedCallbackSession,
+  isHandoffCallbackAwaitingExchange,
+} from "@/services/sessionService";
 import { setSigningOut } from "@/lib/signOutState";
 import {
   browserLocalPersistence,
@@ -146,6 +149,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           const eventSeq = ++authEventSeq;
           const isLogoutPath =
             typeof window !== "undefined" && window.location.pathname === "/logout";
+          if (isHandoffCallbackAwaitingExchange()) {
+            return;
+          }
           if (!user || isLogoutPath) {
             if (user && isLogoutPath) {
               void signOut(auth).catch(() => undefined);
@@ -203,6 +209,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 (staffRoles.includes(role as never) || isCustomStaffRole(role))),
           );
           const staffRole = roles.find(isStaffRole);
+
+          if (!seededSession && staffRole) {
+            const optimisticPermissions: StaffPermission[] = staffRoles.includes(
+              staffRole as (typeof staffRoles)[number],
+            )
+              ? [...defaultPermissions[staffRole as (typeof staffRoles)[number]]]
+              : [];
+            const optimisticApps = authorizedAppsForRoles(roles, optimisticPermissions);
+            setState((current) => ({
+              ...current,
+              user,
+              roles,
+              role: staffRole,
+              permissions: optimisticPermissions,
+              authorizedApps: optimisticApps,
+              profileComplete: true,
+              isLoading: false,
+              isConfigured: true,
+            }));
+          }
 
           // Fetch user profile, staff role definitions, and active property staff assignments in parallel
           const [profile, definition, staffSnapshot] = await Promise.all([

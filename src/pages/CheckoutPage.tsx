@@ -433,7 +433,7 @@ export function CheckoutPage({
         weekendNightlyRate: property.weekendNightlyRate,
         cleaningFee: Number(property.cleaningFee ?? 0),
         extraGuestFee: Number(property.extraGuestFee ?? 0),
-        serviceFeePercent: Number(property.serviceFeePercent ?? 8),
+        serviceFeePercent: 0,
         taxPercent: 0,
       });
     } catch {

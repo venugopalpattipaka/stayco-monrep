@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   navigateToApplication: vi.fn().mockResolvedValue(undefined),
   signOutAcrossApplications: vi.fn().mockResolvedValue(undefined),
   getSupervisorAssignedProperties: vi.fn().mockResolvedValue({ properties: [], assignments: [] }),
+  hasCachedSupervisorAccess: vi.fn().mockReturnValue(false),
 }));
 
 vi.mock("@/features/auth/AuthProvider", () => ({
@@ -33,6 +34,7 @@ vi.mock("@/services/sessionService", () => ({
 
 vi.mock("@/services/propertyStaffService", () => ({
   getSupervisorAssignedProperties: mocks.getSupervisorAssignedProperties,
+  hasCachedSupervisorAccess: mocks.hasCachedSupervisorAccess,
 }));
 
 vi.mock("@/components/NotificationCenter", () => ({
@@ -77,6 +79,8 @@ describe("Independent web app route separation", () => {
     expect(paths).toContain("host/bookings");
     expect(paths).toContain("host/earnings");
     expect(paths).toContain("host/staff");
+    expect(paths).toContain("booking/:bookingId");
+    expect(paths).toContain("booking-invoice");
     expect(paths).toContain("invitation/accept");
     expect(paths).toContain("auth/callback");
     expect(paths).not.toContain("admin");

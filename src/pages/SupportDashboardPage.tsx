@@ -140,7 +140,7 @@ export function SupportDashboardPage() {
             {activeQueue.map((ticket) => (
               <Link
                 key={ticket.id}
-                to={`/admin/support/${ticket.id}`}
+                to={`/tickets/${ticket.id}`}
                 className="flex flex-col justify-between gap-2 py-3 transition hover:bg-slate-50/70 sm:flex-row sm:items-center sm:px-2"
               >
                 <div className="min-w-0">

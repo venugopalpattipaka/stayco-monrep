@@ -505,8 +505,8 @@ exports.quoteStay = (0, https_1.onCall)({ region: "asia-south1" }, async (reques
         asNumber(property.extraGuestFee) *
         dates.length;
     const cleaningFee = asNumber(property.cleaningFee);
-    const serviceFee = Math.round(((baseAccommodation + extraGuestFee) * asNumber(property.serviceFeePercent, 8)) / 100);
-    const nightlyRates = includeServiceFee(baseNightlyRates, baseAccommodation, serviceFee);
+    const serviceFee = 0;
+    const nightlyRates = baseNightlyRates;
     const accommodation = nightlyRates.reduce((sum, rate) => sum + rate, 0);
     const discount = asNumber(property.discountAmount);
     const taxes = Math.round((Math.max(0, accommodation + extraGuestFee - discount) * asNumber(property.taxPercent)) / 100);
@@ -628,8 +628,8 @@ async function calculateBookingQuote(property, input, transaction, propertyId) {
         asNumber(property.extraGuestFee) *
         dates.length;
     const cleaningFee = asNumber(property.cleaningFee);
-    const serviceFee = Math.round(((baseAccommodation + extraGuestFee) * asNumber(property.serviceFeePercent, 8)) / 100);
-    const nightlyRates = includeServiceFee(baseNightlyRates, baseAccommodation, serviceFee);
+    const serviceFee = 0;
+    const nightlyRates = baseNightlyRates;
     const accommodation = nightlyRates.reduce((total, rate) => total + rate, 0);
     const propertyDiscount = asNumber(property.discountAmount);
     const addOnResult = (0, addOns_js_1.calculateSelectedAddOns)(property.addOns, input.selectedAddOns, {
@@ -2159,7 +2159,7 @@ exports.adminOperation = (0, https_1.onCall)({
                     basePrice: Number(profile.basePrice ?? 0),
                     cleaningFee: 0,
                     serviceFee: 0,
-                    serviceFeePercent: Number(profile.serviceFeePercent ?? 8),
+                    serviceFeePercent: 0,
                     taxPercent: Number(profile.taxPercent ?? 0),
                     weekendPremium: Number(profile.weekendPremium ?? 0),
                     minimumStay: Number(profile.minimumStay ?? 1),

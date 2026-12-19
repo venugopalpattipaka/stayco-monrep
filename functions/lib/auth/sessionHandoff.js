@@ -56,33 +56,13 @@ async function verifyActiveSession(uid, authTimeSeconds, hintedStaffRole) {
             throw new https_1.HttpsError("permission-denied", "Your session has expired. Please sign in again.");
         }
     }
-    const claimedRoles = [];
-    if (Array.isArray(user.customClaims?.roles)) {
-        claimedRoles.push(...user.customClaims.roles);
-    }
-    if (user.customClaims?.role) {
-        claimedRoles.push(user.customClaims.role);
-    }
-    // Only non-staff customer roles (guest/owner) may fall back to server-protected Firestore profile fields
-    // if custom claims are missing during legacy migration; staff privileges strictly require custom claims.
-    const hasStaffClaim = claimedRoles.some((r) => (0, rolePolicy_js_1.isStaffRoleName)(r));
-    if (!hasStaffClaim) {
-        if (userData.role === "owner" || userData.role === "guest") {
-            claimedRoles.push(userData.role);
-        }
-        if (Array.isArray(userData.roles)) {
-            for (const r of userData.roles) {
-                if (r === "owner" || r === "guest")
-                    claimedRoles.push(r);
-            }
-        }
-    }
     const hasActiveSupervisor = !staffSnap.empty;
-    const roles = (0, rolePolicy_js_1.normalizeRoleSet)(claimedRoles, {
+    const { role: primaryRole, roles } = (0, rolePolicy_js_1.resolveVerifiedRoleSet)({
+        customClaims: user.customClaims,
+        profileRole: userData.role,
+        profileRoles: userData.roles,
         hasActiveSupervisor,
-        includeGuest: !hasStaffClaim || claimedRoles.includes("guest"),
     });
-    const primaryRole = (0, rolePolicy_js_1.resolvePrimaryRole)(roles);
     const staffRole = roles.find((r) => (0, rolePolicy_js_1.isStaffRoleName)(r));
     let configuredPermissions = null;
     if (staffRole && staffRole !== "super_admin") {
@@ -284,7 +264,7 @@ exports.createAuthHandoff = (0, https_1.onCall)({ region: REGION, memory: "512Mi
         redirectPath: parsed.data.redirectPath,
     });
 });
-exports.exchangeAuthHandoff = (0, https_1.onCall)({ region: REGION, memory: "512MiB" }, async (request) => {
+exports.exchangeAuthHandoff = (0, https_1.onCall)({ region: REGION, memory: "512MiB", minInstances: 1 }, async (request) => {
     const schema = zod_1.z.object({
         handoff: zod_1.z.string().trim().min(16).max(256),
     });
