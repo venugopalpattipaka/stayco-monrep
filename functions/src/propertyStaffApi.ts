@@ -1486,10 +1486,45 @@ export const recordSupervisorCheckOut = onCall({ region: REGION }, async (reques
 // -------------------------------------------------------------------------
 // 9. Query APIs: getSupervisorAssignedProperties & getSupervisorBookings
 // -------------------------------------------------------------------------
+function mapSupervisorBookingDoc(doc: FirebaseFirestore.QueryDocumentSnapshot) {
+  const b = doc.data() ?? {};
+  return {
+    id: doc.id,
+    bookingReference: b.bookingReference || doc.id,
+    propertyId: b.propertyId,
+    unitId: b.unitId ?? null,
+    unitName: b.unitName ?? null,
+    unitSelections: Array.isArray(b.unitSelections) ? b.unitSelections : null,
+    status: b.status,
+    checkIn: b.checkIn,
+    checkOut: b.checkOut,
+    guestDetails: {
+      fullName: b.guestDetails?.fullName || "Guest",
+      phone: b.guestDetails?.phone || "",
+      email: b.guestDetails?.email || "",
+    },
+    checkedIn: b.checkedIn || false,
+    checkedOut: b.checkedOut || false,
+    totalAmount: b.totalAmount,
+    paymentStatus: b.paymentStatus,
+    createdAt: b.createdAt?.toDate ? b.createdAt.toDate().toISOString() : b.createdAt,
+  };
+}
+
 export const getSupervisorAssignedProperties = onCall(
   { region: REGION, memory: "512MiB" },
   async (request) => {
     if (!request.auth) throw new HttpsError("unauthenticated", "Sign in required.");
+
+    const optionsSchema = z
+      .object({
+        includeDashboardData: z.boolean().optional(),
+      })
+      .optional();
+    const parsedOptions = optionsSchema.safeParse(request.data);
+    const includeDashboardData = parsedOptions.success
+      ? Boolean(parsedOptions.data?.includeDashboardData)
+      : false;
 
     const db = getFirestore();
     const callerUid = request.auth.uid;
@@ -1648,7 +1683,62 @@ export const getSupervisorAssignedProperties = onCall(
         })()
       : Promise.resolve();
 
-    const [propDocs] = await Promise.all([db.getAll(...propRefs), selfHealPromise]);
+    const permittedBookingPropertyIds = Array.from(
+      new Set(
+        assignments
+          .filter(
+            (a) =>
+              a.status === "active" &&
+              Array.isArray(a.permissions) &&
+              a.permissions.includes("bookings.read"),
+          )
+          .map((a) => a.propertyId),
+      ),
+    );
+
+    const bookingsPromise =
+      includeDashboardData && permittedBookingPropertyIds.length > 0
+        ? Promise.all(
+            permittedBookingPropertyIds.map(async (pid) => {
+              const bSnaps = await db
+                .collection("bookings")
+                .where("propertyId", "==", pid)
+                .orderBy("createdAt", "desc")
+                .limit(100)
+                .get()
+                .catch(() => null);
+              return bSnaps ? bSnaps.docs.map(mapSupervisorBookingDoc) : [];
+            }),
+          ).then((lists) => lists.flat())
+        : Promise.resolve(undefined);
+
+    const approvalsPromise =
+      includeDashboardData && uniquePropertyIds.length > 0
+        ? Promise.all(
+            uniquePropertyIds.slice(0, 10).map(async (pid) => {
+              const aSnaps = await db
+                .collection("bookingApprovalRequests")
+                .where("propertyId", "==", pid)
+                .orderBy("createdAt", "desc")
+                .limit(50)
+                .get()
+                .catch(() => null);
+              return aSnaps
+                ? aSnaps.docs.map((d) => ({
+                    id: d.id,
+                    ...d.data(),
+                  }))
+                : [];
+            }),
+          ).then((lists) => lists.flat())
+        : Promise.resolve(undefined);
+
+    const [propDocs, , dashboardBookings, dashboardApprovals] = await Promise.all([
+      db.getAll(...propRefs),
+      selfHealPromise,
+      bookingsPromise,
+      approvalsPromise,
+    ]);
     const properties = propDocs
       .filter((d) => d.exists)
       .map((d) => {
@@ -1659,10 +1749,18 @@ export const getSupervisorAssignedProperties = onCall(
           location: p.location || p.publicLocation || "",
           images: Array.isArray(p.images) ? p.images.slice(0, 3) : [],
           units: p.units || [],
+          guests: p.guests,
+          bedrooms: p.bedrooms,
+          bathrooms: p.bathrooms,
         };
       });
 
-    return { properties, assignments };
+    return {
+      properties,
+      assignments,
+      ...(dashboardBookings !== undefined ? { bookings: dashboardBookings } : {}),
+      ...(dashboardApprovals !== undefined ? { approvalRequests: dashboardApprovals } : {}),
+    };
   },
 );
 
@@ -1689,27 +1787,7 @@ export const getSupervisorBookings = onCall(
     .get();
 
   // Return operational details only - STRICTLY EXCLUDE host bank/payout/financial settlement data
-  const bookings = snaps.docs.map((doc) => {
-    const b = doc.data() ?? {};
-    return {
-      id: doc.id,
-      bookingReference: b.bookingReference || doc.id,
-      propertyId: b.propertyId,
-      status: b.status,
-      checkIn: b.checkIn,
-      checkOut: b.checkOut,
-      guestDetails: {
-        fullName: b.guestDetails?.fullName || "Guest",
-        phone: b.guestDetails?.phone || "",
-        email: b.guestDetails?.email || "",
-      },
-      checkedIn: b.checkedIn || false,
-      checkedOut: b.checkedOut || false,
-      totalAmount: b.totalAmount, // Booking-level amount payable
-      paymentStatus: b.paymentStatus, // Allowed booking-level payment status
-      createdAt: b.createdAt?.toDate ? b.createdAt.toDate().toISOString() : b.createdAt,
-    };
-  });
+  const bookings = snaps.docs.map(mapSupervisorBookingDoc);
 
   return { bookings };
 });

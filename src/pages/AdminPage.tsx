@@ -191,9 +191,19 @@ export function AdminPage({
         ? getDoc(doc(db, collectionName, selectedRecordId)).then((item) =>
             item.exists() ? [{ id: item.id, data: item.data() }] : [],
           )
-        : getDocs(
-            query(collection(db, collectionName), orderBy("createdAt", "desc"), limit(50)),
-          ).then((result) => result.docs.map((item) => ({ id: item.id, data: item.data() })));
+        : collectionName === "ownerApplications"
+          ? getDocs(query(collection(db, collectionName), limit(100))).then((result) =>
+              result.docs
+                .map((item) => ({ id: item.id, data: item.data() }))
+                .sort((a, b) => {
+                  const aMs = (a.data.createdAt as { toMillis?: () => number } | undefined)?.toMillis?.() ?? 0;
+                  const bMs = (b.data.createdAt as { toMillis?: () => number } | undefined)?.toMillis?.() ?? 0;
+                  return bMs - aMs;
+                }),
+            )
+          : getDocs(
+              query(collection(db, collectionName), orderBy("createdAt", "desc"), limit(50)),
+            ).then((result) => result.docs.map((item) => ({ id: item.id, data: item.data() })));
     void loadRecords
       .then((rows) => {
         if (!cancelled)
@@ -339,14 +349,37 @@ export function AdminPage({
       const snap = await getDocs(
         query(collection(firestore, "bookings"), where("guestId", "==", record.id), limit(50)),
       );
+      const missingPropIds = Array.from(
+        new Set(
+          snap.docs
+            .map((d) => d.data())
+            .filter((b) => !b.propertyName && typeof b.propertyId === "string")
+            .map((b) => String(b.propertyId)),
+        ),
+      );
+      const propNames = new Map<string, string>();
+      if (missingPropIds.length) {
+        const propSnaps = await Promise.all(
+          missingPropIds.map((pid) => getDoc(doc(firestore!, "properties", pid)).catch(() => null)),
+        );
+        for (const pSnap of propSnaps) {
+          if (pSnap?.exists()) {
+            const pData = pSnap.data();
+            propNames.set(pSnap.id, String(pData.name || pData.title || "StayCo Property"));
+          }
+        }
+      }
       const loaded: AdminDirectoryBookingSummary[] = snap.docs
         .map((d) => {
           const b = d.data();
+          const pid = typeof b.propertyId === "string" ? b.propertyId : null;
           return {
             id: d.id,
             reference: String(b.bookingReference ?? b.reference ?? d.id),
-            propertyId: typeof b.propertyId === "string" ? b.propertyId : null,
-            propertyName: String(b.propertyName ?? "StayCo Property"),
+            propertyId: pid,
+            propertyName: String(
+              b.propertyName || (pid ? propNames.get(pid) : undefined) || "StayCo Property",
+            ),
             checkIn: String(b.checkIn ?? ""),
             checkOut: String(b.checkOut ?? ""),
             status: String(b.status ?? "pending"),

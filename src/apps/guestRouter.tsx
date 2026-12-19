@@ -1,6 +1,7 @@
 import { lazy, type ComponentType, type LazyExoticComponent } from "react";
 import { AppLayout } from "@/layouts/AppLayout";
 import { ProtectedRoute } from "@/features/auth/ProtectedRoute";
+import { AuthCallbackPage } from "@/pages/AuthCallbackPage";
 import { createBrowserRouter, Navigate } from "react-router-dom";
 
 const lazyNamed = <T extends Record<string, unknown>, K extends keyof T>(
@@ -26,7 +27,6 @@ const AccountWishlistPage = lazyNamed(
   () => import("@/pages/AccountWishlistPage"),
   "AccountWishlistPage",
 );
-const AuthCallbackPage = lazyNamed(() => import("@/pages/AuthCallbackPage"), "AuthCallbackPage");
 const BookingDetailsPage = lazyNamed(
   () => import("@/pages/BookingDetailsPage"),
   "BookingDetailsPage",

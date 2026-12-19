@@ -208,7 +208,7 @@ export function MobileAccountSheet({ open, onClose }: MobileAccountSheetProps) {
                 <p className="text-sm font-bold text-[var(--color-navy)]">
                   List your Farmhouse or Villa
                 </p>
-                <p className="text-xs text-slate-600">60-Day Free Trial · 0% Commission</p>
+                <p className="text-xs text-slate-600">60-Day Free Trial · Manage stays cleanly</p>
               </div>
             </div>
             <ChevronRight className="h-4 w-4 text-slate-500" />

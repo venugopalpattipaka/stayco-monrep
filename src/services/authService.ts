@@ -97,12 +97,15 @@ export function readableAuthError(error: unknown) {
     error && typeof error === "object" && "code" in error
       ? String((error as { code: unknown }).code)
       : "";
-  const rawMessage =
+  const rawMessage = (
     error && typeof error === "object" && "message" in error && typeof error.message === "string"
-      ? error.message.trim()
+      ? error.message
       : error instanceof Error
-        ? error.message.trim()
-        : "";
+        ? error.message
+        : ""
+  )
+    .replace(/\s*\[\d{3}\]\s*$/, "")
+    .trim();
   const authMessages: Record<string, string> = {
     "auth/invalid-credential":
       "That email or password is not recognised. If you signed up with Google, continue with Google instead.",
@@ -302,7 +305,15 @@ export async function verifyEmailOtp(email: string, code: string, routing?: OtpR
     "verifyEmailOtp",
   )(payload);
   pendingOtpDestination = result.data.destination ?? null;
-  const user = (await signInWithCustomToken(firebaseAuth!, result.data.token)).user;
+  const canDeferLocalSignIn =
+    typeof window !== "undefined" &&
+    window.location.pathname === "/login" &&
+    !isNativePlatform() &&
+    isMultiDomainRoutingEnabled() &&
+    Boolean(result.data.destination?.callbackUrl);
+  const user = canDeferLocalSignIn
+    ? (firebaseAuth!.currentUser as User)
+    : (await signInWithCustomToken(firebaseAuth!, result.data.token)).user;
   return {
     user,
     isNewUser: result.data.isNewUser,
@@ -532,7 +543,15 @@ export async function confirmPhoneSignUp(
       "verifyMobileOtp",
     )(payload);
     pendingOtpDestination = result.data.destination ?? null;
-    const user = (await signInWithCustomToken(firebaseAuth!, result.data.token)).user;
+    const canDeferLocalSignIn =
+      typeof window !== "undefined" &&
+      window.location.pathname === "/login" &&
+      !isNativePlatform() &&
+      isMultiDomainRoutingEnabled() &&
+      Boolean(result.data.destination?.callbackUrl);
+    const user = canDeferLocalSignIn
+      ? (firebaseAuth!.currentUser as User)
+      : (await signInWithCustomToken(firebaseAuth!, result.data.token)).user;
     pendingMobileOtpPhone = null;
     return user;
   }

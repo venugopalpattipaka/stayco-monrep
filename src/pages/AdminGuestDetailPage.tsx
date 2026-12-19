@@ -93,14 +93,39 @@ export function AdminGuestDetailPage() {
         const bookSnap = await getDocs(
           query(collection(firestore!, "bookings"), where("guestId", "==", id)),
         );
+        const missingPropIds = Array.from(
+          new Set(
+            bookSnap.docs
+              .map((d) => d.data())
+              .filter((b) => !b.propertyName && typeof b.propertyId === "string")
+              .map((b) => String(b.propertyId)),
+          ),
+        );
+        const propNames = new Map<string, string>();
+        if (missingPropIds.length) {
+          const propSnaps = await Promise.all(
+            missingPropIds.map((pid) =>
+              getDoc(doc(firestore!, "properties", pid)).catch(() => null),
+            ),
+          );
+          for (const pSnap of propSnaps) {
+            if (pSnap?.exists()) {
+              const pData = pSnap.data();
+              propNames.set(pSnap.id, String(pData.name || pData.title || "StayCo Property"));
+            }
+          }
+        }
         const bks: GuestBookingSummary[] = [];
         bookSnap.forEach((d) => {
           const data = d.data();
+          const pid = typeof data.propertyId === "string" ? data.propertyId : null;
           bks.push({
             id: d.id,
             bookingReference: data.bookingReference ?? data.reference,
-            propertyId: typeof data.propertyId === "string" ? data.propertyId : null,
-            propertyName: String(data.propertyName || "StayCo Property"),
+            propertyId: pid,
+            propertyName: String(
+              data.propertyName || (pid ? propNames.get(pid) : undefined) || "StayCo Property",
+            ),
             totalAmount: Number(data.totalAmount || 0),
             status: String(data.status || "pending"),
             paymentStatus: typeof data.paymentStatus === "string" ? data.paymentStatus : undefined,

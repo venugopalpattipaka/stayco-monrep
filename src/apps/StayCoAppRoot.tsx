@@ -11,6 +11,20 @@ type AppRouter = Parameters<typeof RouterProvider>[0]["router"];
 
 prefetchCrossDomainHandoffFromLocation();
 
+if (typeof window !== "undefined" && window.location.pathname === "/auth/callback") {
+  const buildRole = import.meta.env.VITE_APP_ROLE || "all";
+  if (buildRole === "host") {
+    void import("@/features/auth/OwnerRoute");
+    void import("@/pages/OwnerDashboardPage");
+  } else if (buildRole === "admin") {
+    void import("@/features/auth/AdminRoute");
+    void import("@/pages/AdminPage");
+  } else if (buildRole === "support") {
+    void import("@/features/auth/SupportRoute");
+    void import("@/pages/SupportDashboardPage");
+  }
+}
+
 export function StayCoAppRoot({
   router,
   loadingLabel = "Loading StayCo...",

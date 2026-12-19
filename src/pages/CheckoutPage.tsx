@@ -135,7 +135,8 @@ export function CheckoutPage({
       })
       .catch((reason) => {
         setCouponPercent(null);
-        const msg = reason instanceof Error ? reason.message : "Coupon is not valid.";
+        const rawMsg = reason instanceof Error ? reason.message : "Coupon is not valid.";
+        const msg = rawMsg.replace(/\s*\[\d{3}\]\s*$/, "").trim() || "Coupon is not valid.";
         setCouponMessage(msg);
         toast.error(msg);
       })
@@ -432,7 +433,7 @@ export function CheckoutPage({
         weekendNightlyRate: property.weekendNightlyRate,
         cleaningFee: Number(property.cleaningFee ?? 0),
         extraGuestFee: Number(property.extraGuestFee ?? 0),
-        serviceFeePercent: Number(property.serviceFeePercent ?? 8),
+        serviceFeePercent: 0,
         taxPercent: 0,
       });
     } catch {

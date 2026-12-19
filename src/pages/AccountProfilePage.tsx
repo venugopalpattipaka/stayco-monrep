@@ -250,7 +250,7 @@ export function AccountProfilePage() {
               Own a vacation stay or boutique retreat?
             </h3>
             <p className="mt-0.5 text-xs text-slate-600">
-              Upgrade your account to Host privileges. Get a 60-day free trial and 0% booking commission.
+              Upgrade your account to Host privileges with a complimentary 60-day free trial.
             </p>
           </div>
           <Link

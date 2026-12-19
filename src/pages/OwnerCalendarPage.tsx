@@ -77,26 +77,47 @@ export function OwnerCalendarPage() {
 
   useEffect(() => {
     if (!user) return;
+    let active = true;
     void (async () => {
-      let items = await listOwnerProperties(user.uid);
+      const hasOwnerAccess =
+        roles.includes("owner") ||
+        roles.includes("super_admin") ||
+        roles.includes("operations_admin");
+      let items: OwnerPropertyDraft[] = [];
+      if (hasOwnerAccess) {
+        try {
+          items = await listOwnerProperties(user.uid);
+        } catch {
+          items = [];
+        }
+      }
       if (items.length === 0 || roles.includes("supervisor")) {
         try {
           const supRes = await getSupervisorAssignedProperties();
           if (supRes.properties && supRes.properties.length > 0) {
             const existingIds = new Set(items.map((i) => i.id));
-            const newProps = (supRes.properties as any[]).filter((p) => !existingIds.has(p.id));
+            const newProps = (supRes.properties as any[])
+              .filter((p) => !existingIds.has(p.id))
+              .map((p) => ({
+                ...p,
+                name: p.name || p.title || "StayCo Stay",
+              }));
             items = [...items, ...newProps];
           }
         } catch {
           // ignore
         }
       }
+      if (!active) return;
       setProperties(items);
       if (items.length > 0) {
         setPropertyId((prev) => prev || items[0].id);
         setUnitId((prev) => prev || (items[0]?.units?.length ? `${items[0].id}_unit_1_1` : items[0].id));
       }
     })();
+    return () => {
+      active = false;
+    };
   }, [user, roles]);
 
   useEffect(() => {
@@ -129,7 +150,11 @@ export function OwnerCalendarPage() {
     let active = true;
 
     const loadBookings = async () => {
-      if (firestore) {
+      const hasOwnerAccess =
+        roles.includes("owner") ||
+        roles.includes("super_admin") ||
+        roles.includes("operations_admin");
+      if (firestore && hasOwnerAccess) {
         try {
           const q = query(
             collection(firestore, "bookings"),
@@ -160,7 +185,7 @@ export function OwnerCalendarPage() {
     return () => {
       active = false;
     };
-  }, [propertyId]);
+  }, [propertyId, roles]);
 
   const selectedProperty = properties.find((property) => property.id === propertyId);
 
@@ -215,13 +240,14 @@ export function OwnerCalendarPage() {
       if (!b.checkIn || !b.checkOut) continue;
 
       // Filter by unit if a specific unit is active
-      if (
-        !entirePropertySelected &&
-        b.unitId &&
-        b.unitId !== activeUnitId &&
-        activeUnitId !== propertyId
-      ) {
-        continue;
+      if (!entirePropertySelected && activeUnitId !== propertyId) {
+        const hasUnitMatch =
+          b.unitId === activeUnitId ||
+          (Array.isArray(b.unitSelections) &&
+            b.unitSelections.some((sel: any) => sel?.unitId === activeUnitId));
+        if ((b.unitId || (Array.isArray(b.unitSelections) && b.unitSelections.length > 0)) && !hasUnitMatch) {
+          continue;
+        }
       }
 
       try {
@@ -325,23 +351,32 @@ export function OwnerCalendarPage() {
       };
     }
     if (selectedProperty.units && selectedProperty.units.length > 0) {
-      let matchedIndex = 0;
-      const match = activeUnitId.match(/_unit_(\d+)_/);
-      if (match) {
-        matchedIndex = Math.max(0, parseInt(match[1], 10) - 1);
+      const invUnit = inventoryUnits.find((u) => u.id === activeUnitId);
+      const optName = unitOptions.find((u) => u.id === activeUnitId)?.name || invUnit?.name || "";
+      const baseOptName = optName.replace(/\s*#\d+$/, "").trim().toLowerCase();
+
+      let matchedIndex = selectedProperty.units.findIndex((u) => {
+        const uName = (u.name || "").trim().toLowerCase();
+        return (
+          (invUnit?.unitTypeId && (u as any).unitTypeId === invUnit.unitTypeId) ||
+          (uName && baseOptName && (uName === baseOptName || baseOptName.includes(uName) || uName.includes(baseOptName)))
+        );
+      });
+      if (matchedIndex < 0) {
+        const match = activeUnitId.match(/_unit_(\d+)_/);
+        matchedIndex = match ? Math.max(0, parseInt(match[1], 10) - 1) : 0;
       }
       const unit = selectedProperty.units[matchedIndex] || selectedProperty.units[0];
-      const optName = unitOptions.find((u) => u.id === activeUnitId)?.name || unit.name;
       return {
         id: activeUnitId,
         unitIndex: matchedIndex,
-        name: optName,
+        name: optName || unit.name,
         rawName: unit.name,
-        price: unit.pricePerNight || selectedProperty.basePrice || 0,
-        guests: unit.maxGuests || selectedProperty.guests || 1,
-        bedrooms: unit.bedrooms ?? selectedProperty.bedrooms ?? 1,
-        beds: unit.beds ?? selectedProperty.beds ?? 1,
-        bathrooms: unit.bathrooms ?? selectedProperty.bathrooms ?? 1,
+        price: unit.pricePerNight || invUnit?.pricePerNight || selectedProperty.basePrice || 0,
+        guests: unit.maxGuests || invUnit?.maxGuests || selectedProperty.guests || 1,
+        bedrooms: unit.bedrooms ?? invUnit?.bedrooms ?? selectedProperty.bedrooms ?? 1,
+        beds: unit.beds ?? invUnit?.beds ?? selectedProperty.beds ?? 1,
+        bathrooms: unit.bathrooms ?? invUnit?.bathrooms ?? selectedProperty.bathrooms ?? 1,
         minimumStay: selectedProperty.minimumStay || 1,
         isEntire: false,
       };
@@ -359,7 +394,7 @@ export function OwnerCalendarPage() {
       minimumStay: selectedProperty.minimumStay || 1,
       isEntire: false,
     };
-  }, [selectedProperty, entirePropertySelected, entirePropertyId, activeUnitId, unitOptions, propertyId]);
+  }, [selectedProperty, entirePropertySelected, entirePropertyId, activeUnitId, unitOptions, inventoryUnits, propertyId]);
 
   useEffect(() => {
     if (activeUnitInfo && isUnitModalOpen) {
@@ -726,8 +761,8 @@ export function OwnerCalendarPage() {
             {/* Left: Property & Unit Controls */}
             <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
               {/* Property Indicator / Switcher */}
-              <div className="flex items-center gap-2">
-                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-blue-50 text-[#1b2e4b]">
+              <div className="flex min-w-0 max-w-full items-center gap-2">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-[#1b2e4b]">
                   <Building2 className="h-4 w-4" />
                 </div>
                 {properties.length > 1 ? (
@@ -744,7 +779,7 @@ export function OwnerCalendarPage() {
                       );
                       setDate("");
                     }}
-                    className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-900 shadow-2xs hover:border-[#1b2e4b] focus:border-[#1b2e4b] focus:outline-none sm:text-sm"
+                    className="min-w-0 max-w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-900 shadow-2xs hover:border-[#1b2e4b] focus:border-[#1b2e4b] focus:outline-none sm:text-sm"
                   >
                     {properties.map((p) => (
                       <option key={p.id} value={p.id}>
@@ -764,8 +799,8 @@ export function OwnerCalendarPage() {
 
               {/* Unit Selector (if multi-unit) */}
               {hasMultipleUnits && (
-                <div className="flex items-center gap-2">
-                  <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-slate-100 text-slate-700">
+                <div className="flex min-w-0 max-w-full items-center gap-2">
+                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-700">
                     <Home className="h-4 w-4" />
                   </div>
                   <select
@@ -776,7 +811,7 @@ export function OwnerCalendarPage() {
                       setUnitId(event.target.value);
                       setDate("");
                     }}
-                    className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-900 shadow-2xs hover:border-[#1b2e4b] focus:border-[#1b2e4b] focus:outline-none sm:text-sm"
+                    className="min-w-0 max-w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-900 shadow-2xs hover:border-[#1b2e4b] focus:border-[#1b2e4b] focus:outline-none sm:text-sm"
                   >
                     {unitOptions.map((unit) => (
                       <option key={unit.id} value={unit.id}>
@@ -820,11 +855,11 @@ export function OwnerCalendarPage() {
 
                   <Link
                     to={`/host/properties/${propertyId}/edit`}
-                    className="inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition"
+                    className="inline-flex min-h-[36px] items-center gap-1 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition"
                     title="Manage photos, amenities, and full listing details"
                   >
-                    <SlidersHorizontal className="h-3 w-3" />
-                    <span className="hidden sm:inline">Manage Listing</span>
+                    <SlidersHorizontal className="h-3 w-3 shrink-0" />
+                    <span>Manage Listing</span>
                   </Link>
                 </>
               )}
@@ -855,31 +890,31 @@ export function OwnerCalendarPage() {
         {/* 2-Column Responsive Workspace */}
         <div className="grid gap-6 lg:grid-cols-12">
           {/* Main Column: Calendar Grid (8 cols) */}
-          <div className="space-y-4 lg:col-span-8">
-            <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+          <div className="min-w-0 space-y-4 lg:col-span-8">
+            <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white p-3 shadow-xs sm:p-5">
               {/* Month Switcher Header */}
-              <div className="flex items-center justify-between border-b border-slate-100 pb-4">
-                <div className="flex items-center gap-2">
-                  <Calendar className="h-5 w-5 text-[#1b2e4b]" />
-                  <h2 className="text-base font-bold text-slate-900 sm:text-lg">{monthLabel}</h2>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-4">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Calendar className="h-5 w-5 shrink-0 text-[#1b2e4b]" />
+                  <h2 className="truncate text-base font-bold text-slate-900 sm:text-lg">{monthLabel}</h2>
                 </div>
 
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
                   {!isSupervisor && (
                     <button
                       type="button"
                       onClick={() => setICalModalOpen(true)}
-                      className="mr-1 inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 transition active:scale-98 cursor-pointer"
+                      className="inline-flex min-h-[36px] shrink-0 whitespace-nowrap items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 transition active:scale-98 cursor-pointer"
                       title="Sync with Airbnb, Booking.com, and iCal"
                     >
-                      <RefreshCw className="h-3 w-3 text-blue-600" />
+                      <RefreshCw className="h-3 w-3 shrink-0 text-blue-600" />
                       <span>Sync iCal</span>
                     </button>
                   )}
                   <button
                     type="button"
                     onClick={() => setCalendarMonth(new Date())}
-                    className="mr-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 hover:text-slate-900"
+                    className="min-h-[36px] shrink-0 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-600 transition hover:bg-slate-50 hover:text-slate-900"
                   >
                     Today
                   </button>
@@ -887,7 +922,7 @@ export function OwnerCalendarPage() {
                     type="button"
                     aria-label="Previous month"
                     onClick={() => setCalendarMonth(new Date(year, month - 1, 1))}
-                    className="flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
                   >
                     <ChevronLeft className="h-4 w-4" />
                   </button>
@@ -895,7 +930,7 @@ export function OwnerCalendarPage() {
                     type="button"
                     aria-label="Next month"
                     onClick={() => setCalendarMonth(new Date(year, month + 1, 1))}
-                    className="flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
                   >
                     <ChevronRight className="h-4 w-4" />
                   </button>
@@ -903,16 +938,16 @@ export function OwnerCalendarPage() {
               </div>
 
               {/* Weekday Headers */}
-              <div className="mt-4 grid grid-cols-7 gap-1 text-center text-[10px] sm:text-xs font-bold uppercase tracking-wider text-slate-400 sm:gap-2">
+              <div className="mt-4 grid grid-cols-7 gap-0.5 text-center text-[10px] sm:text-xs font-bold uppercase tracking-wider text-slate-400 sm:gap-2">
                 {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((day) => (
-                  <span key={day} className="py-1">
+                  <span key={day} className="truncate py-1">
                     {day}
                   </span>
                 ))}
               </div>
 
               {/* Calendar Grid Cells */}
-              <div className="mt-2 grid grid-cols-7 gap-1 sm:gap-2">
+              <div className="mt-2 grid grid-cols-7 gap-0.5 sm:gap-2">
                 {calendarCells.map((cell, index) =>
                   cell ? (
                     <button
@@ -924,7 +959,7 @@ export function OwnerCalendarPage() {
                         if (cell.isPast) return;
                         selectDate(cell.dayDate, cell.record);
                       }}
-                      className={`group relative flex min-h-[58px] flex-col justify-between rounded-xl border p-1 text-left transition sm:min-h-[82px] sm:p-2 ${
+                      className={`group relative flex min-h-[54px] min-w-0 flex-col justify-between overflow-hidden rounded-lg border p-1 text-left transition sm:min-h-[82px] sm:rounded-xl sm:p-2 ${
                         cell.isPast
                           ? "border-slate-100 bg-slate-100/50 opacity-40 cursor-not-allowed select-none"
                           : date === cell.dayDate
@@ -973,7 +1008,7 @@ export function OwnerCalendarPage() {
                               </span>
                             ) : null}
                             <span
-                              className={`block truncate text-[10px] font-semibold uppercase tracking-wider ${
+                              className={`block truncate text-[9px] font-semibold tracking-tight sm:text-[10px] sm:uppercase sm:tracking-wider ${
                                 cell.record?.status === "booked"
                                   ? "text-rose-700"
                                   : cell.record?.status === "held"
@@ -981,7 +1016,16 @@ export function OwnerCalendarPage() {
                                     : "text-emerald-700"
                               }`}
                             >
-                              {statusLabel(cell.record?.status, cell.record?.blockReason === "owner")}
+                              <span className="hidden sm:inline">
+                                {statusLabel(cell.record?.status, cell.record?.blockReason === "owner")}
+                              </span>
+                              <span className="sm:hidden">
+                                {cell.record?.status === "booked"
+                                  ? "Booked"
+                                  : cell.record?.status === "held" || cell.record?.blockReason === "owner"
+                                    ? "Block"
+                                    : "Free"}
+                              </span>
                             </span>
                             {cell.record?.status === "booked" && cell.record?.bookingDetailsName && (
                               <span className="block truncate text-[9px] font-medium text-slate-500">

@@ -25,17 +25,21 @@ export function AccountBookingsPage() {
   const [bookings, setBookings] = useState<GuestBooking[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [filterTab, setFilterTab] = useState<"all" | "active" | "past">("all");
+  const [filterTab, setFilterTab] = useState<"all" | "active" | "past" | "cancelled">("all");
   const isNative = isNativePlatform();
 
   const visibleBookings = useMemo(() => {
-    if (!isNative || filterTab === "all") return bookings;
+    if (filterTab === "all") return bookings;
     const activeStatuses = new Set(["requested", "owner_accepted", "payment_processing", "confirmed"]);
+    const cancelledStatuses = new Set(["cancelled", "owner_rejected", "expired"]);
     if (filterTab === "active") {
       return bookings.filter((b) => activeStatuses.has(b.status));
     }
-    return bookings.filter((b) => !activeStatuses.has(b.status));
-  }, [bookings, filterTab, isNative]);
+    if (filterTab === "cancelled") {
+      return bookings.filter((b) => cancelledStatuses.has(b.status));
+    }
+    return bookings.filter((b) => !activeStatuses.has(b.status) && !cancelledStatuses.has(b.status));
+  }, [bookings, filterTab]);
 
   useEffect(() => {
     if (!firestore || !user) {
@@ -62,30 +66,30 @@ export function AccountBookingsPage() {
 
   return (
     <AccountShell title="Bookings">
-      {isNative ? (
-        <div className="mb-3 grid grid-cols-3 gap-1 rounded-2xl border border-slate-200/80 bg-white p-1 shadow-2xs">
-          {[
-            { id: "all" as const, label: `All (${bookings.length})` },
-            { id: "active" as const, label: "Upcoming" },
-            { id: "past" as const, label: "Past" },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setFilterTab(tab.id)}
-              className={`rounded-xl py-2 text-xs font-bold transition ${
-                filterTab === tab.id ? "bg-[var(--color-navy)] text-white shadow-xs" : "text-slate-600"
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-      ) : (
+      {!isNative && (
         <p className="max-w-2xl text-sm leading-7 text-[var(--color-muted-text)]">
           Track every request and confirmed stay here. Booking updates are reflected automatically.
         </p>
       )}
+      <div className={`${isNative ? "mb-3" : "mt-5"} grid grid-cols-4 gap-1 rounded-2xl border border-slate-200/80 bg-white p-1 shadow-2xs`}>
+        {[
+          { id: "all" as const, label: `All (${bookings.length})` },
+          { id: "active" as const, label: "Upcoming" },
+          { id: "past" as const, label: "Past" },
+          { id: "cancelled" as const, label: "Cancelled" },
+        ].map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => setFilterTab(tab.id)}
+            className={`min-h-[40px] rounded-xl py-2 text-xs font-bold transition cursor-pointer ${
+              filterTab === tab.id ? "bg-[var(--color-navy)] text-white shadow-xs" : "text-slate-600 hover:text-slate-900"
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
       {error ? (
         <p role="alert" className="mt-5 text-sm text-red-700">
           {error}

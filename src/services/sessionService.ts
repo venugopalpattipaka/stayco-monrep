@@ -38,6 +38,12 @@ export function consumeVerifiedCallbackSession(uid: string): SeededCallbackSessi
   return match;
 }
 
+export function isHandoffCallbackAwaitingExchange(): boolean {
+  if (typeof window === "undefined" || window.location.pathname !== "/auth/callback") return false;
+  const handoff = new URLSearchParams(window.location.search).get("handoff")?.trim() ?? "";
+  return handoff.length >= 16 && seededCallbackSession === null;
+}
+
 export type CrossDomainHandoffInfo = {
   handoffCode: string;
   targetApp: AppKey;
@@ -165,6 +171,27 @@ export async function exchangeCrossDomainHandoff(handoff: string): Promise<Excha
         seededAtMs: Date.now(),
       };
     }
+    if (typeof window !== "undefined") {
+      try {
+        sessionStorage.removeItem("stayco_has_supervisor");
+        sessionStorage.removeItem("stayco_staff_name");
+        for (let i = sessionStorage.length - 1; i >= 0; i--) {
+          const key = sessionStorage.key(i);
+          if (key && key.startsWith("stayco_sup_props_")) {
+            sessionStorage.removeItem(key);
+          }
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }
+    if (
+      firebaseAuth.currentUser &&
+      result.data.uid &&
+      firebaseAuth.currentUser.uid !== result.data.uid
+    ) {
+      await signOut(firebaseAuth).catch(() => undefined);
+    }
     const credential = await signInWithCustomToken(firebaseAuth, result.data.customToken);
 
     // Warm primary Host portal queries immediately while router navigates to /host/dashboard
@@ -186,7 +213,9 @@ export async function exchangeCrossDomainHandoff(handoff: string): Promise<Excha
           .catch(() => undefined);
       } else if (result.data.roles.includes("supervisor")) {
         void import("@/services/propertyStaffService")
-          .then(({ getSupervisorAssignedProperties }) => getSupervisorAssignedProperties())
+          .then(({ getSupervisorAssignedProperties }) =>
+            getSupervisorAssignedProperties({ includeDashboardData: true }),
+          )
           .catch(() => undefined);
       }
     }

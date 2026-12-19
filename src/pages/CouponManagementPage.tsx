@@ -72,17 +72,23 @@ export function CouponManagementPage({ hostMode = false }: { hostMode?: boolean 
         accessorKey: "active",
         header: "Status",
         sortable: true,
-        cell: ({ row }) => (
-          <span
-            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-              row.active
-                ? "border border-emerald-200 bg-emerald-50 text-emerald-700"
-                : "border border-slate-200 bg-slate-100 text-slate-600"
-            }`}
-          >
-            {row.active ? "Active" : "Inactive"}
-          </span>
-        ),
+        cell: ({ row }) => {
+          const isExpired = Boolean(row.expiresAt && row.expiresAt < Date.now());
+          const label = isExpired ? "Expired" : row.active ? "Active" : "Inactive";
+          return (
+            <span
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                !isExpired && row.active
+                  ? "border border-emerald-200 bg-emerald-50 text-emerald-700"
+                  : isExpired
+                    ? "border border-amber-200 bg-amber-50 text-amber-800"
+                    : "border border-slate-200 bg-slate-100 text-slate-600"
+              }`}
+            >
+              {label}
+            </span>
+          );
+        },
       },
     ],
     [],
@@ -133,9 +139,11 @@ export function CouponManagementPage({ hostMode = false }: { hostMode?: boolean 
           <span className="text-xs text-slate-400">·</span>
           <span className="text-xs font-medium text-slate-500">Discount Coupons</span>
         </div>
-        <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-          Coupons
-        </h1>
+        {!hostMode && (
+          <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+            Coupons
+          </h1>
+        )}
         <p className="mt-1 text-xs text-slate-500 max-w-2xl">
           {hostMode
             ? "Issue percentage discounts for one of your properties. Guests can redeem the code during checkout."

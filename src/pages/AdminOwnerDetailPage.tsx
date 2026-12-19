@@ -123,16 +123,20 @@ export function AdminOwnerDetailPage() {
         if (active) setProperties(props);
 
         // 3. Fetch bookings for this host's properties
+        const propNameById = new Map(props.map((p) => [p.id, p.title]));
         const bookSnap = await getDocs(
           query(collection(firestore!, "bookings"), where("ownerId", "==", id)),
         );
         const bks: OwnerBookingSummary[] = [];
         bookSnap.forEach((d) => {
           const data = d.data();
+          const pid = typeof data.propertyId === "string" ? data.propertyId : "";
           bks.push({
             id: d.id,
             bookingReference: data.bookingReference,
-            propertyName: String(data.propertyName || "StayCo Property"),
+            propertyName: String(
+              data.propertyName || (pid ? propNameById.get(pid) : undefined) || "StayCo Property",
+            ),
             totalAmount: Number(data.totalAmount || 0),
             status: String(data.status || "pending"),
             checkIn: String(data.checkIn || ""),

@@ -125,8 +125,14 @@ export function PropertyGrid({
 
   return (
     <div className={view === "list" ? "grid gap-6" : "grid gap-6 md:grid-cols-2 xl:grid-cols-3"}>
-      {properties.map((property) => (
-        <PropertyCard key={property.id} property={property} mode={view} search={propertySearch} />
+      {properties.map((property, index) => (
+        <PropertyCard
+          key={property.id}
+          property={property}
+          mode={view}
+          search={propertySearch}
+          priority={index < 2}
+        />
       ))}
     </div>
   );

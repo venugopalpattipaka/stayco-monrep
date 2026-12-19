@@ -2,8 +2,8 @@ export function formatINR(value: number) {
   return `₹${value.toLocaleString("en-IN")}`;
 }
 
-export function withCommission(value: number, commissionPercent = 8) {
-  return Math.round(value * (1 + Math.max(0, commissionPercent) / 100));
+export function withCommission(value: number, _commissionPercent = 0) {
+  return Math.round(value);
 }
 
 export function formatDateDisplay(value: string) {

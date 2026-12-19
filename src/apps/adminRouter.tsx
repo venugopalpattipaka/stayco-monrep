@@ -1,6 +1,7 @@
 import { lazy, type ComponentType, type LazyExoticComponent } from "react";
 import { createBrowserRouter, Navigate, Outlet } from "react-router-dom";
 import { PortalLoginGate } from "@/apps/PortalLoginGate";
+import { AuthCallbackPage } from "@/pages/AuthCallbackPage";
 import { useMobileAppIntegration } from "@/platform/useMobileAppIntegration";
 
 const lazyNamed = <T extends Record<string, unknown>, K extends keyof T>(
@@ -10,7 +11,6 @@ const lazyNamed = <T extends Record<string, unknown>, K extends keyof T>(
   lazy(() => loader().then((module) => ({ default: module[key] as ComponentType<any> })));
 
 const AdminRoute = lazyNamed(() => import("@/features/auth/AdminRoute"), "AdminRoute");
-const AuthCallbackPage = lazyNamed(() => import("@/pages/AuthCallbackPage"), "AuthCallbackPage");
 const LogoutPage = lazyNamed(() => import("@/pages/LogoutPage"), "LogoutPage");
 const NotFoundPage = lazyNamed(() => import("@/pages/NotFoundPage"), "NotFoundPage");
 const RouteErrorPage = lazyNamed(() => import("@/pages/RouteErrorPage"), "RouteErrorPage");
@@ -132,6 +132,7 @@ export const adminRoutes = [
           </AdminRoute>
         ),
       },
+      { path: "admin/dashboard", element: <Navigate to="/admin" replace /> },
       { path: "admin/setup", element: <Navigate to="/admin" replace /> },
       {
         path: "admin/properties",
@@ -194,6 +195,14 @@ export const adminRoutes = [
         element: (
           <AdminRoute requiredApp="admin" permission="staff.manage">
             <AdminPage title="Staff" collectionName="users" directory="staff" />
+          </AdminRoute>
+        ),
+      },
+      {
+        path: "admin/profile",
+        element: (
+          <AdminRoute requiredApp="admin">
+            <AdminStaffProfilePage />
           </AdminRoute>
         ),
       },

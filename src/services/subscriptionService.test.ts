@@ -14,6 +14,7 @@ vi.mock("firebase/functions", () => ({
 import {
   adminAdjustTrial,
   calculateDaysRemaining,
+  getAdminTrialQueue,
   isSubscriptionActive,
 } from "./subscriptionService";
 import { HostSubscriptionDocument } from "@/types/subscription";
@@ -194,6 +195,43 @@ describe("Subscription System - Pricing and Entitlement Calculations", () => {
         reason: "Custom onboarding date",
       });
       expect("days" in payload).toBe(false);
+    });
+
+    it("preserves resolved owner, plan, and unit details in getAdminTrialQueue", async () => {
+      callableSpy.mockResolvedValueOnce({
+        data: {
+          defaultTrialDays: 60,
+          properties: [
+            {
+              propertyId: "prop-1",
+              propertyName: "Vruksha Vihaar Nature Stay",
+              hostId: "host-1",
+              ownerName: "Vruksha Vihaar Resorts",
+              ownerEmail: "vrukshavihaarresorts@gmail.com",
+              planId: "growth",
+              subscriptionStatus: "trialing",
+              totalUnits: 3,
+              listingStatus: "published",
+              trialStartAt: "2026-12-17T00:00:00.000Z",
+              trialEndAt: "2027-02-15T00:00:00.000Z",
+              remainingDays: 60,
+              status: "active",
+              isDeactivated: false,
+              deactivationReason: null,
+            },
+          ],
+        },
+      });
+      const res = await getAdminTrialQueue();
+      expect(res.trials).toHaveLength(1);
+      expect(res.trials[0]).toMatchObject({
+        propertyName: "Vruksha Vihaar Nature Stay",
+        ownerName: "Vruksha Vihaar Resorts",
+        ownerEmail: "vrukshavihaarresorts@gmail.com",
+        planId: "growth",
+        totalUnits: 3,
+        status: "trialing",
+      });
     });
   });
 });

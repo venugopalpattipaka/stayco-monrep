@@ -8,6 +8,7 @@ type PropertyCardProps = {
   property: Property;
   mode?: "grid" | "list";
   search?: string;
+  priority?: boolean;
 };
 
 function getOptimizedThumbnail(src?: string): string {
@@ -25,7 +26,12 @@ function getResponsiveSrcSet(src?: string): string | undefined {
     .join(", ");
 }
 
-export function PropertyCard({ property, mode = "grid", search = "" }: PropertyCardProps) {
+export function PropertyCard({
+  property,
+  mode = "grid",
+  search = "",
+  priority = false,
+}: PropertyCardProps) {
   const propertyLink = `/properties/${property.slug}${search}`;
   const displayedNightlyPrice = withCommission(property.pricePerNight, property.serviceFeePercent);
   const cardImage = getOptimizedThumbnail(property.images[0]);
@@ -47,8 +53,9 @@ export function PropertyCard({ property, mode = "grid", search = "" }: PropertyC
               srcSet={cardSrcSet}
               sizes="(max-width: 640px) 100vw, 288px"
               alt={property.title}
-              loading="lazy"
-              decoding="async"
+              loading={priority ? "eager" : "lazy"}
+              fetchPriority={priority ? "high" : undefined}
+              decoding={priority ? "sync" : "async"}
               className="h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-105"
             />
           </Link>
@@ -162,7 +169,6 @@ export function PropertyCard({ property, mode = "grid", search = "" }: PropertyC
               <p className="text-xl font-bold text-slate-900 sm:text-2xl">
                 {formatINR(displayedNightlyPrice)}
               </p>
-              <p className="text-[11px] text-slate-500">Commission included</p>
             </div>
 
             <Link
@@ -197,8 +203,9 @@ export function PropertyCard({ property, mode = "grid", search = "" }: PropertyC
             srcSet={cardSrcSet}
             sizes="(max-width: 768px) 100vw, (max-width: 1280px) 50vw, 33vw"
             alt={property.title}
-            loading="lazy"
-            decoding="async"
+            loading={priority ? "eager" : "lazy"}
+            fetchPriority={priority ? "high" : undefined}
+            decoding={priority ? "sync" : "async"}
             className="h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-105"
           />
         </Link>

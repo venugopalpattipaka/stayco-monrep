@@ -2,6 +2,7 @@ import { Fragment, useEffect, useMemo, useState, type ReactNode, type FormEvent 
 import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
 import { callAdminWorkspace } from "@/services/operationsService";
 import { ColumnDef, ReusableTable } from "@/components/common/table";
+import { getCurrentAppKey } from "@/lib/domainConfig";
 import { exportTextFile, getPublicSiteOrigin, printOrShareSummary } from "@/platform";
 import {
   AlertCircle,
@@ -39,6 +40,36 @@ async function operation(input: Data): Promise<Data> {
 }
 
 const readable = (value: unknown) => String(value ?? "Not recorded").replace(/_/g, " ");
+
+function getOperationsPaths() {
+  const isSupport = getCurrentAppKey() === "support";
+  return {
+    isSupport,
+    ticketsBase: isSupport ? "/tickets" : "/admin/support",
+    bookingsBase: isSupport ? "/bookings" : "/admin/bookings",
+  };
+}
+
+const preserveTechnicalValue = (key: string, value: unknown): string => {
+  if (value === null || value === undefined || value === "") return "Not recorded";
+  const str = String(value);
+  const lowerKey = key.toLowerCase();
+  if (
+    lowerKey === "id" ||
+    lowerKey.endsWith("id") ||
+    lowerKey.endsWith("reference") ||
+    lowerKey.includes("email") ||
+    lowerKey.includes("phone") ||
+    str.startsWith("pay_") ||
+    str.startsWith("order_") ||
+    str.startsWith("iu_") ||
+    str.includes("@") ||
+    str.includes("://")
+  ) {
+    return str;
+  }
+  return readable(value);
+};
 
 const money = (value: unknown) =>
   new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR" }).format(Number(value) || 0);
@@ -97,15 +128,18 @@ function useRecord(action: string, id?: string) {
 }
 
 function Shell({ title, children, error }: { title: string; children: ReactNode; error?: string }) {
+  const { isSupport } = getOperationsPaths();
   return (
     <div className="mx-auto max-w-7xl space-y-6">
       <div>
         <div className="flex items-center gap-2">
           <span className="inline-flex items-center rounded-md bg-amber-50 px-2 py-0.5 text-xs font-semibold uppercase tracking-wider text-amber-800 border border-amber-200/80">
-            StayCo Control
+            {isSupport ? "StayCo Support" : "StayCo Control"}
           </span>
           <span className="text-xs text-slate-400">·</span>
-          <span className="text-xs font-medium text-slate-500">Operations Desk</span>
+          <span className="text-xs font-medium text-slate-500">
+            {isSupport ? "Resolution Desk" : "Operations Desk"}
+          </span>
         </div>
         <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
           {title}
@@ -223,7 +257,11 @@ function Fields({ data }: { data: Data }) {
             {readable(key.replace(/([a-z])([A-Z])/g, "$1 $2"))}
           </dt>
           <dd className="mt-1 break-words text-xs font-medium text-slate-800">
-            {value && typeof value === "object" ? <Fields data={value} /> : readable(value)}
+            {value && typeof value === "object" ? (
+              <Fields data={value} />
+            ) : (
+              preserveTechnicalValue(key, value)
+            )}
           </dd>
         </div>
       ))}
@@ -239,7 +277,9 @@ function InfoFields({ data }: { data: Data }) {
           <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
             {readable(key.replace(/([a-z])([A-Z])/g, "$1 $2"))}
           </dt>
-          <dd className="mt-1 break-words text-xs font-bold text-slate-900">{readable(value)}</dd>
+          <dd className="mt-1 break-words text-xs font-bold text-slate-900">
+            {preserveTechnicalValue(key, value)}
+          </dd>
         </div>
       ))}
     </dl>
@@ -250,6 +290,7 @@ function InfoFields({ data }: { data: Data }) {
    1. BOOKINGS LIST PAGE
    ========================================================================= */
 export function AdminBookingsPage() {
+  const { bookingsBase } = getOperationsPaths();
   const { data, error } = useRecord("bookings");
   const [extra, setExtra] = useState<Data[]>([]);
   const [next, setNext] = useState<string | null | undefined>();
@@ -261,7 +302,7 @@ export function AdminBookingsPage() {
   const [params] = useSearchParams();
 
   if (params.get("record")) {
-    return <Navigate replace to={`/admin/bookings/${encodeURIComponent(params.get("record")!)}`} />;
+    return <Navigate replace to={`${bookingsBase}/${encodeURIComponent(params.get("record")!)}`} />;
   }
 
   const rows = [...(data?.rows ?? []), ...extra].filter((b) => {
@@ -285,7 +326,7 @@ export function AdminBookingsPage() {
         sortable: true,
         cell: ({ row }) => (
           <Link
-            to={`/admin/bookings/${row.id}`}
+            to={`${bookingsBase}/${row.id}`}
             className="font-bold text-[#1b2e4b] hover:underline"
           >
             {row.reference}
@@ -331,7 +372,7 @@ export function AdminBookingsPage() {
         header: "Controls",
         cell: ({ row }) => (
           <Link
-            to={`/admin/bookings/${row.id}`}
+            to={`${bookingsBase}/${row.id}`}
             className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
           >
             <span>View details</span>
@@ -339,7 +380,7 @@ export function AdminBookingsPage() {
         ),
       },
     ],
-    [],
+    [bookingsBase],
   );
 
   return (
@@ -353,6 +394,8 @@ export function AdminBookingsPage() {
         <div className="relative flex-1 max-w-md">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input
+            id="booking-filter-input"
+            name="bookingFilter"
             aria-label="Filter loaded bookings"
             placeholder="Filter loaded bookings by reference, property or status"
             value={filter}
@@ -362,9 +405,11 @@ export function AdminBookingsPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          <label className="flex items-center gap-1.5 text-xs font-medium text-slate-600">
+          <label htmlFor="booking-from-date" className="flex items-center gap-1.5 text-xs font-medium text-slate-600">
             <span>Stay date from</span>
             <input
+              id="booking-from-date"
+              name="fromDate"
               aria-label="Stay date from"
               type="date"
               value={fromDate}
@@ -372,9 +417,11 @@ export function AdminBookingsPage() {
               className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-xs text-slate-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
             />
           </label>
-          <label className="flex items-center gap-1.5 text-xs font-medium text-slate-600">
+          <label htmlFor="booking-to-date" className="flex items-center gap-1.5 text-xs font-medium text-slate-600">
             <span>Stay date to</span>
             <input
+              id="booking-to-date"
+              name="toDate"
               aria-label="Stay date to"
               type="date"
               value={toDate}
@@ -386,9 +433,9 @@ export function AdminBookingsPage() {
             type="button"
             onClick={() =>
               void printOrShareSummary({
-                title: "StayCo Admin Bookings",
+                title: "StayCo Bookings",
                 text: `Bookings report (${rows.length} entries)`,
-                url: `${getPublicSiteOrigin()}/admin/bookings`,
+                url: `${getPublicSiteOrigin()}${bookingsBase}`,
               })
             }
             className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-xs hover:bg-slate-50"
@@ -444,6 +491,7 @@ export function AdminBookingsPage() {
    2. BOOKING DETAIL PAGE
    ========================================================================= */
 export function AdminBookingDetailPage() {
+  const { bookingsBase } = getOperationsPaths();
   const { id } = useParams();
   const { data, error, refresh } = useRecord("booking", id);
   const [note, setNote] = useState("");
@@ -453,7 +501,7 @@ export function AdminBookingDetailPage() {
   return (
     <Shell title="Booking details" error={error || failure}>
       <Link
-        to="/admin/bookings"
+        to={bookingsBase}
         className="inline-flex items-center gap-1 text-xs font-semibold text-[#1b2e4b] hover:underline"
       >
         <ArrowLeft className="h-3.5 w-3.5" />
@@ -528,7 +576,16 @@ export function AdminBookingDetailPage() {
                   >
                     <summary className="flex cursor-pointer items-center justify-between text-xs font-semibold text-slate-800">
                       <span>
-                        {readable(e.type ?? e.status ?? e.action)} · {readable(e.createdAt)}
+                        {readable(
+                          e.type ??
+                            e.eventType ??
+                            e.event ??
+                            e.status ??
+                            e.action ??
+                            e.summary ??
+                            "Booking event",
+                        )}{" "}
+                        · {formatISTDateTime(e.createdAt)}
                       </span>
                       <ChevronDown className="h-4 w-4 text-slate-400 group-open:rotate-180 transition-transform" />
                     </summary>
@@ -551,7 +608,7 @@ export function AdminBookingDetailPage() {
                 <div key={n.id} className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
                   <p className="text-xs text-slate-800 leading-relaxed">{n.note}</p>
                   <p className="mt-1 text-[11px] font-medium text-slate-400">
-                    {n.actorName} · {n.createdAt}
+                    {n.actorName || "Staff member"} · {formatISTDateTime(n.createdAt)}
                   </p>
                 </div>
               ))}
@@ -579,9 +636,11 @@ export function AdminBookingDetailPage() {
                   }
                 }}
               >
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-700">
+                <label htmlFor="booking-staff-note" className="block text-xs font-bold uppercase tracking-wider text-slate-700">
                   Staff-only note
                   <textarea
+                    id="booking-staff-note"
+                    name="note"
                     required
                     minLength={3}
                     maxLength={2000}
@@ -611,13 +670,36 @@ export function AdminBookingDetailPage() {
    3. SUPPORT DESK PAGE
    ========================================================================= */
 export function AdminSupportPage() {
+  const { ticketsBase } = getOperationsPaths();
   const { data, error, refresh } = useRecord("tickets");
   const [params] = useSearchParams();
   const [creating, setCreating] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState("all");
+  const [priorityFilter, setPriorityFilter] = useState("all");
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+
+  const filteredRows = useMemo(() => {
+    const queryText = searchQuery.trim().toLowerCase();
+    return (data?.rows ?? []).filter((row: Data) => {
+      if (statusFilter !== "all" && String(row.status ?? "") !== statusFilter) {
+        return false;
+      }
+      if (
+        priorityFilter !== "all" &&
+        String(row.priority ?? "normal") !== priorityFilter
+      ) {
+        return false;
+      }
+      if (!queryText) return true;
+      return `${row.id} ${row.subject ?? ""} ${row.name ?? ""} ${row.email ?? ""} ${row.category ?? ""}`
+        .toLowerCase()
+        .includes(queryText);
+    });
+  }, [data?.rows, searchQuery, statusFilter, priorityFilter]);
 
   const ticketColumns = useMemo<ColumnDef<Data>[]>(
     () => [
@@ -629,7 +711,7 @@ export function AdminSupportPage() {
         cell: ({ row }) => (
           <div>
             <Link
-              to={`/admin/support/${row.id}`}
+              to={`${ticketsBase}/${row.id}`}
               className="font-bold text-[#1b2e4b] hover:underline"
             >
               {row.subject}
@@ -670,14 +752,14 @@ export function AdminSupportPage() {
         accessorKey: "updatedAt",
         header: "Updated",
         sortable: true,
-        cell: ({ row }) => <span className="text-slate-500">{row.updatedAt}</span>,
+        cell: ({ row }) => <span className="text-slate-500">{formatISTDateTime(row.updatedAt)}</span>,
       },
     ],
-    [],
+    [ticketsBase],
   );
 
   if (params.get("record")) {
-    return <Navigate replace to={`/admin/support/${encodeURIComponent(params.get("record")!)}`} />;
+    return <Navigate replace to={`${ticketsBase}/${encodeURIComponent(params.get("record")!)}`} />;
   }
 
   async function create(e: FormEvent<HTMLFormElement>) {
@@ -721,9 +803,10 @@ export function AdminSupportPage() {
         >
           <h2 className="text-sm font-bold text-slate-900">Create a support ticket</h2>
           <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block text-xs font-bold text-slate-700">
+            <label htmlFor="support-create-name" className="block text-xs font-bold text-slate-700">
               Requester name
               <input
+                id="support-create-name"
                 name="name"
                 required
                 minLength={2}
@@ -731,9 +814,10 @@ export function AdminSupportPage() {
                 className="mt-1 w-full rounded-xl border border-slate-200 p-2.5 text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
               />
             </label>
-            <label className="block text-xs font-bold text-slate-700">
+            <label htmlFor="support-create-email" className="block text-xs font-bold text-slate-700">
               Requester email
               <input
+                id="support-create-email"
                 name="email"
                 type="email"
                 required
@@ -741,9 +825,10 @@ export function AdminSupportPage() {
               />
             </label>
           </div>
-          <label className="block text-xs font-bold text-slate-700">
+          <label htmlFor="support-create-subject" className="block text-xs font-bold text-slate-700">
             Subject
             <input
+              id="support-create-subject"
               name="subject"
               required
               minLength={3}
@@ -751,9 +836,10 @@ export function AdminSupportPage() {
               className="mt-1 w-full rounded-xl border border-slate-200 p-2.5 text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
             />
           </label>
-          <label className="block text-xs font-bold text-slate-700">
+          <label htmlFor="support-create-message" className="block text-xs font-bold text-slate-700">
             Request
             <textarea
+              id="support-create-message"
               name="message"
               required
               minLength={10}
@@ -772,27 +858,84 @@ export function AdminSupportPage() {
         </form>
       )}
 
+      {/* Tickets Search & Filter Bar */}
+      <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs sm:flex-row sm:items-center sm:justify-between">
+        <div className="relative flex-1 max-w-md">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+          <input
+            id="support-ticket-search"
+            name="ticketSearch"
+            aria-label="Search tickets"
+            placeholder="Search tickets by subject, ID, requester or email"
+            value={searchQuery}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              setCurrentPage(1);
+            }}
+            className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-2 pl-9 pr-4 text-xs font-medium text-slate-800 placeholder:text-slate-400 transition hover:bg-slate-100/70 focus:border-[#1b2e4b] focus:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]/20"
+          />
+        </div>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <select
+            id="support-status-filter"
+            name="statusFilter"
+            aria-label="Filter by ticket status"
+            value={statusFilter}
+            onChange={(e) => {
+              setStatusFilter(e.target.value);
+              setCurrentPage(1);
+            }}
+            className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 focus:border-[#1b2e4b] focus:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]/20"
+          >
+            <option value="all">All statuses</option>
+            <option value="open">Open</option>
+            <option value="assigned">Assigned</option>
+            <option value="in_progress">In progress</option>
+            <option value="waiting_requester">Waiting requester</option>
+            <option value="resolved">Resolved</option>
+            <option value="closed">Closed</option>
+          </select>
+          <select
+            id="support-priority-filter"
+            name="priorityFilter"
+            aria-label="Filter by ticket priority"
+            value={priorityFilter}
+            onChange={(e) => {
+              setPriorityFilter(e.target.value);
+              setCurrentPage(1);
+            }}
+            className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-medium text-slate-700 focus:border-[#1b2e4b] focus:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]/20"
+          >
+            <option value="all">All priorities</option>
+            <option value="urgent">Urgent</option>
+            <option value="high">High</option>
+            <option value="normal">Normal</option>
+            <option value="low">Low</option>
+          </select>
+        </div>
+      </div>
+
       {/* Tickets Table */}
       <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs">
         <ReusableTable
           columns={ticketColumns}
-          data={data?.rows ?? []}
+          data={filteredRows}
           getRowKey={(t) => t.id}
           isLoading={!data && !error}
           skeletonRows={5}
-          emptyMessage="No support tickets yet."
+          emptyMessage={data?.rows?.length ? "No matching tickets." : "No support tickets yet."}
           className="border-0 shadow-none rounded-none"
           paginationMode="client"
           pagination={{
             currentPage,
             pageSize,
-            totalRecords: data?.rows?.length ?? 0,
+            totalRecords: filteredRows.length,
             onPageChange: setCurrentPage,
             onPageSizeChange: (size) => {
               setPageSize(size);
               setCurrentPage(1);
             },
-            showPageSizeSelector: (data?.rows?.length ?? 0) > 5,
+            showPageSizeSelector: filteredRows.length > 5,
             pageSizeOptions: [5, 10, 20, 50],
           }}
         />
@@ -805,6 +948,7 @@ export function AdminSupportPage() {
    4. SUPPORT DETAIL PAGE
    ========================================================================= */
 export function AdminSupportDetailPage() {
+  const { ticketsBase } = getOperationsPaths();
   const { id } = useParams();
   const { data, error, refresh } = useRecord("ticket", id);
   const [busy, setBusy] = useState(false);
@@ -833,7 +977,7 @@ export function AdminSupportDetailPage() {
   return (
     <Shell title="Support ticket" error={error || failure}>
       <Link
-        to="/admin/support"
+        to={ticketsBase}
         className="inline-flex items-center gap-1 text-xs font-semibold text-[#1b2e4b] hover:underline"
       >
         <ArrowLeft className="h-3.5 w-3.5" />
@@ -868,9 +1012,10 @@ export function AdminSupportDetailPage() {
           >
             <h2 className="text-sm font-bold text-slate-900">Update ticket</h2>
             <div className="grid gap-3 sm:grid-cols-2">
-              <label className="block text-xs font-bold text-slate-700">
+              <label htmlFor="support-ticket-status" className="block text-xs font-bold text-slate-700">
                 Status
                 <select
+                  id="support-ticket-status"
                   name="status"
                   defaultValue={data.ticket.status}
                   className="mt-1 w-full rounded-xl border border-slate-200 p-2.5 text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
@@ -890,9 +1035,10 @@ export function AdminSupportDetailPage() {
                 </select>
               </label>
 
-              <label className="block text-xs font-bold text-slate-700">
+              <label htmlFor="support-ticket-priority" className="block text-xs font-bold text-slate-700">
                 Priority
                 <select
+                  id="support-ticket-priority"
                   name="priority"
                   defaultValue={data.ticket.priority ?? "normal"}
                   className="mt-1 w-full rounded-xl border border-slate-200 p-2.5 text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
@@ -906,9 +1052,10 @@ export function AdminSupportDetailPage() {
               </label>
             </div>
 
-            <label className="block text-xs font-bold text-slate-700">
+            <label htmlFor="support-ticket-assignee" className="block text-xs font-bold text-slate-700">
               Assigned staff member
               <select
+                id="support-ticket-assignee"
                 name="assigneeId"
                 defaultValue={data.ticket.assigneeId ?? ""}
                 className="mt-1 w-full rounded-xl border border-slate-200 p-2.5 text-xs focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
@@ -928,9 +1075,10 @@ export function AdminSupportDetailPage() {
               </select>
             </label>
 
-            <label className="block text-xs font-bold text-slate-700">
+            <label htmlFor="support-ticket-note" className="block text-xs font-bold text-slate-700">
               Internal note (never emailed)
               <textarea
+                id="support-ticket-note"
                 name="note"
                 maxLength={4000}
                 rows={3}
@@ -939,9 +1087,10 @@ export function AdminSupportDetailPage() {
               />
             </label>
 
-            <label className="block text-xs font-bold text-slate-700">
+            <label htmlFor="support-ticket-reply" className="block text-xs font-bold text-slate-700">
               Message to requester (required when resolving)
               <textarea
+                id="support-ticket-reply"
                 name="publicReply"
                 maxLength={4000}
                 rows={3}
@@ -982,8 +1131,8 @@ export function AdminSupportDetailPage() {
                 {data.history.map((h: Data) => (
                   <div key={h.id} className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs">
                     <p className="text-slate-800">
-                      <strong>{h.actorName}</strong> · Changed from {readable(h.beforeStatus)} to{" "}
-                      {readable(h.afterStatus)}
+                      <strong>{h.actorName || "Staff member"}</strong> · Changed from{" "}
+                      {readable(h.beforeStatus)} to {readable(h.afterStatus)}
                     </p>
                     {h.note && (
                       <p className="mt-1 text-slate-600 bg-white p-2 rounded border border-slate-100">
@@ -997,7 +1146,7 @@ export function AdminSupportDetailPage() {
                         {h.publicReply}
                       </p>
                     )}
-                    <p className="mt-1.5 text-[10px] text-slate-400">{h.createdAt}</p>
+                    <p className="mt-1.5 text-[10px] text-slate-400">{formatISTDateTime(h.createdAt)}</p>
                   </div>
                 ))}
               </div>
@@ -1403,7 +1552,7 @@ function FinanceTable({
             {typeof row.hostNetAmount === "number" && !refund && (
               <p className="text-[11px] text-slate-600">
                 Host net: <span className="font-semibold">{money(row.hostNetAmount)}</span>
-                {typeof row.commissionPercent === "number" && (
+                {typeof row.commissionPercent === "number" && row.commissionPercent > 0 && (
                   <span className="text-slate-400"> · {row.commissionPercent}% fee</span>
                 )}
               </p>
@@ -1586,15 +1735,17 @@ function FinanceTable({
               Host Net Share
             </span>
             <p className="mt-1 text-2xl font-bold text-emerald-700">{money(summary.hostNet)}</p>
-            <p className="text-xs text-slate-500">Estimated payable after commission</p>
+            <p className="text-xs text-slate-500">Estimated net payable to hosts</p>
           </div>
-          <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              Platform Commission
-            </span>
-            <p className="mt-1 text-2xl font-bold text-[#1b2e4b]">{money(summary.commission)}</p>
-            <p className="text-xs text-slate-500">Total ledger volume: {money(summary.gross)}</p>
-          </div>
+          {(summary.commission > 0) && (
+            <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                Platform Commission
+              </span>
+              <p className="mt-1 text-2xl font-bold text-[#1b2e4b]">{money(summary.commission)}</p>
+              <p className="text-xs text-slate-500">Total ledger volume: {money(summary.gross)}</p>
+            </div>
+          )}
           <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
               Needs Attention
@@ -1848,7 +1999,7 @@ function FinanceTable({
               {/* Financial Split Breakdown */}
               <div className="rounded-xl border border-slate-200 p-4 text-xs">
                 <p className="font-bold uppercase tracking-wider text-slate-500">
-                  Amount & Commission Split
+                  Amount &amp; Payout Split
                 </p>
                 <dl className="mt-2.5 grid gap-2 sm:grid-cols-2">
                   {selectedRow.quoteBreakdown?.baseSubtotal > 0 && (
@@ -1895,7 +2046,7 @@ function FinanceTable({
                     <dt className="text-slate-700">Gross transaction</dt>
                     <dd className="text-slate-900">{money(selectedRow.amountRupees)}</dd>
                   </div>
-                  {typeof selectedRow.commissionAmount === "number" && (
+                  {typeof selectedRow.commissionAmount === "number" && selectedRow.commissionAmount > 0 && (
                     <div className="flex justify-between rounded-lg bg-slate-50 px-3 py-2">
                       <dt className="text-slate-500">
                         Platform commission ({selectedRow.commissionPercent ?? 0}%)
@@ -2081,6 +2232,9 @@ export function AdminPayoutsPage() {
     { gross: 0, commission: 0, net: 0, gstOut: 0, gstIn: 0, gstNet: 0 },
   );
 
+  const showCommission =
+    (data?.defaultCommissionPercent ?? 0) > 0 || visibleTotals.commission > 0;
+
   function downloadReport() {
     if (!filteredRows.length) return;
     const fields = [
@@ -2095,8 +2249,7 @@ export function AdminPayoutsPage() {
       "Check-in",
       "Check-out",
       "Gross",
-      "Commission %",
-      "Commission",
+      ...(showCommission ? ["Commission %", "Commission"] : []),
       "Owner Net",
       "Payout Status",
       "Payment Status",
@@ -2115,8 +2268,7 @@ export function AdminPayoutsPage() {
       row.checkIn,
       row.checkOut,
       row.gross,
-      row.commissionPercent ?? "",
-      row.commission,
+      ...(showCommission ? [row.commissionPercent ?? "", row.commission] : []),
       row.net,
       row.payoutStatus,
       row.paymentStatus,
@@ -2138,7 +2290,7 @@ export function AdminPayoutsPage() {
     <Shell title="Payouts" error={error}>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-xs text-slate-500">
-          Preview owner earnings after payment collection, checkout, commission, and refund holds. Click any property or booking count to inspect individual stays.
+          Preview owner earnings after payment collection, checkout, and refund holds. Click any property or booking count to inspect individual stays.
         </p>
         <div className="flex items-center gap-2">
           <button
@@ -2252,13 +2404,15 @@ export function AdminPayoutsPage() {
               </p>
             </div>
 
-            <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                StayCo commission
-              </span>
-              <p className="mt-1 text-2xl font-bold text-slate-900">{money(visibleTotals.commission)}</p>
-              <p className="text-xs text-slate-500">Default rate: {data.defaultCommissionPercent}%</p>
-            </div>
+            {(data.defaultCommissionPercent > 0 || visibleTotals.commission > 0) && (
+              <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                  StayCo commission
+                </span>
+                <p className="mt-1 text-2xl font-bold text-slate-900">{money(visibleTotals.commission)}</p>
+                <p className="text-xs text-slate-500">Default rate: {data.defaultCommissionPercent}%</p>
+              </div>
+            )}
 
             <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
@@ -2308,7 +2462,7 @@ export function AdminPayoutsPage() {
                       "Property & Host",
                       "Bookings",
                       "Unpaid",
-                      "Commission",
+                      ...(showCommission ? ["Commission"] : []),
                       "Owner net",
                       "Payout status",
                       "Settlement",
@@ -2440,7 +2594,9 @@ export function AdminPayoutsPage() {
                               </p>
                             )}
                           </td>
-                          <td className="px-4 py-3.5">{money(propertyTotals.commission)}</td>
+                          {showCommission && (
+                            <td className="px-4 py-3.5">{money(propertyTotals.commission)}</td>
+                          )}
                           <td className="px-4 py-3.5 font-bold text-slate-900">
                             {money(propertyTotals.net)}
                           </td>
@@ -2459,7 +2615,7 @@ export function AdminPayoutsPage() {
 
                         {expanded && (
                           <tr>
-                            <td colSpan={7} className="bg-slate-50/70 p-4">
+                            <td colSpan={showCommission ? 7 : 6} className="bg-slate-50/70 p-4">
                               <div className="rounded-xl border border-slate-200 bg-white overflow-hidden shadow-xs">
                                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/80 px-4 py-2.5">
                                   <div className="flex items-center gap-2 text-xs">
@@ -2574,9 +2730,11 @@ export function AdminPayoutsPage() {
                                               <p className="font-semibold text-slate-900">
                                                 {money(row.gross)}
                                               </p>
-                                              <p className="text-[10px] text-slate-500">
-                                                Fee: {money(row.commission)} ({row.commissionPercent}%)
-                                              </p>
+                                              {showCommission && (
+                                                <p className="text-[10px] text-slate-500">
+                                                  Fee: {money(row.commission)} ({row.commissionPercent}%)
+                                                </p>
+                                              )}
                                             </td>
                                             <td className="px-3 py-2.5 text-[10px] text-slate-500">
                                               <p>In: {money(row.gstIn)}</p>

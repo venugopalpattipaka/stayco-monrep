@@ -211,7 +211,9 @@ function figmaSiteConfiguration(
         }
 
         const tags: HtmlTagDescriptor[] = [];
-        if (firebaseProjectId && !html.includes(".cloudfunctions.net")) {
+        const skipFunctionsPreconnect =
+          process.env.VITE_APP_ROLE === "admin" || process.env.VITE_APP_ROLE === "support";
+        if (firebaseProjectId && !skipFunctionsPreconnect && !html.includes(".cloudfunctions.net")) {
           tags.push({
             tag: "link",
             attrs: {

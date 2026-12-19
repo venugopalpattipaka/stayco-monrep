@@ -5,6 +5,7 @@ import {
   primaryAppForUser,
   resolveDestinationForUser,
   resolvePrimaryRole,
+  resolveVerifiedRoleSet,
   sanitizeRelativePath,
 } from "../src/auth/rolePolicy";
 
@@ -117,5 +118,26 @@ describe("Role policy & cross-domain routing", () => {
     expect(sanitizeRelativePath("https://evil.example")).toBe("");
     expect(sanitizeRelativePath("//evil.example")).toBe("");
     expect(sanitizeRelativePath("/admin\n")).toBe("");
+  });
+
+  it("keeps staff-only accounts free of guest role unless explicitly claimed", () => {
+    const staffOnly = resolveVerifiedRoleSet({
+      customClaims: { role: "super_admin", roles: ["super_admin"] },
+      profileRole: "guest",
+    });
+    expect(staffOnly).toEqual({ role: "super_admin", roles: ["super_admin"] });
+    expect(authorizedAppsForRoles(staffOnly.roles)).toEqual(["admin", "support"]);
+
+    const guestUser = resolveVerifiedRoleSet({
+      customClaims: {},
+      profileRole: "guest",
+    });
+    expect(guestUser).toEqual({ role: "guest", roles: ["guest"] });
+
+    const staffPlusGuest = resolveVerifiedRoleSet({
+      customClaims: { role: "super_admin", roles: ["super_admin", "guest"] },
+    });
+    expect(staffPlusGuest).toEqual({ role: "super_admin", roles: ["super_admin", "guest"] });
+    expect(authorizedAppsForRoles(staffPlusGuest.roles)).toEqual(["admin", "support", "guest"]);
   });
 });

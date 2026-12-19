@@ -119,7 +119,7 @@ export function Modal({
         className={cn(
           "w-full bg-white shadow-[0_20px_60px_rgba(10,18,35,0.25)] flex flex-col overflow-hidden transition-all duration-200",
           fullScreen
-            ? "fixed inset-0 h-[100dvh] rounded-none overflow-hidden"
+            ? "fixed inset-0 h-[100dvh] w-full max-w-[100vw] rounded-none overflow-hidden"
             : cn(
                 "max-h-[calc(100dvh-1rem)] sm:max-h-[88dvh] rounded-2xl sm:rounded-3xl",
                 sizeClass,
@@ -168,10 +168,10 @@ export function Modal({
         )}
         <div
           className={cn(
-            "flex-1 min-h-0",
+            "flex-1 min-h-0 min-w-0 w-full",
             disableBodyScroll
               ? "flex flex-col overflow-hidden"
-              : "overflow-y-auto overscroll-contain pr-1",
+              : "overflow-y-auto overflow-x-hidden overscroll-contain pr-1",
           )}
         >
           {children}

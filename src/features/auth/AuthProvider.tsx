@@ -1,6 +1,9 @@
 import { firebaseAuth, firestore, isFirebaseConfigured } from "@/lib/firebase";
 import { completeGoogleRedirectSignIn } from "@/services/authService";
-import { consumeVerifiedCallbackSession } from "@/services/sessionService";
+import {
+  consumeVerifiedCallbackSession,
+  isHandoffCallbackAwaitingExchange,
+} from "@/services/sessionService";
 import { setSigningOut } from "@/lib/signOutState";
 import {
   browserLocalPersistence,
@@ -144,7 +147,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (disposed) return;
         unsubscribe = onIdTokenChanged(auth, async (user) => {
           const eventSeq = ++authEventSeq;
-          if (!user) {
+          const isLogoutPath =
+            typeof window !== "undefined" && window.location.pathname === "/logout";
+          if (isHandoffCallbackAwaitingExchange()) {
+            return;
+          }
+          if (!user || isLogoutPath) {
+            if (user && isLogoutPath) {
+              void signOut(auth).catch(() => undefined);
+            }
             if (disposed || eventSeq !== authEventSeq) return;
             setState({
               user: null,
@@ -198,6 +209,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 (staffRoles.includes(role as never) || isCustomStaffRole(role))),
           );
           const staffRole = roles.find(isStaffRole);
+
+          if (!seededSession && staffRole) {
+            const optimisticPermissions: StaffPermission[] = staffRoles.includes(
+              staffRole as (typeof staffRoles)[number],
+            )
+              ? [...defaultPermissions[staffRole as (typeof staffRoles)[number]]]
+              : [];
+            const optimisticApps = authorizedAppsForRoles(roles, optimisticPermissions);
+            setState((current) => ({
+              ...current,
+              user,
+              roles,
+              role: staffRole,
+              permissions: optimisticPermissions,
+              authorizedApps: optimisticApps,
+              profileComplete: true,
+              isLoading: false,
+              isConfigured: true,
+            }));
+          }
 
           // Fetch user profile, staff role definitions, and active property staff assignments in parallel
           const [profile, definition, staffSnapshot] = await Promise.all([
@@ -281,16 +312,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             "guest";
           const authorizedApps = authorizedAppsForRoles(activeRoles, configuredPermissions);
 
-          setState({
-            user,
-            roles: activeRoles,
-            role: activeRole,
-            permissions: configuredPermissions,
-            authorizedApps,
-            // Older accounts predate onboarding; only explicitly incomplete profiles are gated.
-            profileComplete: profile?.data()?.profileComplete !== false,
-            isLoading: false,
-            isConfigured: true,
+          const nextProfileComplete = profile?.data()?.profileComplete !== false;
+          setState((current) => {
+            if (
+              current.user?.uid === user.uid &&
+              current.role === activeRole &&
+              current.profileComplete === nextProfileComplete &&
+              !current.isLoading &&
+              current.roles.length === activeRoles.length &&
+              current.roles.every((r, i) => r === activeRoles[i]) &&
+              current.authorizedApps.length === authorizedApps.length &&
+              current.authorizedApps.every((a, i) => a === authorizedApps[i]) &&
+              current.permissions.length === configuredPermissions.length &&
+              current.permissions.every((p, i) => p === configuredPermissions[i])
+            ) {
+              return current;
+            }
+            return {
+              user,
+              roles: activeRoles,
+              role: activeRole,
+              permissions: configuredPermissions,
+              authorizedApps,
+              // Older accounts predate onboarding; only explicitly incomplete profiles are gated.
+              profileComplete: nextProfileComplete,
+              isLoading: false,
+              isConfigured: true,
+            };
           });
         });
       });

@@ -7,9 +7,9 @@ import {
   type AppKey,
 } from "@/lib/domainConfig";
 import { isStaffRole } from "@/lib/roles";
-import { isSigningOut } from "@/lib/signOutState";
+import { isSigningOut, setSigningOut } from "@/lib/signOutState";
 import { isNativePlatform } from "@/platform";
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 
 function CrossDomainLoginRedirect({ targetUrl }: { targetUrl: string }) {
@@ -32,6 +32,28 @@ export function ProtectedRoute({
 }) {
   const { user, isLoading, isConfigured, profileComplete, roles } = useAuth();
   const location = useLocation();
+  const [, setRecoveryTick] = useState(0);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handlePageShow = (event: PageTransitionEvent) => {
+      if (event.persisted || (!user && isSigningOut())) {
+        setSigningOut(false);
+        setRecoveryTick((tick) => tick + 1);
+      }
+    };
+    window.addEventListener("pageshow", handlePageShow);
+    return () => window.removeEventListener("pageshow", handlePageShow);
+  }, [user]);
+
+  useEffect(() => {
+    if (user || !isSigningOut()) return;
+    const timer = window.setTimeout(() => {
+      setSigningOut(false);
+      setRecoveryTick((tick) => tick + 1);
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [user]);
   if (isLoading)
     return (
       <section className="mx-auto max-w-3xl px-4 py-16 sm:px-6">

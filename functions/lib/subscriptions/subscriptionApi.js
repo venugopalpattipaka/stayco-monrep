@@ -256,15 +256,53 @@ exports.subscriptionAdminOperation = (0, https_1.onCall)({ region: "asia-south1"
     const action = String(request.data?.action || "");
     // A. List Trials & Subscriptions Overview
     if (action === "list_trials") {
-        const propertiesSnap = await db.collection("properties").get();
-        const trialPolicyDoc = await db.doc("settings/trialPolicy").get();
+        const [propertiesSnap, trialPolicyDoc] = await Promise.all([
+            db.collection("properties").get(),
+            db.doc("settings/trialPolicy").get(),
+        ]);
         const defaultDays = Number(trialPolicyDoc.data()?.defaultTrialDays ?? subscriptionPlans_js_1.DEFAULT_TRIAL_DAYS);
+        const hostIds = Array.from(new Set(propertiesSnap.docs
+            .map((p) => String(p.data()?.ownerId || "").trim())
+            .filter(Boolean)));
+        const userMap = new Map();
+        const subMap = new Map();
+        if (hostIds.length > 0) {
+            const userRefs = hostIds.map((uid) => db.doc(`users/${uid}`));
+            const subRefs = hostIds.map((uid) => db.doc(`hostSubscriptions/sub_${uid}`));
+            const [userSnaps, subSnaps] = await Promise.all([
+                db.getAll(...userRefs).catch(() => []),
+                db.getAll(...subRefs).catch(() => []),
+            ]);
+            for (const snap of userSnaps) {
+                if (snap.exists)
+                    userMap.set(snap.id, snap.data());
+            }
+            for (const snap of subSnaps) {
+                if (snap.exists) {
+                    const subData = snap.data();
+                    const subHostId = String(subData.hostId || snap.id.replace(/^sub_/, ""));
+                    subMap.set(subHostId, subData);
+                }
+            }
+        }
         const now = new Date();
         const records = [];
         for (const p of propertiesSnap.docs) {
             const d = p.data();
-            let trialStartAt = d.trialStartAt || d.createdAt?.toDate?.()?.toISOString() || null;
-            let trialEndAt = d.trialEndAt || null;
+            const hostId = String(d.ownerId || "");
+            const hostUser = hostId ? userMap.get(hostId) : undefined;
+            const hostSub = hostId ? subMap.get(hostId) : undefined;
+            const ownerName = String(hostUser?.displayName || hostUser?.name || d.ownerName || "").trim() ||
+                "Host Owner";
+            const ownerEmail = String(hostUser?.email || d.ownerEmail || "").trim() || "No email on file";
+            const subStatusRaw = String(hostSub?.status || "").toLowerCase();
+            const subTrialEnd = hostSub?.trialEnd ? String(hostSub.trialEnd) : null;
+            const subPeriodEnd = hostSub?.currentPeriodEnd ? String(hostSub.currentPeriodEnd) : null;
+            let trialStartAt = (hostSub?.trialStart ? String(hostSub.trialStart) : null) ||
+                d.trialStartAt ||
+                d.createdAt?.toDate?.()?.toISOString() ||
+                null;
+            let trialEndAt = subPeriodEnd || subTrialEnd || d.trialEndAt || null;
             // If no explicit trial set, calculate from creation + defaultDays
             if (!trialEndAt && trialStartAt) {
                 const startDt = new Date(trialStartAt);
@@ -272,7 +310,7 @@ exports.subscriptionAdminOperation = (0, https_1.onCall)({ region: "asia-south1"
                 trialEndAt = endDt.toISOString();
             }
             let remainingDays = 0;
-            let status = "active";
+            let status = subStatusRaw === "active" ? "paid_active" : "active";
             if (trialEndAt) {
                 const diffMs = new Date(trialEndAt).getTime() - now.getTime();
                 remainingDays = Math.ceil(diffMs / (1000 * 60 * 60 * 24));
@@ -282,10 +320,18 @@ exports.subscriptionAdminOperation = (0, https_1.onCall)({ region: "asia-south1"
             const isDeactivated = d.subscriptionRestrictionActive === true;
             if (isDeactivated)
                 status = "deactivated";
+            const totalUnits = Array.isArray(d.units)
+                ? Math.max(1, d.units.reduce((sum, u) => sum + (Number(u?.quantity) || 1), 0))
+                : 1;
             records.push({
                 propertyId: p.id,
                 propertyName: String(d.name || "Untitled Property"),
-                hostId: String(d.ownerId || ""),
+                hostId,
+                ownerName,
+                ownerEmail,
+                planId: String(hostSub?.planId || d.planId || "starter"),
+                subscriptionStatus: subStatusRaw || (status === "active" ? "trialing" : status),
+                totalUnits,
                 listingStatus: String(d.status || "draft"),
                 trialStartAt,
                 trialEndAt,

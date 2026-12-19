@@ -21,7 +21,6 @@ import {
   Sparkles,
   ShieldCheck,
   CreditCard,
-  Percent,
   ChevronRight,
   ListChecks,
   FileCheck2,
@@ -53,9 +52,8 @@ export function OwnerDashboardPage() {
   const [supervisorBookings, setSupervisorBookings] = useState<any[]>([]);
   const [pendingApprovalRequestsCount, setPendingApprovalRequestsCount] = useState(0);
   const [supervisorStaffName, setSupervisorStaffName] = useState<string>(() => {
-    return (
-      (typeof window !== "undefined" && sessionStorage.getItem("stayco_staff_name")) || ""
-    );
+    if (typeof window === "undefined" || !isSupervisor) return "";
+    return sessionStorage.getItem("stayco_staff_name") || "";
   });
   const [supervisorLoading, setSupervisorLoading] = useState(isSupervisor);
 
@@ -63,12 +61,15 @@ export function OwnerDashboardPage() {
   const [subLoading, setSubLoading] = useState(isHost);
 
   useEffect(() => {
-    if (!isSupervisor) return;
+    if (!isSupervisor) {
+      setSupervisorStaffName("");
+      return;
+    }
     let active = true;
     (async () => {
       setSupervisorLoading(true);
       try {
-        const propRes = await getSupervisorAssignedProperties();
+        const propRes = await getSupervisorAssignedProperties({ includeDashboardData: true });
         if (!active) return;
         setSupervisorProperties(propRes.properties || []);
         if (propRes.assignments && propRes.assignments.length > 0) {
@@ -79,6 +80,14 @@ export function OwnerDashboardPage() {
               sessionStorage.setItem("stayco_staff_name", sName);
             }
           }
+        }
+
+        if (Array.isArray(propRes.bookings) && Array.isArray(propRes.approvalRequests)) {
+          setSupervisorBookings(propRes.bookings);
+          setPendingApprovalRequestsCount(
+            propRes.approvalRequests.filter((r) => r.status === "PENDING").length,
+          );
+          return;
         }
 
         const propList = propRes.properties || [];
@@ -144,14 +153,11 @@ export function OwnerDashboardPage() {
   const upcomingDepartures = confirmed.filter((booking) => booking.checkOut >= today);
 
   const gross = confirmed.reduce((total, booking) => total + (booking.totalAmount || 0), 0);
-  // Zero StayCo Booking Commission Policy (100% host payout)
-  const commission = 0;
   const estimatedPayout = gross;
 
   const hostName =
-    (isSupervisor && supervisorStaffName) ||
-    user?.displayName?.trim() ||
-    supervisorStaffName ||
+    (isSupervisor && (supervisorStaffName || user?.displayName?.trim())) ||
+    (!isSupervisor && user?.displayName?.trim()) ||
     (isSupervisor ? "Supervisor" : "Host Partner");
 
   // Trial calculations
@@ -254,10 +260,6 @@ export function OwnerDashboardPage() {
                   <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-600 px-3 py-1 text-xs font-bold text-white shadow-xs">
                     <Sparkles className="h-3.5 w-3.5" />
                     60-Day Free Trial Active
-                  </span>
-                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-bold text-emerald-800">
-                    <Percent className="h-3 w-3" />
-                    0% StayCo Booking Commission
                   </span>
                 </div>
 
@@ -631,8 +633,8 @@ export function OwnerDashboardPage() {
                   <Coins className="h-5 w-5" />
                 </div>
               </div>
-              <p className="mt-2 text-xs font-semibold text-emerald-700">
-                StayCo booking commission: 0% (₹0) · You keep 100% of room revenue
+              <p className="mt-2 text-xs text-slate-500">
+                Full confirmed booking value settled to host
               </p>
             </div>
           </div>

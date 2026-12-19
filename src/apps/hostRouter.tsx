@@ -2,6 +2,7 @@ import { lazy, type ComponentType, type LazyExoticComponent } from "react";
 import { createBrowserRouter, Navigate, Outlet } from "react-router-dom";
 import { ProtectedRoute } from "@/features/auth/ProtectedRoute";
 import { PortalLoginGate } from "@/apps/PortalLoginGate";
+import { AuthCallbackPage } from "@/pages/AuthCallbackPage";
 import { useMobileAppIntegration } from "@/platform/useMobileAppIntegration";
 
 const lazyNamed = <T extends Record<string, unknown>, K extends keyof T>(
@@ -11,7 +12,6 @@ const lazyNamed = <T extends Record<string, unknown>, K extends keyof T>(
   lazy(() => loader().then((module) => ({ default: module[key] as ComponentType<any> })));
 
 const OwnerRoute = lazyNamed(() => import("@/features/auth/OwnerRoute"), "OwnerRoute");
-const AuthCallbackPage = lazyNamed(() => import("@/pages/AuthCallbackPage"), "AuthCallbackPage");
 const LogoutPage = lazyNamed(() => import("@/pages/LogoutPage"), "LogoutPage");
 const NotFoundPage = lazyNamed(() => import("@/pages/NotFoundPage"), "NotFoundPage");
 const RouteErrorPage = lazyNamed(() => import("@/pages/RouteErrorPage"), "RouteErrorPage");
@@ -53,6 +53,11 @@ const StaffInvitationAcceptPage = lazyNamed(
   () => import("@/pages/StaffInvitationAcceptPage"),
   "StaffInvitationAcceptPage",
 );
+const BookingDetailsPage = lazyNamed(
+  () => import("@/pages/BookingDetailsPage"),
+  "BookingDetailsPage",
+);
+const GuestBookingInvoice = lazy(() => import("@/GuestBookingInvoice"));
 
 function HostRootShell() {
   useMobileAppIntegration();
@@ -143,6 +148,10 @@ export const hostRoutes = [
         ),
       },
       {
+        path: "host/payouts",
+        element: <Navigate to="/host/earnings" replace />,
+      },
+      {
         path: "host/reports",
         element: (
           <OwnerRoute>
@@ -188,6 +197,26 @@ export const hostRoutes = [
         element: (
           <OwnerRoute>
             <PropertyStaffPage />
+          </OwnerRoute>
+        ),
+      },
+      {
+        path: "booking/:bookingId",
+        element: (
+          <OwnerRoute>
+            <div className="h-full overflow-y-auto">
+              <BookingDetailsPage />
+            </div>
+          </OwnerRoute>
+        ),
+      },
+      {
+        path: "booking-invoice",
+        element: (
+          <OwnerRoute>
+            <div className="h-full overflow-y-auto">
+              <GuestBookingInvoice />
+            </div>
           </OwnerRoute>
         ),
       },

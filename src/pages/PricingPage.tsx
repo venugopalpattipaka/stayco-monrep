@@ -159,7 +159,7 @@ export function PricingPage() {
                       <div className="flex h-5 w-5 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
                         <Check className="h-3.5 w-3.5 stroke-[3]" />
                       </div>
-                      <span>0% StayCo Commission</span>
+                      <span>60-Day Complimentary Free Trial</span>
                     </li>
                     <li className="flex items-center gap-3 text-slate-700">
                       <div className="flex h-5 w-5 items-center justify-center rounded-full bg-slate-100 text-slate-600">

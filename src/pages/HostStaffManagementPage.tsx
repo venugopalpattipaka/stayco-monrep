@@ -417,7 +417,7 @@ export function HostStaffManagementPage() {
               onClick={() => void loadData(true)}
               disabled={refreshing}
               title="Refresh staff list"
-              className="flex size-8 items-center justify-center rounded-xl border border-slate-200 text-slate-500 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-700 transition"
+              className="flex size-9 items-center justify-center rounded-xl border border-slate-200 text-slate-500 hover:border-slate-300 hover:bg-slate-50 hover:text-slate-700 transition"
             >
               <RefreshCw className={`size-3.5 ${refreshing ? "animate-spin" : ""}`} />
             </button>
@@ -554,31 +554,44 @@ export function HostStaffManagementPage() {
         </div>
       </div>
 
-      {/* Modify Access Modal (Matching Screenshot 1) */}
+      {/* Modify Access Modal */}
       {modifyingStaff && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4 backdrop-blur-xs">
-          <div className="relative w-full max-w-xl rounded-2xl bg-white p-6 shadow-xl sm:p-7">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-2 sm:p-4 backdrop-blur-xs"
+          role="presentation"
+          onClick={() => {
+            if (!savingPermissions) setModifyingStaff(null);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Modify access"
+            className="relative flex max-h-[calc(100dvh-1rem)] w-full max-w-xl flex-col overflow-hidden rounded-2xl bg-white p-4 shadow-xl sm:max-h-[88dvh] sm:p-7"
+            onClick={(e) => e.stopPropagation()}
+          >
             {/* Modal Header */}
-            <div className="flex items-center justify-between pb-4">
+            <div className="flex shrink-0 items-center justify-between pb-3 sm:pb-4">
               <h2 className="text-lg font-bold text-slate-900">Modify access</h2>
               <button
                 type="button"
                 onClick={() => setModifyingStaff(null)}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
+                aria-label="Close modify access"
+                className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600"
               >
                 <X className="size-4" />
               </button>
             </div>
 
             {/* 12 Permission Pill Checkboxes in 2 Columns */}
-            <div className="mt-2 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <div className="mt-1 grid min-h-0 flex-1 grid-cols-1 gap-2.5 overflow-y-auto overscroll-contain pr-1 sm:grid-cols-2">
               {PERMISSION_CONFIG.map(({ id, label }) => {
                 const checked = selectedPermissions.includes(id);
                 return (
                   <label
                     key={id}
                     onClick={() => togglePermission(id)}
-                    className="flex cursor-pointer select-none items-center gap-3 rounded-xl bg-slate-50/90 px-3.5 py-3 transition hover:bg-slate-100/90"
+                    className="flex min-h-[42px] cursor-pointer select-none items-center gap-3 rounded-xl bg-slate-50/90 px-3.5 py-2.5 transition hover:bg-slate-100/90"
                   >
                     <input
                       type="checkbox"
@@ -593,12 +606,12 @@ export function HostStaffManagementPage() {
             </div>
 
             {/* Modal Actions */}
-            <div className="mt-6 flex items-center justify-end gap-3 pt-3">
+            <div className="mt-4 flex shrink-0 items-center justify-end gap-3 border-t border-slate-100 pt-3 sm:mt-6">
               <button
                 type="button"
                 onClick={() => setModifyingStaff(null)}
                 disabled={savingPermissions}
-                className="rounded-xl border border-slate-300 bg-white px-5 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
+                className="min-h-[40px] rounded-xl border border-slate-300 bg-white px-5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition"
               >
                 Cancel
               </button>
@@ -606,7 +619,7 @@ export function HostStaffManagementPage() {
                 type="button"
                 onClick={handleSavePermissions}
                 disabled={savingPermissions}
-                className="inline-flex min-h-[40px] items-center justify-center gap-2 rounded-xl bg-[#1b2e4b] px-6 py-2.5 text-xs font-semibold text-white shadow-xs hover:bg-[#203759] transition disabled:opacity-50"
+                className="inline-flex min-h-[40px] items-center justify-center gap-2 rounded-xl bg-[#1b2e4b] px-6 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[#203759] transition disabled:opacity-50"
               >
                 {savingPermissions ? (
                   <>

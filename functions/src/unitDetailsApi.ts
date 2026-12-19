@@ -5,7 +5,7 @@ import { z } from "zod";
 import { documentIdSchema } from "./domain/validation.js";
 import { unitDetailsSchema, projectUnitDetails, canEditUnitDetails } from "./domain/unitDetails.js";
 
-export const unitDetails = onCall({ region: "asia-south1" }, async (request) => {
+export const unitDetails = onCall({ region: "asia-south1", memory: "512MiB" }, async (request) => {
   const command = z
     .discriminatedUnion("action", [
       z.object({ action: z.literal("list"), propertyId: documentIdSchema }).strict(),
@@ -43,15 +43,10 @@ export const unitDetails = onCall({ region: "asia-south1" }, async (request) => 
       property.get("approvalStatus") !== "approved"
     )
       throw new HttpsError("not-found", "Property is unavailable.");
-    const units = await db
-      .collection("propertyUnits")
-      .where("propertyId", "==", actualPropertyId)
-      .limit(100)
-      .get();
-    const types = await db
-      .collection("unitTypes")
-      .where("propertyId", "==", actualPropertyId)
-      .get();
+    const [units, types] = await Promise.all([
+      db.collection("propertyUnits").where("propertyId", "==", actualPropertyId).limit(100).get(),
+      db.collection("unitTypes").where("propertyId", "==", actualPropertyId).get(),
+    ]);
     const submittedUnits = Array.isArray(property.get("units"))
       ? (property.get("units") as Record<string, unknown>[])
       : [];

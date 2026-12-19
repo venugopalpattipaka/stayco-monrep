@@ -28,7 +28,7 @@ async function canManageCities(uid, role) {
     const permissions = (await (0, firestore_1.getFirestore)().doc(`roleDefinitions/${role}`).get()).data()?.permissions;
     return Array.isArray(permissions) && permissions.includes("settings.manage");
 }
-exports.serviceCities = (0, https_1.onCall)({ region: "asia-south1" }, async (request) => {
+exports.serviceCities = (0, https_1.onCall)({ region: "asia-south1", memory: "512MiB" }, async (request) => {
     const input = zod_1.z
         .discriminatedUnion("action", [
         zod_1.z.object({ action: zod_1.z.literal("public") }),

@@ -19,6 +19,7 @@ import {
   primaryAppForUser,
   resolveDestinationForUser,
   resolvePrimaryRole,
+  resolveVerifiedRoleSet,
   sanitizeRelativePath,
 } from "./rolePolicy.js";
 
@@ -90,34 +91,13 @@ export async function verifyActiveSession(
     }
   }
 
-  const claimedRoles: unknown[] = [];
-  if (Array.isArray(user.customClaims?.roles)) {
-    claimedRoles.push(...user.customClaims!.roles);
-  }
-  if (user.customClaims?.role) {
-    claimedRoles.push(user.customClaims.role);
-  }
-
-  // Only non-staff customer roles (guest/owner) may fall back to server-protected Firestore profile fields
-  // if custom claims are missing during legacy migration; staff privileges strictly require custom claims.
-  const hasStaffClaim = claimedRoles.some((r) => isStaffRoleName(r));
-  if (!hasStaffClaim) {
-    if (userData.role === "owner" || userData.role === "guest") {
-      claimedRoles.push(userData.role);
-    }
-    if (Array.isArray(userData.roles)) {
-      for (const r of userData.roles) {
-        if (r === "owner" || r === "guest") claimedRoles.push(r);
-      }
-    }
-  }
-
   const hasActiveSupervisor = !staffSnap.empty;
-  const roles = normalizeRoleSet(claimedRoles, {
+  const { role: primaryRole, roles } = resolveVerifiedRoleSet({
+    customClaims: user.customClaims,
+    profileRole: userData.role,
+    profileRoles: userData.roles,
     hasActiveSupervisor,
-    includeGuest: !hasStaffClaim || claimedRoles.includes("guest"),
   });
-  const primaryRole = resolvePrimaryRole(roles);
 
   const staffRole = roles.find((r) => isStaffRoleName(r));
   let configuredPermissions: string[] | null = null;
@@ -219,11 +199,13 @@ export async function syncUserClaims(
 export async function issueHandoffRecord(params: {
   uid: string;
   authorizedApps: readonly AppKey[];
+  role?: string;
   roles?: readonly string[];
+  profileComplete?: boolean;
   targetApp: AppKey;
   redirectPath?: string | null;
 }) {
-  const { uid, authorizedApps, roles, targetApp, redirectPath } = params;
+  const { uid, authorizedApps, role, roles, profileComplete, targetApp, redirectPath } = params;
   if (!authorizedApps.includes(targetApp)) {
     throw new HttpsError(
       "permission-denied",
@@ -239,7 +221,8 @@ export async function issueHandoffRecord(params: {
   const safePath = sanitizeRelativePath(redirectPath) || defaultPathForApp(targetApp);
   const rawCode = randomBytes(32).toString("base64url");
   const codeHash = sha256(rawCode);
-  const expiresAtMs = Date.now() + HANDOFF_TTL_MS;
+  const issuedAtMs = Date.now();
+  const expiresAtMs = issuedAtMs + HANDOFF_TTL_MS;
   const staffRole = roles?.find((r) => isStaffRoleName(r)) ?? null;
 
   const db = getFirestore();
@@ -248,8 +231,13 @@ export async function issueHandoffRecord(params: {
     targetApp,
     targetOrigin,
     redirectPath: safePath,
+    ...(role ? { role } : {}),
+    ...(Array.isArray(roles) && roles.length ? { roles: [...roles] } : {}),
+    authorizedApps: [...authorizedApps],
+    ...(typeof profileComplete === "boolean" ? { profileComplete } : {}),
     ...(staffRole ? { staffRole } : {}),
     consumed: false,
+    issuedAtMs,
     expiresAtMs,
     createdAt: FieldValue.serverTimestamp(),
   });
@@ -354,13 +342,17 @@ export const createAuthHandoff = onCall({ region: REGION, memory: "512MiB" }, as
   return issueHandoffRecord({
     uid: session.uid,
     authorizedApps: session.authorizedApps,
+    role: session.role,
     roles: session.roles,
+    profileComplete: session.profileComplete,
     targetApp: parsed.data.targetApp,
     redirectPath: parsed.data.redirectPath,
   });
 });
 
-export const exchangeAuthHandoff = onCall({ region: REGION, memory: "512MiB" }, async (request) => {
+export const exchangeAuthHandoff = onCall(
+  { region: REGION, memory: "512MiB", minInstances: 1 },
+  async (request) => {
   const schema = z.object({
     handoff: z.string().trim().min(16).max(256),
   });
@@ -406,8 +398,71 @@ export const exchangeAuthHandoff = onCall({ region: REGION, memory: "512MiB" }, 
       targetApp: String(data.targetApp ?? "guest") as AppKey,
       redirectPath: String(data.redirectPath ?? "/"),
       staffRole: typeof data.staffRole === "string" ? data.staffRole : null,
+      role: typeof data.role === "string" ? data.role : null,
+      roles: Array.isArray(data.roles) ? (data.roles as string[]) : null,
+      authorizedApps: Array.isArray(data.authorizedApps)
+        ? (data.authorizedApps as AppKey[])
+        : null,
+      profileComplete:
+        typeof data.profileComplete === "boolean" ? data.profileComplete : null,
+      issuedAtMs: typeof data.issuedAtMs === "number" ? data.issuedAtMs : null,
     };
   });
+
+  const canUseFreshFastPath =
+    Boolean(claimed.issuedAtMs) &&
+    Date.now() - (claimed.issuedAtMs as number) <= 30_000 &&
+    Boolean(claimed.role) &&
+    Array.isArray(claimed.roles) &&
+    claimed.roles.length > 0 &&
+    Array.isArray(claimed.authorizedApps) &&
+    claimed.authorizedApps.includes(claimed.targetApp);
+
+  if (canUseFreshFastPath) {
+    const auth = getAuth();
+    const fastRoles = claimed.roles as string[];
+    const fastRole = claimed.role as string;
+    const fastApps = claimed.authorizedApps as AppKey[];
+    const [user, userSnap, customToken] = await Promise.all([
+      auth.getUser(claimed.uid).catch(() => null),
+      db.doc(`users/${claimed.uid}`).get(),
+      auth.createCustomToken(claimed.uid, { role: fastRole, roles: fastRoles }),
+    ]);
+
+    if (!user) {
+      throw new HttpsError("unauthenticated", "Account no longer exists.");
+    }
+    const userData = userSnap.data() ?? {};
+    const profileStatus = String(userData.status ?? "active");
+    if (user.disabled || profileStatus === "suspended" || profileStatus === "disabled") {
+      throw new HttpsError("permission-denied", "This account has been suspended.");
+    }
+    const validAfterMs = Date.parse(user.tokensValidAfterTime ?? "1970-01-01");
+    const revokedTs = userData.sessionRevokedAt;
+    const sessionRevokedAtMs = revokedTs instanceof Timestamp ? revokedTs.toMillis() : null;
+    const issuedAtMs = claimed.issuedAtMs as number;
+    if (
+      (Number.isFinite(validAfterMs) && validAfterMs > issuedAtMs + 1000) ||
+      (sessionRevokedAtMs !== null && sessionRevokedAtMs > issuedAtMs + 1000)
+    ) {
+      throw new HttpsError("permission-denied", "Your session has expired. Please sign in again.");
+    }
+
+    return {
+      customToken,
+      uid: claimed.uid,
+      targetApp: claimed.targetApp,
+      redirectPath:
+        sanitizeRelativePath(claimed.redirectPath) || defaultPathForApp(claimed.targetApp),
+      role: fastRole,
+      roles: fastRoles,
+      authorizedApps: fastApps,
+      profileComplete:
+        claimed.profileComplete !== null
+          ? claimed.profileComplete
+          : userData.profileComplete !== false,
+    };
+  }
 
   const session = await verifyActiveSession(claimed.uid, undefined, claimed.staffRole);
   if (!session.authorizedApps.includes(claimed.targetApp)) {

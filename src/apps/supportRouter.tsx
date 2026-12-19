@@ -1,6 +1,9 @@
 import { lazy, type ComponentType, type LazyExoticComponent } from "react";
 import { createBrowserRouter, Navigate, Outlet } from "react-router-dom";
 import { PortalLoginGate } from "@/apps/PortalLoginGate";
+import { SupportRoute } from "@/features/auth/SupportRoute";
+import { AuthCallbackPage } from "@/pages/AuthCallbackPage";
+import { SupportDashboardPage } from "@/pages/SupportDashboardPage";
 import { useMobileAppIntegration } from "@/platform/useMobileAppIntegration";
 
 const lazyNamed = <T extends Record<string, unknown>, K extends keyof T>(
@@ -9,15 +12,9 @@ const lazyNamed = <T extends Record<string, unknown>, K extends keyof T>(
 ): LazyExoticComponent<ComponentType<any>> =>
   lazy(() => loader().then((module) => ({ default: module[key] as ComponentType<any> })));
 
-const SupportRoute = lazyNamed(() => import("@/features/auth/SupportRoute"), "SupportRoute");
-const AuthCallbackPage = lazyNamed(() => import("@/pages/AuthCallbackPage"), "AuthCallbackPage");
 const LogoutPage = lazyNamed(() => import("@/pages/LogoutPage"), "LogoutPage");
 const NotFoundPage = lazyNamed(() => import("@/pages/NotFoundPage"), "NotFoundPage");
 const RouteErrorPage = lazyNamed(() => import("@/pages/RouteErrorPage"), "RouteErrorPage");
-const SupportDashboardPage = lazyNamed(
-  () => import("@/pages/SupportDashboardPage"),
-  "SupportDashboardPage",
-);
 const AdminSupportPage = lazyNamed(
   () => import("@/pages/AdminOperationsPages"),
   "AdminSupportPage",

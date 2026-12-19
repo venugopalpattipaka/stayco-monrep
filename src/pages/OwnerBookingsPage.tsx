@@ -91,9 +91,19 @@ export function OwnerBookingsPage() {
   const [codes, setCodes] = useState<Record<string, string>>({});
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<
-    "all" | "requested" | "confirmed" | "checked_in" | "completed" | "cancelled"
+    | "all"
+    | "requested"
+    | "payment_pending"
+    | "confirmed"
+    | "checked_in"
+    | "completed"
+    | "cancelled"
+    | "expired"
   >("all");
   const [activeChatBooking, setActiveChatBooking] = useState<OwnerBooking | null>(null);
+  const [selectedSupervisorBooking, setSelectedSupervisorBooking] = useState<OwnerBooking | null>(
+    null,
+  );
 
   // Request New Booking Modal State (Supervisor)
   const [actionModalOpen, setActionModalOpen] = useState(false);
@@ -291,13 +301,19 @@ export function OwnerBookingsPage() {
   };
 
   const counts = useMemo(() => {
+    const isPaymentPending = (status?: string) =>
+      status === "payment_pending" || status === "payment_processing" || status === "owner_accepted";
     return {
       all: bookings.length,
       requested: bookings.filter((b) => b.status === "requested").length,
+      payment_pending: bookings.filter((b) => isPaymentPending(b.status)).length,
       confirmed: bookings.filter((b) => b.status === "confirmed" && !b.checkedIn).length,
       checked_in: bookings.filter((b) => b.checkedIn).length,
       completed: bookings.filter((b) => b.status === "completed").length,
-      cancelled: bookings.filter((b) => b.status === "cancelled" || b.status === "rejected").length,
+      cancelled: bookings.filter(
+        (b) => b.status === "cancelled" || b.status === "rejected" || b.status === "owner_rejected",
+      ).length,
+      expired: bookings.filter((b) => b.status === "expired" || b.status === "payment_expired").length,
     };
   }, [bookings]);
 
@@ -305,6 +321,13 @@ export function OwnerBookingsPage() {
     return bookings.filter((booking) => {
       // Status filter
       if (statusFilter === "requested" && booking.status !== "requested") return false;
+      if (
+        statusFilter === "payment_pending" &&
+        booking.status !== "payment_pending" &&
+        booking.status !== "payment_processing" &&
+        booking.status !== "owner_accepted"
+      )
+        return false;
       if (statusFilter === "confirmed" && (booking.status !== "confirmed" || booking.checkedIn))
         return false;
       if (statusFilter === "checked_in" && !booking.checkedIn) return false;
@@ -312,7 +335,14 @@ export function OwnerBookingsPage() {
       if (
         statusFilter === "cancelled" &&
         booking.status !== "cancelled" &&
-        booking.status !== "rejected"
+        booking.status !== "rejected" &&
+        booking.status !== "owner_rejected"
+      )
+        return false;
+      if (
+        statusFilter === "expired" &&
+        booking.status !== "expired" &&
+        booking.status !== "payment_expired"
       )
         return false;
 
@@ -360,16 +390,9 @@ export function OwnerBookingsPage() {
       }
     >
       <div className="space-y-6">
-        {/* Header Summary */}
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <p className="text-xs text-slate-500">
-              {isSupervisor
-                ? "Showing all active and historical bookings across your assigned properties."
-                : "Manage booking requests, verify 6-digit check-in confirmation codes, and view stay histories."}
-            </p>
-          </div>
-          {counts.requested > 0 && (
+        {/* Action Alert */}
+        {counts.requested > 0 && (
+          <div className="flex justify-end">
             <div className="inline-flex items-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs font-semibold text-amber-800 shadow-xs">
               <span className="relative flex h-2 w-2">
                 <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-amber-400 opacity-75"></span>
@@ -380,8 +403,8 @@ export function OwnerBookingsPage() {
                 {isSupervisor ? "host approval" : "your review"}
               </span>
             </div>
-          )}
-        </div>
+          </div>
+        )}
 
         {/* Global Error Banner */}
         {error && (
@@ -436,10 +459,14 @@ export function OwnerBookingsPage() {
             {[
               { id: "all", label: "All Stays", count: counts.all },
               { id: "requested", label: "Action Required", count: counts.requested, highlight: true },
+              ...(counts.payment_pending > 0 || statusFilter === "payment_pending"
+                ? [{ id: "payment_pending", label: "Payment Pending", count: counts.payment_pending }]
+                : []),
               { id: "confirmed", label: "Upcoming Confirmed", count: counts.confirmed },
               { id: "checked_in", label: "Checked In", count: counts.checked_in },
               { id: "completed", label: "Completed", count: counts.completed },
               { id: "cancelled", label: "Cancelled", count: counts.cancelled },
+              { id: "expired", label: "Expired", count: counts.expired },
             ].map((tab) => {
               const active = statusFilter === tab.id;
               return (
@@ -448,7 +475,15 @@ export function OwnerBookingsPage() {
                   type="button"
                   onClick={() =>
                     setStatusFilter(
-                      tab.id as "all" | "requested" | "confirmed" | "checked_in" | "completed" | "cancelled",
+                      tab.id as
+                        | "all"
+                        | "requested"
+                        | "payment_pending"
+                        | "confirmed"
+                        | "checked_in"
+                        | "completed"
+                        | "cancelled"
+                        | "expired",
                     )
                   }
                   className={`flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 transition-all cursor-pointer ${active
@@ -530,11 +565,33 @@ export function OwnerBookingsPage() {
                             Completed
                           </span>
                         )}
-                        {(booking.status === "cancelled" || booking.status === "rejected") && (
+                        {(booking.status === "cancelled" || booking.status === "rejected" || booking.status === "owner_rejected") && (
                           <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-700 border border-rose-200">
                             Cancelled
                           </span>
                         )}
+                        {(booking.status === "expired" || booking.status === "payment_expired") && (
+                          <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700 border border-slate-200">
+                            <Clock className="h-3.5 w-3.5 text-slate-500" />
+                            Expired
+                          </span>
+                        )}
+                        {booking.status &&
+                          !booking.checkedIn &&
+                          ![
+                            "requested",
+                            "confirmed",
+                            "completed",
+                            "cancelled",
+                            "rejected",
+                            "owner_rejected",
+                            "expired",
+                            "payment_expired",
+                          ].includes(booking.status) && (
+                            <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold capitalize text-slate-700 border border-slate-200">
+                              {booking.status.replace(/_/g, " ")}
+                            </span>
+                          )}
                       </div>
                     </div>
 
@@ -762,13 +819,24 @@ export function OwnerBookingsPage() {
                           <MessageSquare className="h-3.5 w-3.5 text-blue-600" />
                           <span>Message Guest</span>
                         </button>
-                        <Link
-                          to={`/booking/${booking.id}`}
-                          className="inline-flex items-center gap-1 text-xs font-semibold text-[#1b2e4b] hover:text-[#243d64] hover:underline"
-                        >
-                          <span>View Receipt</span>
-                          <ExternalLink className="h-3 w-3" />
-                        </Link>
+                        {isSupervisor ? (
+                          <button
+                            type="button"
+                            onClick={() => setSelectedSupervisorBooking(booking)}
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-[#1b2e4b] hover:text-[#243d64] hover:underline cursor-pointer"
+                          >
+                            <span>View Details</span>
+                            <ExternalLink className="h-3 w-3" />
+                          </button>
+                        ) : (
+                          <Link
+                            to={`/booking/${booking.id}`}
+                            className="inline-flex items-center gap-1 text-xs font-semibold text-[#1b2e4b] hover:text-[#243d64] hover:underline"
+                          >
+                            <span>View Receipt</span>
+                            <ExternalLink className="h-3 w-3" />
+                          </Link>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -949,6 +1017,136 @@ export function OwnerBookingsPage() {
                 </button>
               </div>
             </form>
+          </Modal>
+        )}
+
+        {/* Supervisor Operational Booking Details Modal (Non-financial) */}
+        {selectedSupervisorBooking && (
+          <Modal
+            size="md"
+            title="Reservation Operational Summary"
+            onClose={() => setSelectedSupervisorBooking(null)}
+          >
+            <div className="space-y-4 text-xs text-slate-700">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5">
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Booking Reference
+                  </p>
+                  <p className="font-mono text-sm font-bold text-slate-900">
+                    {selectedSupervisorBooking.bookingReference || selectedSupervisorBooking.id}
+                  </p>
+                </div>
+                <span className="inline-flex items-center rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold capitalize text-slate-800">
+                  {selectedSupervisorBooking.checkedIn
+                    ? "Checked In"
+                    : selectedSupervisorBooking.status.replace(/_/g, " ")}
+                </span>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="rounded-xl border border-slate-200 bg-white p-3">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Property & Unit
+                  </p>
+                  <p className="mt-1 font-semibold text-slate-900">
+                    {selectedSupervisorBooking.propertyName || "Assigned Property"}
+                  </p>
+                  {selectedSupervisorBooking.unitName && (
+                    <p className="mt-0.5 text-slate-600">
+                      Unit: {selectedSupervisorBooking.unitName}
+                    </p>
+                  )}
+                </div>
+
+                <div className="rounded-xl border border-slate-200 bg-white p-3">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Stay & Occupancy
+                  </p>
+                  <p className="mt-1 font-semibold text-slate-900">
+                    {formatDate(selectedSupervisorBooking.checkIn)} →{" "}
+                    {formatDate(selectedSupervisorBooking.checkOut)}
+                  </p>
+                  <p className="mt-0.5 text-slate-600">
+                    {calculateNights(
+                      selectedSupervisorBooking.checkIn,
+                      selectedSupervisorBooking.checkOut,
+                    )}{" "}
+                    night(s) · {selectedSupervisorBooking.guestCount || 1} guest(s)
+                  </p>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-200 bg-white p-3">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                  Guest Contact
+                </p>
+                <p className="mt-1 text-sm font-bold text-slate-900">
+                  {selectedSupervisorBooking.guestDetails?.fullName || "Guest"}
+                </p>
+                {selectedSupervisorBooking.guestDetails?.email && (
+                  <p className="mt-0.5 text-slate-600">
+                    {selectedSupervisorBooking.guestDetails.email}
+                  </p>
+                )}
+                {selectedSupervisorBooking.guestDetails?.phone && (
+                  <p className="mt-0.5 text-slate-600">
+                    {selectedSupervisorBooking.guestDetails.phone}
+                  </p>
+                )}
+              </div>
+
+              {(selectedSupervisorBooking.estimatedArrivalTime ||
+                selectedSupervisorBooking.specialRequests ||
+                (selectedSupervisorBooking.selectedAddOns &&
+                  selectedSupervisorBooking.selectedAddOns.length > 0)) && (
+                <div className="space-y-1.5 rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-slate-800">
+                  {selectedSupervisorBooking.estimatedArrivalTime && (
+                    <p>
+                      <span className="font-semibold text-amber-900">Estimated Arrival:</span>{" "}
+                      {selectedSupervisorBooking.estimatedArrivalTime}
+                    </p>
+                  )}
+                  {selectedSupervisorBooking.selectedAddOns &&
+                    selectedSupervisorBooking.selectedAddOns.length > 0 && (
+                      <p>
+                        <span className="font-semibold text-amber-900">Add-ons:</span>{" "}
+                        {selectedSupervisorBooking.selectedAddOns
+                          .map((a) => `${a.title}${a.quantity > 1 ? ` × ${a.quantity}` : ""}`)
+                          .join(", ")}
+                      </p>
+                    )}
+                  {selectedSupervisorBooking.specialRequests && (
+                    <p>
+                      <span className="font-semibold text-amber-900">Special Requests:</span>{" "}
+                      {selectedSupervisorBooking.specialRequests}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = selectedSupervisorBooking;
+                    setSelectedSupervisorBooking(null);
+                    setActiveChatBooking(target);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  <MessageSquare className="h-3.5 w-3.5 text-blue-600" />
+                  <span>Message Guest</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedSupervisorBooking(null)}
+                  className="rounded-xl bg-[#1b2e4b] px-4 py-2 text-xs font-semibold text-white hover:bg-[#243d64]"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
           </Modal>
         )}
 

@@ -1,5 +1,10 @@
 import { useAuth } from "@/features/auth/AuthProvider";
 import { roleLabel } from "@/lib/roles";
+import {
+  formatBreadcrumbSegment,
+  getPortalEnvironmentLabel,
+  openStorefrontForSession,
+} from "@/lib/portalLayoutHelpers";
 import { NotificationCenter } from "@/components/NotificationCenter";
 import { navigateToApplication, signOutAcrossApplications } from "@/services/sessionService";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -43,12 +48,18 @@ export function SupportLayout({ children }: { children: ReactNode }) {
 
   const userInitial = (user?.displayName || user?.email || "S").charAt(0).toUpperCase();
   const hasAdminApp = (authorizedApps ?? []).includes("admin");
+  const envLabel = getPortalEnvironmentLabel();
   const breadcrumbs = location.pathname.split("/").filter(Boolean);
+
+  const openGuestStorefront = () => {
+    setAccountMenuOpen(false);
+    openStorefrontForSession(authorizedApps ?? [], (to) => navigate(to));
+  };
 
   return (
     <div className="h-app-shell flex flex-col overflow-hidden bg-slate-50 text-slate-900 antialiased">
-      <header className="safe-area-top min-h-16 shrink-0 z-40 flex w-full items-center justify-between border-b border-slate-200 bg-white/95 px-4 backdrop-blur-md lg:px-6">
-        <div className="flex items-center gap-3">
+      <header className="safe-area-top min-h-16 shrink-0 z-40 flex w-full items-center justify-between gap-2 border-b border-slate-200 bg-white/95 px-4 backdrop-blur-md lg:px-6">
+        <div className="flex shrink-0 items-center gap-2 sm:gap-3">
           <button
             type="button"
             onClick={() => setOpen(true)}
@@ -60,14 +71,14 @@ export function SupportLayout({ children }: { children: ReactNode }) {
 
           <Link
             to="/"
-            className="flex items-center gap-2.5 rounded-lg p-1 transition hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
+            className="flex shrink-0 items-center gap-2.5 rounded-lg p-1 transition hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
           >
             <img
               src="/brand/StayCo-no-tagline.svg"
               alt="StayCo"
-              className="block h-9 w-auto max-w-[130px] shrink-0 object-contain"
+              className="block h-8 w-auto max-w-[115px] shrink-0 object-contain sm:h-9 sm:max-w-[130px]"
             />
-            <div className="hidden border-l border-slate-200 pl-2.5 sm:block">
+            <div className="hidden border-l border-slate-200 pl-2.5 whitespace-nowrap lg:block">
               <span className="block text-xs font-bold tracking-tight text-[#1b2e4b]">
                 StayCo Support
               </span>
@@ -76,14 +87,35 @@ export function SupportLayout({ children }: { children: ReactNode }) {
               </span>
             </div>
           </Link>
+
+          <span
+            className={`hidden md:inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold whitespace-nowrap ${
+              envLabel === "Staging"
+                ? "border-amber-200 bg-amber-50 text-amber-800"
+                : envLabel === "Local"
+                  ? "border-blue-200 bg-blue-50 text-blue-700"
+                  : "border-emerald-200 bg-emerald-50 text-emerald-700"
+            }`}
+          >
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${
+                envLabel === "Staging"
+                  ? "bg-amber-500"
+                  : envLabel === "Local"
+                    ? "bg-blue-500"
+                    : "bg-emerald-500"
+              }`}
+            />
+            <span>{envLabel}</span>
+          </span>
         </div>
 
-        <div className="flex items-center gap-2 sm:gap-3">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
           {hasAdminApp ? (
             <button
               type="button"
               onClick={() => void navigateToApplication("admin", "/admin", (to) => navigate(to))}
-              className="hidden items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#1b2e4b] shadow-xs transition hover:bg-slate-50 sm:inline-flex"
+              className="hidden items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#1b2e4b] shadow-xs transition hover:bg-slate-50 md:inline-flex"
             >
               <ShieldCheck className="h-3.5 w-3.5 text-slate-500" />
               <span>Admin Console</span>
@@ -92,8 +124,8 @@ export function SupportLayout({ children }: { children: ReactNode }) {
 
           <button
             type="button"
-            onClick={() => void navigateToApplication("guest", "/", (to) => navigate(to))}
-            className="hidden items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-xs transition hover:bg-slate-50 sm:inline-flex"
+            onClick={openGuestStorefront}
+            className="hidden items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-xs transition hover:bg-slate-50 xl:inline-flex"
           >
             <span>Storefront</span>
             <ExternalLink className="h-3.5 w-3.5 text-slate-400" />
@@ -113,7 +145,7 @@ export function SupportLayout({ children }: { children: ReactNode }) {
                 {userInitial}
               </div>
               <div className="hidden text-left sm:block">
-                <p className="max-w-[120px] truncate text-xs font-semibold text-slate-900">
+                <p className="max-w-[110px] truncate text-xs font-semibold text-slate-900 lg:max-w-[140px]">
                   {user?.displayName || "Support Agent"}
                 </p>
                 <p className="text-[10px] font-medium capitalize text-slate-500">
@@ -131,10 +163,7 @@ export function SupportLayout({ children }: { children: ReactNode }) {
                 <button
                   type="button"
                   role="menuitem"
-                  onClick={() => {
-                    setAccountMenuOpen(false);
-                    void navigateToApplication("guest", "/", (to) => navigate(to));
-                  }}
+                  onClick={openGuestStorefront}
                   className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-slate-700 transition hover:bg-slate-100"
                 >
                   <ExternalLink className="h-4 w-4 text-slate-400" />
@@ -260,14 +289,21 @@ export function SupportLayout({ children }: { children: ReactNode }) {
               <Link to="/" className="font-medium transition hover:text-[#1b2e4b]">
                 Support
               </Link>
-              {breadcrumbs.map((crumb, index) => (
-                <div key={`${crumb}-${index}`} className="flex items-center gap-1.5">
-                  <ChevronRight className="h-3 w-3 text-slate-300" />
-                  <span className="font-semibold capitalize text-slate-800">
-                    {crumb.replace(/-/g, " ")}
-                  </span>
-                </div>
-              ))}
+              {breadcrumbs.map((crumb, index) => {
+                const { label, isTechnicalId } = formatBreadcrumbSegment(crumb);
+                return (
+                  <div key={`${crumb}-${index}`} className="flex items-center gap-1.5">
+                    <ChevronRight className="h-3 w-3 text-slate-300" />
+                    <span
+                      className={`font-semibold text-slate-800 ${
+                        isTechnicalId ? "font-mono text-[11px]" : "capitalize"
+                      }`}
+                    >
+                      {label}
+                    </span>
+                  </div>
+                );
+              })}
             </nav>
           </div>
 

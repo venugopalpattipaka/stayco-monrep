@@ -117,7 +117,7 @@ export function AdminSubscriptionsPage() {
               <span className="text-3xl font-extrabold text-slate-900">{metrics.total}</span>
               <span className="text-xs text-slate-500">properties</span>
             </div>
-            <p className="mt-1 text-[11px] text-slate-400">Under 0% StayCo commission</p>
+            <p className="mt-1 text-[11px] text-slate-400">Active &amp; trialing host listings</p>
           </div>
 
           <div className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-xs">

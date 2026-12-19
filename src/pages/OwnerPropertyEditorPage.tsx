@@ -39,7 +39,7 @@ export function OwnerPropertyEditorPage({
         </p>
 
         <div className="mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
-          <OwnerPropertyForm propertyId={id} adminMode />
+          <OwnerPropertyForm key={isNew ? "new" : (id ?? "edit")} propertyId={id} adminMode />
         </div>
       </section>
     );
@@ -56,7 +56,10 @@ export function OwnerPropertyEditorPage({
         </div>
 
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs sm:p-6">
-          <OwnerPropertyForm propertyId={isNew ? undefined : id} />
+          <OwnerPropertyForm
+            key={isNew ? "new" : (id ?? "edit")}
+            propertyId={isNew ? undefined : id}
+          />
         </div>
       </div>
     </OwnerShell>

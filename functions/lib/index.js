@@ -15,14 +15,13 @@ const https_1 = require("firebase-functions/https");
 const firestore_3 = require("firebase-functions/firestore");
 const scheduler_1 = require("firebase-functions/scheduler");
 const params_1 = require("firebase-functions/params");
-const client_s3_1 = require("@aws-sdk/client-s3");
 const node_crypto_1 = require("node:crypto");
 const razorpay_1 = __importDefault(require("razorpay"));
 const zod_1 = require("zod");
 const logger_1 = require("firebase-functions/logger");
+const commission_js_1 = require("./domain/commission.js");
 const submittedUnits_js_1 = require("./domain/submittedUnits.js");
 const addOns_js_1 = require("./domain/addOns.js");
-const mediaMigration_js_1 = require("./mediaMigration.js");
 const unitBookingControl_js_1 = require("./unitBookingControl.js");
 const unitInventorySetup_js_1 = require("./unitInventorySetup.js");
 const customerReferences_js_1 = require("./customerReferences.js");
@@ -506,8 +505,8 @@ exports.quoteStay = (0, https_1.onCall)({ region: "asia-south1" }, async (reques
         asNumber(property.extraGuestFee) *
         dates.length;
     const cleaningFee = asNumber(property.cleaningFee);
-    const serviceFee = Math.round(((baseAccommodation + extraGuestFee) * asNumber(property.serviceFeePercent, 8)) / 100);
-    const nightlyRates = includeServiceFee(baseNightlyRates, baseAccommodation, serviceFee);
+    const serviceFee = 0;
+    const nightlyRates = baseNightlyRates;
     const accommodation = nightlyRates.reduce((sum, rate) => sum + rate, 0);
     const discount = asNumber(property.discountAmount);
     const taxes = Math.round((Math.max(0, accommodation + extraGuestFee - discount) * asNumber(property.taxPercent)) / 100);
@@ -629,8 +628,8 @@ async function calculateBookingQuote(property, input, transaction, propertyId) {
         asNumber(property.extraGuestFee) *
         dates.length;
     const cleaningFee = asNumber(property.cleaningFee);
-    const serviceFee = Math.round(((baseAccommodation + extraGuestFee) * asNumber(property.serviceFeePercent, 8)) / 100);
-    const nightlyRates = includeServiceFee(baseNightlyRates, baseAccommodation, serviceFee);
+    const serviceFee = 0;
+    const nightlyRates = baseNightlyRates;
     const accommodation = nightlyRates.reduce((total, rate) => total + rate, 0);
     const propertyDiscount = asNumber(property.discountAmount);
     const addOnResult = (0, addOns_js_1.calculateSelectedAddOns)(property.addOns, input.selectedAddOns, {
@@ -1055,10 +1054,14 @@ async function confirmPayment(bookingId, orderId, paymentId, source) {
             }
             return { bookingId, status };
         }
+        const split = (0, commission_js_1.calculateCommissionSplit)(booking.totalAmount, (0, commission_js_1.resolveCommissionPercent)(booking.commissionPercent, null, commission_js_1.DEFAULT_PLATFORM_COMMISSION_PERCENT));
         transaction.update(bookingRef, {
             status: "confirmed",
             paymentStatus: "paid",
             razorpayPaymentId: paymentId,
+            commissionPercent: split.commissionPercent,
+            commissionAmount: split.commissionAmount,
+            hostNetAmount: split.hostNetAmount,
             confirmedAt: firestore_2.FieldValue.serverTimestamp(),
             updatedAt: firestore_2.FieldValue.serverTimestamp(),
         });
@@ -1069,6 +1072,9 @@ async function confirmPayment(bookingId, orderId, paymentId, source) {
             status: "paid",
             amount: Math.round(asNumber(booking.totalAmount) * 100),
             amountRupees: booking.totalAmount,
+            commissionPercent: split.commissionPercent,
+            commissionAmount: split.commissionAmount,
+            hostNetAmount: split.hostNetAmount,
             currency: "INR",
             razorpayOrderId: orderId,
             razorpayPaymentId: paymentId,
@@ -1490,7 +1496,8 @@ async function promotePendingPropertyImages(propertyId, ownerId, images) {
     const baseUrl = process.env.R2_PUBLIC_BASE_URL?.trim().replace(/\/$/, "");
     if (!accountId || !bucket || !baseUrl)
         throw new Error("R2 publishing configuration is incomplete.");
-    const client = new client_s3_1.S3Client({
+    const { PutObjectCommand, S3Client } = await import("@aws-sdk/client-s3");
+    const client = new S3Client({
         region: "auto",
         endpoint: `https://${accountId}.r2.cloudflarestorage.com`,
         credentials: {
@@ -1506,7 +1513,7 @@ async function promotePendingPropertyImages(propertyId, ownerId, images) {
         const [contents, metadata] = await Promise.all([file.download(), file.getMetadata()]);
         const fileName = sourcePath.split("/").at(-1) ?? `${(0, node_crypto_1.randomBytes)(16).toString("hex")}.jpg`;
         const key = `property-images/${ownerId}/${propertyId}/${fileName}`;
-        await client.send(new client_s3_1.PutObjectCommand({
+        await client.send(new PutObjectCommand({
             Bucket: bucket,
             Key: key,
             Body: contents[0],
@@ -1563,7 +1570,8 @@ exports.adminOperation = (0, https_1.onCall)({
     if (input.action === "migrate_public_media") {
         if (callerRole !== "super_admin")
             throw new https_1.HttpsError("permission-denied", "Only a Super Admin can migrate public media.");
-        return (0, mediaMigration_js_1.migratePublicMediaBatch)(db, caller.uid, {
+        const { migratePublicMediaBatch } = await import("./mediaMigration.js");
+        return migratePublicMediaBatch(db, caller.uid, {
             reportId: input.migrationReportId,
             cursor: input.migrationCursor,
             batchSize: input.migrationBatchSize,
@@ -2151,7 +2159,7 @@ exports.adminOperation = (0, https_1.onCall)({
                     basePrice: Number(profile.basePrice ?? 0),
                     cleaningFee: 0,
                     serviceFee: 0,
-                    serviceFeePercent: Number(profile.serviceFeePercent ?? 8),
+                    serviceFeePercent: 0,
                     taxPercent: Number(profile.taxPercent ?? 0),
                     weekendPremium: Number(profile.weekendPremium ?? 0),
                     minimumStay: Number(profile.minimumStay ?? 1),
