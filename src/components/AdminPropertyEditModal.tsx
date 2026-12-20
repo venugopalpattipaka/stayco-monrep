@@ -60,7 +60,7 @@ export function AdminPropertyEditModal({
   const [basePrice, setBasePrice] = useState(String(data.basePrice ?? ""));
   const [cleaningFee, setCleaningFee] = useState(String(data.cleaningFee ?? 0));
   const [taxPercent, setTaxPercent] = useState(String(data.taxPercent ?? 12));
-  const [serviceFeePercent, setServiceFeePercent] = useState(String(data.serviceFeePercent ?? 8));
+  const [serviceFeePercent, setServiceFeePercent] = useState(String(data.serviceFeePercent ?? 0));
   const [weekendPremium, setWeekendPremium] = useState(String(data.weekendPremium ?? 0));
   const [bookingMode, setBookingMode] = useState<"request" | "instant">(
     data.bookingMode === "instant" ? "instant" : "request",
@@ -330,17 +330,19 @@ export function AdminPropertyEditModal({
                     className={INPUT_CLASS}
                   />
                 </label>
-                <label className="block text-xs font-semibold text-slate-700">
-                  Service fee (%)
-                  <input
-                    min="0"
-                    max="100"
-                    type="number"
-                    value={serviceFeePercent}
-                    onChange={(event) => setServiceFeePercent(event.target.value)}
-                    className={INPUT_CLASS}
-                  />
-                </label>
+                {Number(serviceFeePercent) > 0 && (
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Service fee (%)
+                    <input
+                      min="0"
+                      max="100"
+                      type="number"
+                      value={serviceFeePercent}
+                      onChange={(event) => setServiceFeePercent(event.target.value)}
+                      className={INPUT_CLASS}
+                    />
+                  </label>
+                )}
               </div>
 
               <div className="grid gap-3 sm:grid-cols-3">

@@ -170,10 +170,11 @@ export const sendTestWhatsAppNotification = onCall(
             ? "failed"
             : "pending",
       bookingDetailsUrl: (() => {
+        const testBookingId = String(request.data?.bookingId || "test_b_001");
         try {
-          return appSite("guest");
+          return `${appSite(role === "host" ? "host" : "guest")}/booking/${encodeURIComponent(testBookingId)}`;
         } catch {
-          return "https://stayco.app";
+          return `https://${role === "host" ? "host.stayco.app" : "stayco.app"}/booking/${encodeURIComponent(testBookingId)}`;
         }
       })(),
       supportEmail: "support@staycationinfra.com",
@@ -210,10 +211,14 @@ export const sendTestEmailNotification = onCall(
       name: String(request.data?.name || (role === "host" ? "StayCo Host" : "StayCo Guest")),
       email,
     };
+    const bookingId = String(request.data?.bookingId || "test_b_001");
     const context: BookingNotificationContext = {
-      bookingId: String(request.data?.bookingId || "test_b_001"),
+      bookingId,
       bookingReference: String(request.data?.bookingReference || "STAY-TEST-001"),
       propertyName: String(request.data?.propertyName || "Vruksha Vihaar Nature Stay"),
+      propertyPhone: String(request.data?.propertyPhone || "+91 98765 43210"),
+      propertyEmail: String(request.data?.propertyEmail || "support@staycationinfra.com"),
+      guestName: String(request.data?.guestName || "Test Guest"),
       unitName: String(request.data?.unitName || "1 BHK Cottage"),
       checkIn: String(request.data?.checkIn || "2026-12-01"),
       checkOut: String(request.data?.checkOut || "2026-12-03"),
@@ -228,12 +233,13 @@ export const sendTestEmailNotification = onCall(
             : "pending",
       bookingDetailsUrl: (() => {
         try {
-          return appSite("guest");
+          return `${appSite(role === "host" ? "host" : "guest")}/booking/${encodeURIComponent(bookingId)}`;
         } catch {
-          return "https://stayco.app";
+          return `https://${role === "host" ? "host.stayco.app" : "stayco.app"}/booking/${encodeURIComponent(bookingId)}`;
         }
       })(),
       supportEmail: "support@staycationinfra.com",
+      supportPhone: "+91 98765 43210",
     };
     return await sendBookingEmail(recipient, context, eventType);
   },

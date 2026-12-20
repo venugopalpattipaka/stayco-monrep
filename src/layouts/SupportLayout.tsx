@@ -58,7 +58,7 @@ export function SupportLayout({ children }: { children: ReactNode }) {
 
   return (
     <div className="h-app-shell flex flex-col overflow-hidden bg-slate-50 text-slate-900 antialiased">
-      <header className="safe-area-top min-h-16 shrink-0 z-40 flex w-full items-center justify-between gap-2 border-b border-slate-200 bg-white/95 px-4 backdrop-blur-md lg:px-6">
+      <header className="safe-area-top relative min-h-16 shrink-0 z-50 flex w-full items-center justify-between gap-2 border-b border-slate-200 bg-white/95 px-4 backdrop-blur-md lg:px-6">
         <div className="flex shrink-0 items-center gap-2 sm:gap-3">
           <button
             type="button"
@@ -158,7 +158,7 @@ export function SupportLayout({ children }: { children: ReactNode }) {
               <div
                 role="menu"
                 aria-label="Support account menu"
-                className="absolute right-0 top-[calc(100%+0.5rem)] z-50 w-56 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl"
+                className="absolute right-0 top-[calc(100%+0.5rem)] z-[70] w-56 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl"
               >
                 <button
                   type="button"
@@ -209,13 +209,13 @@ export function SupportLayout({ children }: { children: ReactNode }) {
           <div
             onClick={() => setOpen(false)}
             aria-hidden="true"
-            className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-xs lg:hidden"
+            className="fixed inset-0 z-[65] bg-slate-900/40 backdrop-blur-xs lg:hidden"
           />
         ) : null}
 
         <aside
           className={`${
-            open ? "fixed inset-y-0 left-0 z-50 w-72" : "hidden"
+            open ? "fixed inset-y-0 left-0 z-[70] w-72" : "hidden"
           } flex flex-col overflow-y-auto overscroll-contain border-r border-slate-200 bg-white shadow-xl lg:flex lg:h-full lg:w-64 lg:shrink-0 lg:shadow-none`}
         >
           <div className="sticky top-0 z-10 flex h-16 shrink-0 items-center justify-between border-b border-slate-200 bg-white px-4 lg:hidden">

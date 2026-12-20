@@ -392,6 +392,22 @@ export const router = createBrowserRouter([
         ),
       },
       {
+        path: "tickets",
+        element: (
+          <AdminRoute permission="support.manage">
+            <AdminSupportPage />
+          </AdminRoute>
+        ),
+      },
+      {
+        path: "tickets/:id",
+        element: (
+          <AdminRoute permission="support.manage">
+            <AdminSupportDetailPage />
+          </AdminRoute>
+        ),
+      },
+      {
         path: "admin/support",
         element: (
           <AdminRoute permission="support.manage">

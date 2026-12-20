@@ -68,11 +68,11 @@ async function notifyIndividualConfirmation(db, bookingId) {
         const unitName = text(booking.unitName) || "Reserved unit";
         const checkIn = text(booking.checkIn), checkOut = text(booking.checkOut);
         const details = `${reference}: ${propertyName}, ${unitName}. ${checkIn} to ${checkOut}.`;
-        const url = `${(0, environmentSafety_js_1.emailSite)()}/booking/${encodeURIComponent(bookingId)}`;
         recipients.forEach(({ uid, type }, index) => {
             if (existing[index].exists)
                 return;
             const guestSummary = `${text(booking.guestDetails?.fullName) || "Guest"}, ${Number(booking.guestCount ?? booking.guests) || 1} guests`;
+            const url = `${(0, environmentSafety_js_1.appSite)(type === "host" ? "host" : "guest")}/booking/${encodeURIComponent(bookingId)}`;
             tx.create(existing[index].ref, {
                 ...notification(uid, type === "guest" ? "Booking confirmed" : "New booking confirmed", type === "guest" ? details : `${details} ${guestSummary}.`),
                 bookingId,

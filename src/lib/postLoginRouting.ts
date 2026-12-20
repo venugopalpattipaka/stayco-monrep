@@ -116,7 +116,11 @@ export function resolvePostLoginTarget(params: {
       safePath &&
       ((targetApp === "admin" && (pathApp === "admin" || pathApp === "support")) ||
         (targetApp === "support" && pathApp === "support") ||
-        (targetApp === "host" && (pathApp === "host" || safePath.startsWith("/account/"))) ||
+        (targetApp === "host" &&
+          (pathApp === "host" ||
+            safePath.startsWith("/account/") ||
+            safePath.startsWith("/booking/") ||
+            safePath.startsWith("/booking-invoice"))) ||
         (targetApp === "guest" &&
           (pathApp === null ||
             safePath.startsWith("/host/onboarding") ||
@@ -132,4 +136,96 @@ export function resolvePostLoginTarget(params: {
     url: `${origin}${path}`,
     isCrossOrigin: multiDomain && origin !== currentOrigin,
   };
+}
+
+/**
+ * Resolves post-login navigation inside Capacitor native builds.
+ * Isolated flavor apps (`pinnedApp !== null`) stay inside their portal;
+ * unified builds (`pinnedApp === null`) route automatically by authorized role,
+ * mirroring the common entry website (`stayco.app`).
+ */
+export function resolveNativeAppPath(params: {
+  pinnedApp: AppKey | null;
+  requestedRedirect: string | null;
+  requestedApp?: string | null;
+  roles: readonly UserRole[];
+  permissions?: readonly StaffPermission[];
+  authorizedApps?: readonly AppKey[];
+}): string {
+  const safeRequestedRedirect = sanitizeRedirectPath(params.requestedRedirect);
+
+  if (params.pinnedApp === "host") {
+    if (
+      safeRequestedRedirect &&
+      (safeRequestedRedirect === "/" ||
+        safeRequestedRedirect.startsWith("/host/") ||
+        safeRequestedRedirect.startsWith("/booking/") ||
+        safeRequestedRedirect.startsWith("/booking-invoice") ||
+        safeRequestedRedirect.startsWith("/invitation/"))
+    ) {
+      return safeRequestedRedirect;
+    }
+    const isHostCapable =
+      params.authorizedApps?.includes("host") ||
+      params.roles.includes("owner") ||
+      params.roles.includes("supervisor");
+    return isHostCapable ? "/host/dashboard" : "/";
+  }
+
+  if (params.pinnedApp === "admin") {
+    if (
+      safeRequestedRedirect &&
+      (safeRequestedRedirect === "/" || safeRequestedRedirect.startsWith("/admin"))
+    ) {
+      return safeRequestedRedirect;
+    }
+    return "/admin";
+  }
+
+  if (params.pinnedApp === "support") {
+    if (
+      safeRequestedRedirect &&
+      (safeRequestedRedirect === "/" ||
+        safeRequestedRedirect.startsWith("/tickets") ||
+        safeRequestedRedirect.startsWith("/bookings") ||
+        safeRequestedRedirect.startsWith("/admin/support"))
+    ) {
+      return safeRequestedRedirect;
+    }
+    return "/";
+  }
+
+  if (params.pinnedApp === "guest") {
+    if (
+      safeRequestedRedirect &&
+      !safeRequestedRedirect.startsWith("/admin") &&
+      (!safeRequestedRedirect.startsWith("/host/") ||
+        safeRequestedRedirect.startsWith("/host/onboarding") ||
+        safeRequestedRedirect.startsWith("/host/pricing"))
+    ) {
+      return safeRequestedRedirect;
+    }
+    return "/";
+  }
+
+  const target = resolvePostLoginTarget({
+    requestedRedirect: params.requestedRedirect,
+    requestedApp: params.requestedApp,
+    roles: params.roles,
+    permissions: params.permissions,
+    authorizedApps: params.authorizedApps,
+    multiDomainEnabled: false,
+  });
+
+  if (target.app === "guest") {
+    const isGuestAllowedRedirect =
+      Boolean(safeRequestedRedirect) &&
+      !safeRequestedRedirect.startsWith("/admin") &&
+      !safeRequestedRedirect.startsWith("/tickets") &&
+      (!safeRequestedRedirect.startsWith("/host/") ||
+        safeRequestedRedirect.startsWith("/host/onboarding") ||
+        safeRequestedRedirect.startsWith("/host/pricing"));
+    return isGuestAllowedRedirect ? safeRequestedRedirect : "/";
+  }
+  return target.path;
 }

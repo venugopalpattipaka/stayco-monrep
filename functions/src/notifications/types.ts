@@ -27,6 +27,11 @@ export interface BookingNotificationContext {
   bookingReference: string;
   propertyName: string;
   propertyLocation?: string;
+  propertyPhone?: string;
+  propertyEmail?: string;
+  guestName?: string;
+  guestPhone?: string;
+  guestEmail?: string;
   unitName: string;
   checkIn: string;
   checkOut: string;
@@ -37,6 +42,7 @@ export interface BookingNotificationContext {
   paymentReference?: string;
   cancellationReason?: string;
   bookingDetailsUrl: string;
+  hostBookingDetailsUrl?: string;
   supportEmail: string;
   supportPhone?: string;
 }

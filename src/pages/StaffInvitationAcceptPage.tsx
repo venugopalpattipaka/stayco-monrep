@@ -5,6 +5,7 @@ import {
   getInvitationDetails,
   acceptInvitation,
 } from "@/services/propertyStaffService";
+import { navigateToApplication } from "@/services/sessionService";
 import { toast } from "sonner";
 import {
   Building2,
@@ -66,7 +67,9 @@ export function StaffInvitationAcceptPage() {
       }
       await user.getIdToken(true).catch(() => null);
       toast.success("Staff assignment accepted! Welcome to Property Operations.");
-      navigate("/host/dashboard", { replace: true });
+      await navigateToApplication("host", "/host/dashboard", (to) =>
+        navigate(to, { replace: true }),
+      );
     } catch (err: any) {
       toast.error(err.message || "Failed to accept staff assignment.");
     } finally {

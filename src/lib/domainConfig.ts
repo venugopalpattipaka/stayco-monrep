@@ -83,6 +83,16 @@ export function getAllowedOrigins(): Set<string> {
   return allowed;
 }
 
+export function isPinnedAppBuild(): boolean {
+  const envRole = import.meta.env?.VITE_APP_ROLE;
+  return (
+    envRole === "guest" ||
+    envRole === "host" ||
+    envRole === "admin" ||
+    envRole === "support"
+  );
+}
+
 export function getCurrentAppKey(): AppKey {
   const envRole = import.meta.env?.VITE_APP_ROLE;
   if (envRole === "guest" || envRole === "host" || envRole === "admin" || envRole === "support") {

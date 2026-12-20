@@ -19,6 +19,7 @@ vi.mock("@/lib/domainConfig", () => ({
     support: "https://stayo-staging-support.web.app",
   }),
   isMultiDomainRoutingEnabled: () => true,
+  isPinnedAppBuild: () => true,
 }));
 
 describe("portalLayoutHelpers", () => {

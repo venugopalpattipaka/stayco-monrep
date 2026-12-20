@@ -284,12 +284,18 @@ export async function verifyEmailOtp(email: string, code: string, routing?: OtpR
   if (!firebaseFunctions) throw new Error("Firebase Functions are not configured.");
   pendingOtpDestination = null;
   const resolvedRouting = resolveOtpRoutingPayload(routing);
-  const payload: { email: string; code: string } & OtpRoutingContext = {
+  const shouldDeferToken =
+    typeof window !== "undefined" &&
+    window.location.pathname === "/login" &&
+    !isNativePlatform() &&
+    isMultiDomainRoutingEnabled();
+  const payload: { email: string; code: string; deferLocalToken?: boolean } & OtpRoutingContext = {
     email: email.trim(),
     code: code.trim(),
     ...(resolvedRouting.requestedApp ? { requestedApp: resolvedRouting.requestedApp } : {}),
     ...(resolvedRouting.redirectPath ? { redirectPath: resolvedRouting.redirectPath } : {}),
     ...(resolvedRouting.currentOrigin ? { currentOrigin: resolvedRouting.currentOrigin } : {}),
+    ...(shouldDeferToken ? { deferLocalToken: true } : {}),
   };
   const result = await httpsCallable<
     typeof payload,
@@ -522,12 +528,18 @@ export async function confirmPhoneSignUp(
     pendingOtpDestination = null;
     const targetPhone = pendingMobileOtpPhone;
     const resolvedRouting = resolveOtpRoutingPayload(routing);
-    const payload: { phone: string; code: string } & OtpRoutingContext = {
+    const shouldDeferToken =
+      typeof window !== "undefined" &&
+      window.location.pathname === "/login" &&
+      !isNativePlatform() &&
+      isMultiDomainRoutingEnabled();
+    const payload: { phone: string; code: string; deferLocalToken?: boolean } & OtpRoutingContext = {
       phone: targetPhone,
       code: code.trim(),
       ...(resolvedRouting.requestedApp ? { requestedApp: resolvedRouting.requestedApp } : {}),
       ...(resolvedRouting.redirectPath ? { redirectPath: resolvedRouting.redirectPath } : {}),
       ...(resolvedRouting.currentOrigin ? { currentOrigin: resolvedRouting.currentOrigin } : {}),
+      ...(shouldDeferToken ? { deferLocalToken: true } : {}),
     };
     const result = await httpsCallable<
       typeof payload,

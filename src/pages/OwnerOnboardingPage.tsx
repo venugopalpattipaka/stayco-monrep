@@ -17,8 +17,9 @@ import {
 } from "@/services/subscriptionPlans";
 import type { SubscriptionPlanId, BillingCycle } from "@/types/subscription";
 import type { OwnerPropertyImage } from "@/types/firestore";
+import { navigateToApplication } from "@/services/sessionService";
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowRight,
   Check,
@@ -202,6 +203,7 @@ function Toggle({
 
 export function OwnerOnboardingPage() {
   const { user, roles, isConfigured } = useAuth();
+  const navigate = useNavigate();
   const [property, setProperty] = useState<PropertyApplication>(initialProperty);
   const [status, setStatus] = useState("");
   const [customAmenity, setCustomAmenity] = useState("");
@@ -423,12 +425,15 @@ export function OwnerOnboardingPage() {
             Manage your listings, availability, calendar, and hosting details from your workspace.
           </p>
           <div className="mt-5 flex flex-wrap gap-3">
-            <Link
-              className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] inline-flex rounded-xl bg-[#1b2e4b] px-5 py-2.5 text-xs font-bold !text-white hover:bg-slate-800 transition"
-              to="/host/dashboard"
+            <button
+              type="button"
+              onClick={() =>
+                void navigateToApplication("host", "/host/dashboard", (to) => navigate(to))
+              }
+              className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] inline-flex rounded-xl bg-[#1b2e4b] px-5 py-2.5 text-xs font-bold !text-white hover:bg-slate-800 transition cursor-pointer"
             >
               Open host dashboard
-            </Link>
+            </button>
             <button
               type="button"
               onClick={() => setSearchParams({ new: "1", plan: selectedPlanId, cycle: selectedBillingCycle })}

@@ -1,6 +1,6 @@
 import { useAuth } from "@/features/auth/AuthProvider";
 import { useHostWorkspace } from "@/features/auth/useHostWorkspace";
-import { getConfiguredAppOrigins, getCurrentAppKey } from "@/lib/domainConfig";
+import { getConfiguredAppOrigins, getCurrentAppKey, isPinnedAppBuild } from "@/lib/domainConfig";
 import { isStaffRole } from "@/lib/roles";
 import { isNativePlatform, openExternalUrl } from "@/platform";
 import { navigateToApplication, signOutAcrossApplications } from "@/services/sessionService";
@@ -31,19 +31,25 @@ type MobileAccountSheetProps = {
 };
 
 export function MobileAccountSheet({ open, onClose }: MobileAccountSheetProps) {
-  const { user, roles, permissions } = useAuth();
+  const { user, roles, authorizedApps } = useAuth();
   const hasHostWorkspace = useHostWorkspace();
   const isHost = roles.includes("owner") && !roles.some(isStaffRole);
   const isSupervisor = roles.includes("supervisor") && !isHost && !roles.some(isStaffRole);
-  const hasAdminAccess = roles.some(isStaffRole) && permissions.length > 0;
-  const showHostWorkspace = hasHostWorkspace && !hasAdminAccess;
+  const hasAdminAccess = (authorizedApps ?? []).includes("admin");
+  const hasSupportAccess = (authorizedApps ?? []).includes("support");
+  const showHostWorkspace = hasHostWorkspace && !hasAdminAccess && !hasSupportAccess;
   const currentApp = getCurrentAppKey();
-  const isIsolatedGuestApp = currentApp === "guest" && isNativePlatform();
+  const isPinnedNativeApp = isPinnedAppBuild();
+  const isIsolatedGuestApp = currentApp === "guest" && isPinnedNativeApp && isNativePlatform();
   const navigate = useNavigate();
 
-  const openPortalApp = (targetApp: "host" | "admin", fallbackPath: string) => {
+  const openPortalApp = (targetApp: "host" | "admin" | "support", fallbackPath: string) => {
     onClose();
-    if (isNativePlatform()) {
+    if (isNativePlatform() && isPinnedNativeApp) {
+      if (targetApp === currentApp) {
+        navigate(fallbackPath);
+        return;
+      }
       const targetUrl = `${getConfiguredAppOrigins()[targetApp]}${fallbackPath}`;
       void openExternalUrl(targetUrl);
       return;
@@ -183,16 +189,27 @@ export function MobileAccountSheet({ open, onClose }: MobileAccountSheetProps) {
               </div>
             </div>
           )
-        ) : hasAdminAccess ? (
-          <div className="mb-4 rounded-2xl border border-slate-200/80 bg-white p-3 shadow-xs">
-            <p className="px-2 pb-2 text-[11px] font-bold uppercase tracking-wider text-[var(--color-amber)]">
-              Administration
+        ) : hasAdminAccess || hasSupportAccess ? (
+          <div className="mb-4 rounded-2xl border border-slate-200/80 bg-white p-3 shadow-xs space-y-1">
+            <p className="px-2 pb-1 text-[11px] font-bold uppercase tracking-wider text-[var(--color-amber)]">
+              Staff Portals
             </p>
-            <SheetRow
-              icon={ShieldCheck}
-              label="Admin Console"
-              onClick={() => openPortalApp("admin", "/admin")}
-            />
+            {hasAdminAccess ? (
+              <SheetRow
+                icon={ShieldCheck}
+                label="Admin Console"
+                onClick={() => openPortalApp("admin", "/admin")}
+              />
+            ) : null}
+            {hasSupportAccess ? (
+              <SheetRow
+                icon={HelpCircle}
+                label="Support Desk"
+                onClick={() =>
+                  openPortalApp("support", isPinnedNativeApp ? "/tickets" : "/admin/support")
+                }
+              />
+            ) : null}
           </div>
         ) : (
           <button

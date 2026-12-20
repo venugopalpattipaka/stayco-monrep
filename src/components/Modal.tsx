@@ -103,7 +103,7 @@ export function Modal({
 
   const modalContent = (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[rgba(10,18,35,0.6)] p-2 sm:p-4 backdrop-blur-xs overscroll-contain"
+      className="fixed inset-0 z-[80] flex items-center justify-center bg-[rgba(10,18,35,0.6)] p-2 sm:p-4 backdrop-blur-xs overscroll-contain"
       role="presentation"
       onClick={() => {
         if (closeOnBackdrop) onClose();

@@ -476,14 +476,14 @@ export function OwnerBookingsPage() {
                   onClick={() =>
                     setStatusFilter(
                       tab.id as
-                        | "all"
-                        | "requested"
-                        | "payment_pending"
-                        | "confirmed"
-                        | "checked_in"
-                        | "completed"
-                        | "cancelled"
-                        | "expired",
+                      | "all"
+                      | "requested"
+                      | "payment_pending"
+                      | "confirmed"
+                      | "checked_in"
+                      | "completed"
+                      | "cancelled"
+                      | "expired",
                     )
                   }
                   className={`flex shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 transition-all cursor-pointer ${active
@@ -811,14 +811,14 @@ export function OwnerBookingsPage() {
 
                       {/* Right: Message Guest & Link to full details */}
                       <div className="flex items-center gap-2">
-                        <button
+                        {/* <button
                           type="button"
                           onClick={() => setActiveChatBooking(booking)}
                           className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 transition active:scale-98 cursor-pointer"
                         >
                           <MessageSquare className="h-3.5 w-3.5 text-blue-600" />
                           <span>Message Guest</span>
-                        </button>
+                        </button> */}
                         {isSupervisor ? (
                           <button
                             type="button"
@@ -1100,33 +1100,33 @@ export function OwnerBookingsPage() {
                 selectedSupervisorBooking.specialRequests ||
                 (selectedSupervisorBooking.selectedAddOns &&
                   selectedSupervisorBooking.selectedAddOns.length > 0)) && (
-                <div className="space-y-1.5 rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-slate-800">
-                  {selectedSupervisorBooking.estimatedArrivalTime && (
-                    <p>
-                      <span className="font-semibold text-amber-900">Estimated Arrival:</span>{" "}
-                      {selectedSupervisorBooking.estimatedArrivalTime}
-                    </p>
-                  )}
-                  {selectedSupervisorBooking.selectedAddOns &&
-                    selectedSupervisorBooking.selectedAddOns.length > 0 && (
+                  <div className="space-y-1.5 rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-slate-800">
+                    {selectedSupervisorBooking.estimatedArrivalTime && (
                       <p>
-                        <span className="font-semibold text-amber-900">Add-ons:</span>{" "}
-                        {selectedSupervisorBooking.selectedAddOns
-                          .map((a) => `${a.title}${a.quantity > 1 ? ` × ${a.quantity}` : ""}`)
-                          .join(", ")}
+                        <span className="font-semibold text-amber-900">Estimated Arrival:</span>{" "}
+                        {selectedSupervisorBooking.estimatedArrivalTime}
                       </p>
                     )}
-                  {selectedSupervisorBooking.specialRequests && (
-                    <p>
-                      <span className="font-semibold text-amber-900">Special Requests:</span>{" "}
-                      {selectedSupervisorBooking.specialRequests}
-                    </p>
-                  )}
-                </div>
-              )}
+                    {selectedSupervisorBooking.selectedAddOns &&
+                      selectedSupervisorBooking.selectedAddOns.length > 0 && (
+                        <p>
+                          <span className="font-semibold text-amber-900">Add-ons:</span>{" "}
+                          {selectedSupervisorBooking.selectedAddOns
+                            .map((a) => `${a.title}${a.quantity > 1 ? ` × ${a.quantity}` : ""}`)
+                            .join(", ")}
+                        </p>
+                      )}
+                    {selectedSupervisorBooking.specialRequests && (
+                      <p>
+                        <span className="font-semibold text-amber-900">Special Requests:</span>{" "}
+                        {selectedSupervisorBooking.specialRequests}
+                      </p>
+                    )}
+                  </div>
+                )}
 
               <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-3">
-                <button
+                {/* <button
                   type="button"
                   onClick={() => {
                     const target = selectedSupervisorBooking;
@@ -1137,7 +1137,7 @@ export function OwnerBookingsPage() {
                 >
                   <MessageSquare className="h-3.5 w-3.5 text-blue-600" />
                   <span>Message Guest</span>
-                </button>
+                </button> */}
                 <button
                   type="button"
                   onClick={() => setSelectedSupervisorBooking(null)}

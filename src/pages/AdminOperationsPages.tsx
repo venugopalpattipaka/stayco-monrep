@@ -1382,6 +1382,7 @@ function FinanceTable({
 
   function downloadFinanceCsv() {
     if (!rows.length) return;
+    const includeCommissionCols = summary.commission > 0;
     const headers = [
       "Transaction ID",
       "Created IST",
@@ -1397,8 +1398,7 @@ function FinanceTable({
       "Guest Email",
       "Guest Phone",
       "Gross Amount (INR)",
-      "Commission %",
-      "Platform Fee (INR)",
+      ...(includeCommissionCols ? ["Commission %", "Platform Fee (INR)"] : []),
       "Host Net (INR)",
       refund ? "Refund Status" : "Payment Status",
       "Booking Status",
@@ -1421,8 +1421,7 @@ function FinanceTable({
       row.guestEmail ?? "",
       row.guestPhone ?? "",
       row.amountRupees ?? 0,
-      row.commissionPercent ?? "",
-      row.commissionAmount ?? "",
+      ...(includeCommissionCols ? [row.commissionPercent ?? "", row.commissionAmount ?? ""] : []),
       row.hostNetAmount ?? "",
       refund ? row.status : row.paymentStatus,
       row.bookingStatus ?? "",

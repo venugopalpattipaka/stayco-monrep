@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { authorizedAppsForRoles, sanitizeRedirectPath } from "./domainConfig";
-import { resolvePostLoginTarget } from "./postLoginRouting";
+import { resolveNativeAppPath, resolvePostLoginTarget } from "./postLoginRouting";
 
 const origins = {
   guest: "https://stayco.app",
@@ -106,5 +106,77 @@ describe("postLoginRouting", () => {
     expect(host.isCrossOrigin).toBe(false);
     expect(host.path).toBe("/host/dashboard");
     expect(host.origin).toBe("https://stayco.app");
+  });
+
+  it("routes all roles accurately inside the unified StayCo mobile APK", () => {
+    expect(
+      resolveNativeAppPath({
+        pinnedApp: null,
+        requestedRedirect: null,
+        roles: ["guest"],
+      }),
+    ).toBe("/");
+
+    expect(
+      resolveNativeAppPath({
+        pinnedApp: null,
+        requestedRedirect: null,
+        roles: ["owner", "guest"],
+      }),
+    ).toBe("/host/dashboard");
+
+    expect(
+      resolveNativeAppPath({
+        pinnedApp: null,
+        requestedRedirect: null,
+        roles: ["supervisor", "guest"],
+      }),
+    ).toBe("/host/dashboard");
+
+    expect(
+      resolveNativeAppPath({
+        pinnedApp: null,
+        requestedRedirect: null,
+        roles: ["support_agent"],
+      }),
+    ).toBe("/admin/support");
+
+    expect(
+      resolveNativeAppPath({
+        pinnedApp: null,
+        requestedRedirect: null,
+        roles: ["super_admin"],
+      }),
+    ).toBe("/admin");
+
+    expect(
+      resolveNativeAppPath({
+        pinnedApp: null,
+        requestedRedirect: "/admin/payouts",
+        roles: ["guest"],
+      }),
+    ).toBe("/");
+  });
+
+  it("preserves /booking/:id redirect when host opens a booking confirmation link", () => {
+    const hostBookingTarget = resolvePostLoginTarget({
+      requestedRedirect: "/booking/b_123",
+      requestedApp: "host",
+      roles: ["owner", "guest"],
+      appOrigins: origins,
+      currentOrigin: origins.guest,
+      multiDomainEnabled: true,
+    });
+    expect(hostBookingTarget.app).toBe("host");
+    expect(hostBookingTarget.url).toBe("https://host.stayco.app/booking/b_123");
+    expect(hostBookingTarget.isCrossOrigin).toBe(true);
+
+    expect(
+      resolveNativeAppPath({
+        pinnedApp: "host",
+        requestedRedirect: "/booking/b_123",
+        roles: ["owner"],
+      }),
+    ).toBe("/booking/b_123");
   });
 });

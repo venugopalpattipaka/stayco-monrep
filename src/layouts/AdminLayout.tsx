@@ -124,7 +124,7 @@ export function AdminLayout({ children }: { children: ReactNode }) {
   return (
     <div className="h-app-shell flex flex-col overflow-hidden bg-slate-50 text-slate-900 antialiased">
       {/* Top Navigation Bar */}
-      <header className="safe-area-top min-h-16 shrink-0 z-40 flex w-full items-center justify-between border-b border-slate-200 bg-white/95 px-4 backdrop-blur-md lg:px-6">
+      <header className="safe-area-top relative min-h-16 shrink-0 z-50 flex w-full items-center justify-between border-b border-slate-200 bg-white/95 px-4 backdrop-blur-md lg:px-6">
         <div className="flex shrink-0 items-center gap-2 sm:gap-3">
           {/* Mobile menu trigger */}
           <button
@@ -196,7 +196,7 @@ export function AdminLayout({ children }: { children: ReactNode }) {
 
           {/* Quick Search Dropdown */}
           {searchOpen && searchQuery.trim() && (
-            <div className="absolute left-0 right-0 top-full z-50 mt-1 max-h-72 overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 shadow-xl">
+            <div className="absolute left-0 right-0 top-full z-[70] mt-1 max-h-72 overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 shadow-xl">
               {searchResults.length ? (
                 searchResults.map((item) => {
                   const Icon = item.icon;
@@ -290,7 +290,7 @@ export function AdminLayout({ children }: { children: ReactNode }) {
               <div
                 role="menu"
                 aria-label="Account menu"
-                className="absolute right-0 top-[calc(100%+0.5rem)] z-50 w-56 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl transition-all"
+                className="absolute right-0 top-[calc(100%+0.5rem)] z-[70] w-56 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl transition-all"
               >
                 <div className="border-b border-slate-100 px-3 py-2 sm:hidden">
                   <p className="truncate text-xs font-semibold text-slate-900">
@@ -390,7 +390,7 @@ export function AdminLayout({ children }: { children: ReactNode }) {
           <div
             onClick={() => setOpen(false)}
             aria-hidden="true"
-            className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-xs transition-opacity lg:hidden"
+            className="fixed inset-0 z-[65] bg-slate-900/40 backdrop-blur-xs transition-opacity lg:hidden"
           />
         )}
 
@@ -398,7 +398,7 @@ export function AdminLayout({ children }: { children: ReactNode }) {
         <aside
           className={`${
             open
-              ? "fixed inset-y-0 left-0 z-50 w-72 transform transition-transform duration-200 ease-in-out"
+              ? "fixed inset-y-0 left-0 z-[70] w-72 transform transition-transform duration-200 ease-in-out"
               : "hidden"
           } flex flex-col border-r border-slate-200 bg-white shadow-xl lg:flex lg:h-full lg:w-64 lg:shrink-0 lg:shadow-none overflow-y-auto overscroll-contain`}
         >

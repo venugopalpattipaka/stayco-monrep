@@ -1295,11 +1295,10 @@ function renderCompactStep(
     return (
       <section className="space-y-4">
         <h3 className="text-base font-semibold text-slate-900">Pricing and booking</h3>
-        <div className={`grid gap-3 sm:grid-cols-2 ${adminMode ? "lg:grid-cols-4" : "lg:grid-cols-3"}`}>
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {input("basePrice", "Base price/night", "number")}
           {input("cleaningFee", "Cleaning fee", "number")}
           {input("taxPercent", "GST (%)", "number", !adminMode)}
-          {adminMode ? input("serviceFeePercent", "Service fee (%)", "number") : null}
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <FormField id="compact-booking-mode" label="Booking mode">
@@ -1427,11 +1426,9 @@ function renderCompactStep(
     return (
       <section className="space-y-4">
         <h2 className="font-display text-2xl text-slate-900">Pricing and booking</h2>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-3 sm:grid-cols-2">
           {input("basePrice", "Base price/night", "number")}
           {input("cleaningFee", "Cleaning fee", "number")}
-          {input("serviceFee", "Additional fee amount", "number")}
-          {input("serviceFeePercent", "Service fee (%)", "number")}
         </div>
         <div className="grid gap-3 sm:grid-cols-2">
           <FormField id="compact-booking-mode" label="Booking mode">
@@ -1714,10 +1711,9 @@ function renderStep(
     );
   if (step === 10)
     return (
-      <div className="grid gap-4 sm:grid-cols-3">
-        {input("basePrice", "Base price/night", "number")}{" "}
-        {input("cleaningFee", "Cleaning fee", "number")}{" "}
-        {input("serviceFee", "Additional fee amount", "number")}
+      <div className="grid gap-4 sm:grid-cols-2">
+        {input("basePrice", "Base price/night", "number")}
+        {input("cleaningFee", "Cleaning fee", "number")}
       </div>
     );
   if (step === 11) return input("minimumStay", "Minimum nights", "number");

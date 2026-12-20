@@ -43,7 +43,7 @@ export function Header() {
   return (
     <header
       ref={headerRef}
-      className="safe-area-top sticky top-0 z-40 border-b border-black/5 bg-white/95 backdrop-blur"
+      className="safe-area-top sticky top-0 z-50 border-b border-black/5 bg-white/95 backdrop-blur"
     >
       <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-6 px-4 sm:px-6">
         <NavLink
@@ -313,16 +313,25 @@ export function Header() {
                   ))
                 ) : (
                   <>
-                    <NavLink
-                      to={isHost ? "/host/dashboard" : "/account/profile"}
-                      onClick={() => setMobileMenuOpen(false)}
-                      className="focus-ring rounded-xl px-4 py-3 text-sm font-semibold text-[var(--color-navy)] hover:bg-[var(--color-surface)]"
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMobileMenuOpen(false);
+                        if (isHost) {
+                          void navigateToApplication("host", "/host/dashboard", (to) =>
+                            navigate(to),
+                          );
+                        } else {
+                          navigate("/account/profile");
+                        }
+                      }}
+                      className="focus-ring rounded-xl px-4 py-3 text-left text-sm font-semibold text-[var(--color-navy)] hover:bg-[var(--color-surface)]"
                     >
                       {user.displayName?.trim() ||
                         (typeof window !== "undefined" &&
                           sessionStorage.getItem("stayco_staff_name")) ||
                         (isHost ? "Host Partner" : "My Account")}
-                    </NavLink>
+                    </button>
                     {isSupervisor ? (
                       <button
                         type="button"

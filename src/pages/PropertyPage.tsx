@@ -1243,6 +1243,7 @@ export function PropertyPage() {
                   previewUnits={property.units}
                   weekendPremium={property.weekendPremium}
                   serviceFeePercent={property.serviceFeePercent}
+                  taxPercent={property.taxPercent}
                   bookingEnabled={
                     property.individualUnitBookingEnabled === true ||
                     property.inventoryVersion === 2

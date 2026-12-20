@@ -1,5 +1,5 @@
 import { useAuth } from "@/features/auth/AuthProvider";
-import { getConfiguredAppOrigins, getCurrentAppKey } from "@/lib/domainConfig";
+import { getConfiguredAppOrigins, getCurrentAppKey, isMultiDomainRoutingEnabled, isPinnedAppBuild, type AppKey } from "@/lib/domainConfig";
 import { isStaffRole } from "@/lib/roles";
 import { navigateToApplication, signOutAcrossApplications } from "@/services/sessionService";
 import { NotificationCenter } from "@/components/NotificationCenter";
@@ -159,16 +159,46 @@ export function OwnerShell({
 
   const isStaff = roles.some(isStaffRole);
   const currentApp = getCurrentAppKey();
+  const pinnedNativeApp = isPinnedAppBuild();
   const isSupervisorWorkspace = location.pathname.startsWith("/supervisor");
 
-  const openGuestOrAdminPath = (targetApp: "guest" | "admin", targetPath: string) => {
+  const targetAppForPath = (targetPath: string): AppKey => {
+    if (targetPath.startsWith("/admin")) return "admin";
+    if (
+      (targetPath.startsWith("/host/") &&
+        !targetPath.startsWith("/host/onboarding") &&
+        !targetPath.startsWith("/host/pricing")) ||
+      targetPath.startsWith("/supervisor/")
+    ) {
+      return "host";
+    }
+    return "guest";
+  };
+
+  const openGuestOrAdminPath = (targetApp: AppKey, targetPath: string) => {
     setMobileMenuOpen(false);
     setAccountMenuOpen(false);
-    if (isNativePlatform() && currentApp === "host") {
+    setSearchOpen(false);
+    if (isNativePlatform() && pinnedNativeApp && targetApp !== currentApp) {
       void openExternalUrl(`${getConfiguredAppOrigins()[targetApp]}${targetPath}`);
       return;
     }
     void navigateToApplication(targetApp, targetPath, (to) => navigate(to));
+  };
+
+  const openPortalPath = (targetPath: string) => {
+    const targetApp = targetAppForPath(targetPath);
+    if (
+      targetApp !== currentApp &&
+      (isNativePlatform() ? Boolean(pinnedNativeApp) : isMultiDomainRoutingEnabled())
+    ) {
+      openGuestOrAdminPath(targetApp, targetPath);
+      return;
+    }
+    setMobileMenuOpen(false);
+    setAccountMenuOpen(false);
+    setSearchOpen(false);
+    navigate(targetPath);
   };
   const [hasSupervisorAssignment, setHasSupervisorAssignment] = useState(false);
   const [supervisorName, setSupervisorName] = useState("");
@@ -294,9 +324,9 @@ export function OwnerShell({
   return (
     <div className="h-app-shell flex flex-col overflow-hidden bg-slate-50 text-slate-900 antialiased">
       {/* Top Navigation Bar */}
-      <header className="safe-area-top min-h-16 shrink-0 z-40 flex w-full items-center justify-between gap-1.5 overflow-hidden border-b border-slate-200 bg-white/95 px-2.5 backdrop-blur-md sm:gap-2 sm:px-4 lg:px-6">
+      <header className="safe-area-top relative min-h-16 shrink-0 z-50 flex w-full items-center justify-between gap-1.5 border-b border-slate-200 bg-white/95 px-2.5 backdrop-blur-md sm:gap-2 sm:px-4 lg:px-6">
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
-          {isNativePlatform() && currentApp !== "host" ? (
+          {isNativePlatform() && (!pinnedNativeApp || currentApp !== "host") ? (
             <Link
               to="/"
               aria-label="Back to StayCo Home"
@@ -316,9 +346,10 @@ export function OwnerShell({
           </button>
 
           {/* Logo */}
-          <Link
-            to={isHost || isSupervisor ? "/host/dashboard" : "/account/profile"}
-            className="flex shrink-0 items-center gap-2 transition hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded-lg p-0.5 sm:gap-2.5 sm:p-1"
+          <button
+            type="button"
+            onClick={() => openPortalPath(isHost || isSupervisor ? "/host/dashboard" : "/account/profile")}
+            className="flex shrink-0 items-center gap-2 text-left transition hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded-lg p-0.5 sm:gap-2.5 sm:p-1 cursor-pointer"
           >
             <img
               src="/brand/StayCo-no-tagline.svg"
@@ -333,7 +364,7 @@ export function OwnerShell({
                 {isHost ? "Partner Portal" : isSupervisor ? "Operations Portal" : "Guest Portal"}
               </span>
             </div>
-          </Link>
+          </button>
         </div>
 
         {/* Global Host Search / Quick Jump */}
@@ -371,7 +402,7 @@ export function OwnerShell({
 
           {/* Quick Search Dropdown */}
           {searchOpen && searchQuery.trim() && (
-            <div className="absolute left-0 right-0 top-full z-50 mt-1 max-h-72 overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 shadow-xl">
+            <div className="absolute left-0 right-0 top-full z-[70] mt-1 max-h-72 overflow-y-auto rounded-xl border border-slate-200 bg-white p-2 shadow-xl">
               {searchResults.length ? (
                 searchResults.map((item) => {
                   const Icon = item.icon;
@@ -380,8 +411,7 @@ export function OwnerShell({
                       key={item.to}
                       type="button"
                       onClick={() => {
-                        navigate(item.to);
-                        setSearchOpen(false);
+                        openPortalPath(item.to);
                         setSearchQuery("");
                       }}
                       className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-xs font-medium text-slate-700 transition hover:bg-slate-50 hover:text-[#1b2e4b]"
@@ -405,23 +435,25 @@ export function OwnerShell({
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
           {/* Add property / Become a Host CTA */}
           {isHost ? (
-            <Link
-              to="/host/properties/new"
-              className="inline-flex min-h-[36px] shrink-0 whitespace-nowrap items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-3 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-[#243d64] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] sm:px-3.5"
+            <button
+              type="button"
+              onClick={() => openPortalPath("/host/properties/new")}
+              className="inline-flex min-h-[36px] shrink-0 whitespace-nowrap items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-3 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-[#243d64] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] sm:px-3.5 cursor-pointer"
             >
               <Plus className="h-3.5 w-3.5 shrink-0" />
               <span className="hidden sm:inline">Add property</span>
               <span className="sm:hidden">Add</span>
-            </Link>
+            </button>
           ) : !isSupervisor ? (
-            <Link
-              to="/host/onboarding"
-              className="inline-flex min-h-[36px] shrink-0 whitespace-nowrap items-center gap-1.5 rounded-xl bg-amber-500 px-3 py-2 text-xs font-bold text-slate-950 shadow-xs transition hover:bg-amber-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] sm:px-3.5"
+            <button
+              type="button"
+              onClick={() => openPortalPath("/host/onboarding")}
+              className="inline-flex min-h-[36px] shrink-0 whitespace-nowrap items-center gap-1.5 rounded-xl bg-amber-500 px-3 py-2 text-xs font-bold text-slate-950 shadow-xs transition hover:bg-amber-400 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] sm:px-3.5 cursor-pointer"
             >
               <Sparkles className="h-3.5 w-3.5 shrink-0" />
               <span className="hidden sm:inline">Become a Host</span>
               <span className="sm:hidden">Host</span>
-            </Link>
+            </button>
           ) : null}
 
           {/* Storefront Link */}
@@ -499,7 +531,7 @@ export function OwnerShell({
               <div
                 role="menu"
                 aria-label="Host account menu"
-                className="absolute right-0 top-[calc(100%+0.5rem)] z-50 w-56 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl transition-all"
+                className="absolute right-0 top-[calc(100%+0.5rem)] z-[70] w-56 rounded-2xl border border-slate-200 bg-white p-1.5 shadow-xl transition-all"
               >
                 <div className="border-b border-slate-100 px-3 py-2 sm:hidden">
                   <p className="truncate text-xs font-semibold text-slate-900">{userDisplayName}</p>
@@ -545,15 +577,15 @@ export function OwnerShell({
                     <span>Personal Bookings</span>
                   </button>
                   {isSupervisor && (
-                    <Link
-                      to="/host/dashboard"
+                    <button
+                      type="button"
                       role="menuitem"
-                      onClick={() => setAccountMenuOpen(false)}
-                      className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-medium text-blue-700 transition hover:bg-blue-50"
+                      onClick={() => openPortalPath("/host/dashboard")}
+                      className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-blue-700 transition hover:bg-blue-50 cursor-pointer"
                     >
                       <LayoutDashboard className="h-4 w-4 text-blue-600" />
                       <span>Supervisor Dashboard</span>
-                    </Link>
+                    </button>
                   )}
                   {isStaff && (
                     <button
@@ -595,7 +627,7 @@ export function OwnerShell({
           <div
             onClick={() => setMobileMenuOpen(false)}
             aria-hidden="true"
-            className="fixed inset-0 z-40 bg-slate-900/40 backdrop-blur-xs transition-opacity lg:hidden"
+            className="fixed inset-0 z-[65] bg-slate-900/40 backdrop-blur-xs transition-opacity lg:hidden"
           />
         )}
 
@@ -603,7 +635,7 @@ export function OwnerShell({
         <aside
           className={`${
             mobileMenuOpen
-              ? "fixed inset-y-0 left-0 z-50 w-72 transform transition-transform duration-200 ease-in-out"
+              ? "fixed inset-y-0 left-0 z-[70] w-72 transform transition-transform duration-200 ease-in-out"
               : "hidden"
           } flex flex-col border-r border-slate-200 bg-white shadow-xl lg:flex lg:h-full lg:w-64 lg:shrink-0 lg:shadow-none overflow-y-auto overscroll-contain`}
         >
@@ -655,11 +687,13 @@ export function OwnerShell({
                         ? currentFull === item.to
                         : location.pathname === item.to;
 
+                      const targetApp = targetAppForPath(item.to);
                       const isCrossAppItem =
-                        currentApp === "host" &&
-                        (item.to.startsWith("/account") || item.to.startsWith("/admin"));
+                        targetApp !== currentApp &&
+                        (isNativePlatform()
+                          ? Boolean(pinnedNativeApp)
+                          : isMultiDomainRoutingEnabled());
                       if (isCrossAppItem) {
-                        const targetApp = item.to.startsWith("/admin") ? "admin" : "guest";
                         return (
                           <button
                             key={item.to}
@@ -769,18 +803,15 @@ export function OwnerShell({
               aria-label="Breadcrumb"
               className="flex items-center gap-1.5 text-xs text-slate-500"
             >
-              <Link
-                to={
-                  isHost
-                    ? "/host/dashboard"
-                    : isSupervisor
-                      ? "/supervisor/operations"
-                      : "/account/profile"
+              <button
+                type="button"
+                onClick={() =>
+                  openPortalPath(isHost || isSupervisor ? "/host/dashboard" : "/account/profile")
                 }
-                className="font-medium hover:text-[#1b2e4b] transition focus:outline-none focus-visible:ring-1 focus-visible:ring-[#1b2e4b] rounded"
+                className="font-medium hover:text-[#1b2e4b] transition focus:outline-none focus-visible:ring-1 focus-visible:ring-[#1b2e4b] rounded cursor-pointer"
               >
                 {isHost ? "Host Portal" : isSupervisor ? "Operations Portal" : "Account Portal"}
-              </Link>
+              </button>
               <ChevronRight className="h-3 w-3 text-slate-300" />
               <span className="capitalize text-slate-800 font-semibold">{title}</span>
             </nav>

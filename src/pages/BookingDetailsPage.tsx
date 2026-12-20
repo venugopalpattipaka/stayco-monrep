@@ -12,7 +12,7 @@ import {
 } from "@/lib/domainConfig";
 import { doc, getDoc, getDocFromCache, onSnapshot } from "firebase/firestore";
 import { lazy, Suspense, useEffect, useState } from "react";
-import { Link, useLocation, useParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useParams } from "react-router-dom";
 import { ArrowLeft, Check, Download, MessageSquare, Printer, Receipt, Star } from "lucide-react";
 import { checkBookingHasReview } from "@/services/reviewService";
 import { publicPropertyRepository } from "@/services/propertyService";
@@ -114,7 +114,7 @@ type BookingProperty = {
 export function BookingDetailsPage() {
   const { bookingId = "" } = useParams();
   const pageLocation = useLocation();
-  const { user } = useAuth();
+  const { user, isLoading: authLoading } = useAuth();
   const isHostPortal = getCurrentAppKey() === "host";
   const bookingsListPath = isHostPortal ? "/host/bookings" : "/account/bookings";
   const [booking, setBooking] = useState<BookingView | null | undefined>(undefined);
@@ -132,7 +132,8 @@ export function BookingDetailsPage() {
   }, [bookingId, user?.uid, booking?.status]);
 
   useEffect(() => {
-    if (!firestore || !bookingId) return;
+    if (!firestore || !bookingId || authLoading || !user?.uid) return;
+    setBooking(undefined);
 
     // Fast-path: Synchronous / instant resolution from local cache (0-50ms)
     getDocFromCache(doc(firestore, "bookings", bookingId))
@@ -153,7 +154,7 @@ export function BookingDetailsPage() {
         ),
       () => setBooking(null),
     );
-  }, [bookingId]);
+  }, [bookingId, authLoading, user?.uid]);
 
   useEffect(() => {
     if (!booking?.propertyId) return;
@@ -184,30 +185,32 @@ export function BookingDetailsPage() {
 
   useEffect(() => {
     if (!firestore || !bookingId || booking?.status !== "confirmed") return;
+    if (booking?.guestId && user?.uid && booking.guestId !== user.uid) return;
     getDocFromCache(doc(firestore, "bookingCheckInCodes", bookingId))
       .then((snapshot) => {
         if (snapshot.exists()) {
           setCheckInCode(String(snapshot.data().code ?? ""));
         }
       })
-      .catch(() => {});
+      .catch(() => { });
 
     void getDoc(doc(firestore, "bookingCheckInCodes", bookingId))
       .then((snapshot) => {
         setCheckInCode(snapshot.exists() ? String(snapshot.data().code ?? "") : null);
       })
       .catch(() => setCheckInCode(null));
-  }, [bookingId, booking?.status]);
+  }, [bookingId, booking?.status, booking?.guestId, user?.uid]);
 
-  if (!user)
+  if (authLoading)
     return (
-      <section className="mx-auto max-w-xl px-4 py-8">
-        <ErrorState
-          title="Sign in to view this booking"
-          description="Booking details are private to the guest and host."
-        />
+      <section className="mx-auto max-w-5xl px-4 py-6">
+        <LoadingSkeleton className="h-100" />
       </section>
     );
+  if (!user) {
+    const returnTo = `${pageLocation.pathname}${pageLocation.search}${pageLocation.hash}`;
+    return <Navigate to={`/login?redirect=${encodeURIComponent(returnTo)}`} replace />;
+  }
   if (booking === undefined)
     return (
       <section className="mx-auto max-w-5xl px-4 py-6">
@@ -249,17 +252,17 @@ export function BookingDetailsPage() {
   const unitNames = (booking.unitName ?? "Individual unit").split(",").map((name) => name.trim());
   const unitRows = booking.unitSelections?.length
     ? booking.unitSelections.map((selection, index) => ({
-        name: selection.unitName ?? unitNames[index] ?? `Unit ${index + 1}`,
-        unitId: selection.unitId ?? "—",
-        unitTypeId: selection.unitTypeId ?? "—",
-        quantity: selection.quantity ?? 1,
-      }))
+      name: selection.unitName ?? unitNames[index] ?? `Unit ${index + 1}`,
+      unitId: selection.unitId ?? "—",
+      unitTypeId: selection.unitTypeId ?? "—",
+      quantity: selection.quantity ?? 1,
+    }))
     : [{
-        name: unitNames[0],
-        unitId: booking.unitId ?? "—",
-        unitTypeId: booking.unitTypeId ?? "—",
-        quantity: booking.quantity ?? 1,
-      }];
+      name: unitNames[0],
+      unitId: booking.unitId ?? "—",
+      unitTypeId: booking.unitTypeId ?? "—",
+      quantity: booking.quantity ?? 1,
+    }];
   const unitCount = unitRows.reduce((sum, unit) => sum + unit.quantity, 0);
   const accommodationAmount = booking.quote?.accommodation ?? booking.totalAmount;
   const gstAmount = booking.quote?.taxes ?? 0;
@@ -314,14 +317,14 @@ export function BookingDetailsPage() {
   const navPaymentState = (pageLocation.state as { paymentStatus?: string } | null)?.paymentStatus;
   const isPayable = Boolean(
     user &&
-      booking &&
-      booking.guestId === user.uid &&
-      !booking.razorpayPaymentId &&
-      booking.paymentStatus !== "paid" &&
-      !holdExpired &&
-      (booking.status === "owner_accepted" ||
-        booking.status === "payment_pending" ||
-        (booking.status === "payment_processing" && navPaymentState !== "payment_processing")),
+    booking &&
+    booking.guestId === user.uid &&
+    !booking.razorpayPaymentId &&
+    booking.paymentStatus !== "paid" &&
+    !holdExpired &&
+    (booking.status === "owner_accepted" ||
+      booking.status === "payment_pending" ||
+      (booking.status === "payment_processing" && navPaymentState !== "payment_processing")),
   );
 
   async function handlePayNow() {
@@ -408,17 +411,17 @@ export function BookingDetailsPage() {
         </Suspense>
       ) : (
         <>
-      {/* Top Action Bar: Back Link + Download & Print buttons */}
-      <div className="booking-print-hide mb-4 flex flex-wrap items-center justify-between gap-3">
-        <Link
-          to={bookingsListPath}
-          className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--color-navy)] hover:text-[#243d64] hover:underline"
-        >
-          <ArrowLeft className="size-4" aria-hidden="true" />
-          <span>All bookings</span>
-        </Link>
-        <div className="flex items-center gap-2">
-          <button
+          {/* Top Action Bar: Back Link + Download & Print buttons */}
+          <div className="booking-print-hide mb-4 flex flex-wrap items-center justify-between gap-3">
+            <Link
+              to={bookingsListPath}
+              className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--color-navy)] hover:text-[#243d64] hover:underline"
+            >
+              <ArrowLeft className="size-4" aria-hidden="true" />
+              <span>All bookings</span>
+            </Link>
+            <div className="flex items-center gap-2">
+              {/* <button
             type="button"
             onClick={() => setChatOpen(true)}
             className="focus-ring inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs sm:text-sm font-bold text-blue-900 shadow-2xs hover:bg-blue-100 transition active:scale-98 cursor-pointer"
@@ -426,240 +429,240 @@ export function BookingDetailsPage() {
           >
             <MessageSquare className="size-4 text-blue-700" aria-hidden="true" />
             <span>{isHostPortal ? "Message Guest" : "Message Host"}</span>
-          </button>
-          {isInvoiceAvailable ? (
-            <Link
-              to={`/booking-invoice?bookingId=${booking.id}`}
-              className="focus-ring inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 transition active:scale-98 cursor-pointer"
-              title="View and print official GST tax invoice"
-            >
-              <Receipt className="size-4 text-slate-500" aria-hidden="true" />
-              <span>Tax Invoice</span>
-            </Link>
-          ) : null}
-          <button
-            type="button"
-            onClick={handlePrint}
-            className="focus-ring inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 transition active:scale-98 cursor-pointer"
-            title="Print booking document"
-          >
-            <Printer className="size-4 text-slate-500" aria-hidden="true" />
-            <span>Print</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleDownload}
-            className="focus-ring inline-flex items-center gap-2 rounded-xl bg-[var(--color-navy)] px-4 py-2 text-xs sm:text-sm font-semibold text-white shadow-xs hover:bg-[#243d64] transition active:scale-98 cursor-pointer"
-            title="Save as PDF"
-          >
-            <Download className="size-4" aria-hidden="true" />
-            <span>Download PDF</span>
-          </button>
-          {booking.status === "confirmed" ? (
-            <button
-              type="button"
-              onClick={() => setCancelModalOpen(true)}
-              className="focus-ring inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs sm:text-sm font-semibold text-rose-700 shadow-2xs hover:bg-rose-100 transition active:scale-98 cursor-pointer"
-              title="Cancel your reservation with transparent refund preview"
-            >
-              <span>Cancel</span>
-            </button>
-          ) : null}
-        </div>
-      </div>
-      <article className="booking-document-card">
-        <header className="booking-document-header">
-          <div className="booking-document-brand">StayCo</div>
-          <div className="text-right">
-            <h1 aria-label="Booking Confirmation">
-              {booking.status === "confirmed"
-                ? "Booking Confirmation"
-                : booking.status === "refund_pending"
-                  ? "Refund Pending"
-                  : booking.status === "refunded"
-                    ? "Booking Refunded"
-                    : booking.status === "payment_processing"
-                      ? "Verifying Payment..."
-                      : booking.status === "payment_failed"
-                        ? "Payment Failed"
-                        : booking.status === "cancelled"
-                          ? "Booking Cancelled"
-                          : "Booking Details"}
-            </h1>
-            <p>CONFIRMATION NUMBER: <strong>{booking.bookingReference || booking.id}</strong></p>
-            {checkInCode && booking.status === "confirmed" ? <p>CHECK-IN CODE: <strong>{checkInCode}</strong></p> : null}
-          </div>
-        </header>
-        {booking.status === "refund_pending" && (
-          <div className="mx-4 my-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-900 sm:mx-8">
-            <p className="text-base font-semibold">Payment received – Room hold expired</p>
-            <p className="mt-1 text-sm text-amber-800">
-              Your payment of {formatINR(booking.totalAmount)} was processed, but the reservation hold window expired before completion. A full refund has been automatically initiated to your original payment method. Depending on your bank, it may take 5–7 business days to reflect.
-            </p>
-          </div>
-        )}
-        {booking.status === "refunded" && (
-          <div className="mx-4 my-3 rounded-xl border border-slate-300 bg-slate-100 p-4 text-slate-800 sm:mx-8">
-            <p className="text-base font-semibold">Booking Refunded</p>
-            <p className="mt-1 text-sm text-slate-700">
-              A refund of {formatINR(booking.totalAmount)} has been processed to your original payment method.
-            </p>
-          </div>
-        )}
-        {isPayable && (
-          <div className="mx-4 my-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-950 sm:mx-8">
-            <div>
-              <p className="text-base font-bold">Complete your payment to confirm this stay</p>
-              <p className="mt-0.5 text-sm text-amber-800">
-                Your reservation hold is active. Complete {formatINR(booking.totalAmount)} now via Razorpay.
-              </p>
-            </div>
-            <button
-              type="button"
-              disabled={payingNow}
-              onClick={() => void handlePayNow()}
-              className="rounded-xl bg-[#1b2e4b] px-5 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-[#243d64] disabled:opacity-60 cursor-pointer"
-            >
-              {payingNow ? "Opening payment..." : `Pay ${formatINR(booking.totalAmount)} now`}
-            </button>
-          </div>
-        )}
-        {booking.status === "payment_processing" && !isPayable && (
-          <div className="mx-4 my-3 rounded-xl border border-blue-300 bg-blue-50 p-4 text-blue-900 sm:mx-8">
-            <p className="text-base font-semibold">Verifying your payment with bank...</p>
-            <p className="mt-1 text-sm text-blue-800">
-              We have received your payment submission and are finalizing verification. This page will update automatically once confirmed.
-            </p>
-          </div>
-        )}
-        {booking.status === "payment_failed" && (
-          <div className="mx-4 my-3 rounded-xl border border-red-300 bg-red-50 p-4 text-red-900 sm:mx-8">
-            <p className="text-base font-semibold">Payment Unsuccessful</p>
-            <p className="mt-1 text-sm text-red-800">
-              Your payment could not be processed. If any amount was debited, your bank will automatically reverse it within 3–5 working days. You can try booking again.
-            </p>
-          </div>
-        )}
-        <section className="booking-document-property">
-          <div className="booking-document-property-info">
-            {property?.images?.[0] ? <img src={property.images[0]} alt="" /> : <div className="booking-document-image-placeholder" />}
-            <div>
-              <h2>{propertyName}</h2>
-              <p><strong>Address:</strong> {location || "Address available after reservation"}</p>
-              <p><strong>Phone:</strong> {propertyPhone || "Not available"}</p>
-              {property?.latitude !== undefined && property.longitude !== undefined ? <p><strong>GPS Coordinates:</strong> N {property.latitude}, E {property.longitude}</p> : null}
-            </div>
-          </div>
-          <div className="booking-document-date-grid">
-            <div><span>CHECK-IN</span><strong>{formatShortDay(booking.checkIn)}</strong><b>{formatLongDate(booking.checkIn).split(",")[0]}</b><em>from {checkInTime}</em></div>
-            <div><span>CHECK-OUT</span><strong>{formatShortDay(booking.checkOut)}</strong><b>{formatLongDate(booking.checkOut).split(",")[0]}</b><em>until {checkOutTime}</em></div>
-            <div><span>UNITS / NIGHTS</span><strong>{unitRows.reduce((sum, unit) => sum + unit.quantity, 0)} / {nights}</strong><em>{nights === 1 ? "night" : "nights"}</em></div>
-          </div>
-        </section>
-        <section className="booking-document-section">
-          <h2>PRICE</h2>
-          <h3 className="booking-document-price-heading">Price details</h3>
-          {quoteRows.map(([label, value]) => <div className="booking-document-price-row" key={label}><span>{label}</span><strong>{formatINR(value)}</strong></div>)}
-          <div className="booking-document-price-row booking-document-subtotal">
-            <span>Total amount</span>
-            <strong>{formatINR(totalBeforeDiscount)}</strong>
-          </div>
-          <div className="booking-document-price-row booking-document-discount">
-            <span>Discount</span>
-            <strong>−{formatINR(discountAmount)}</strong>
-          </div>
-          <div className="booking-document-total">
-            <span>Final Price</span>
-            <strong>{formatINR(booking.totalAmount)}</strong>
-          </div>
-          <p className="booking-document-emphasis">The final price shown is the amount you'll pay for the reservation.</p>
-        </section>
-        <section className="booking-document-section">
-          <h2>Payment Info</h2>
-          <p>Payment status: <strong>{paymentLabel(booking.paymentStatus)}</strong>.</p>
-          <p>The property receives the reservation details after payment verification.</p>
-        </section>
-        <section className="booking-document-unit">
-          {unitRows.map((unit, index) => <div key={`${unit.unitId}-${index}`}><h2>{unit.name}</h2><p><strong>Guest name:</strong> {booking.guestDetails?.fullName || "Not available"}</p><p><strong>Guest Count:</strong> {guestSummary}</p>{unitAmenities.length ? <p><strong>Unit amenities:</strong> {unitAmenities.join(" • ")}</p> : null}</div>)}
-        </section>
-        <section className="booking-document-section">
-          <h2>Additional Info</h2>
-          <p>Please review the property rules and cancellation policy before arrival.</p>
-          <p className="booking-document-cancellation">{cancellation.description}</p>
-          <ul className="booking-document-cancellation-list">{cancellation.costs.map((item) => <li key={item.label}>{item.label}: <strong>{formatINR(item.amount)}</strong></li>)}</ul>
-          {booking.status === "confirmed" ? (
-            <div className="booking-print-hide mt-3">
+          </button> */}
+              {isInvoiceAvailable ? (
+                <Link
+                  to={`/booking-invoice?bookingId=${booking.id}`}
+                  className="focus-ring inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 transition active:scale-98 cursor-pointer"
+                  title="View and print official GST tax invoice"
+                >
+                  <Receipt className="size-4 text-slate-500" aria-hidden="true" />
+                  <span>Tax Invoice</span>
+                </Link>
+              ) : null}
               <button
                 type="button"
-                onClick={() => setCancelModalOpen(true)}
-                className="text-xs font-semibold text-rose-600 hover:text-rose-800 underline cursor-pointer"
+                onClick={handlePrint}
+                className="focus-ring inline-flex items-center gap-2 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 transition active:scale-98 cursor-pointer"
+                title="Print booking document"
               >
-                Need to cancel this booking? Check refund & cancel online &rarr;
+                <Printer className="size-4 text-slate-500" aria-hidden="true" />
+                <span>Print</span>
               </button>
-            </div>
-          ) : null}
-        </section>
-        <section className="booking-document-help">
-          <h2>Need Help?</h2>
-          <p><strong>You can view, change or cancel your booking online.</strong></p>
-          <p>For questions about the property, contact {propertyEmail ? <a href={`mailto:${propertyEmail}`}>{propertyEmail}</a> : "the property using the phone number above"}.</p>
-          {property?.slug ? (
-            isHostPortal && isMultiDomainRoutingEnabled() ? (
-              <a
-                className="booking-print-hide"
-                href={`${getConfiguredAppOrigins().guest}/properties/${property.slug}`}
-                target="_blank"
-                rel="noreferrer"
+              <button
+                type="button"
+                onClick={handleDownload}
+                className="focus-ring inline-flex items-center gap-2 rounded-xl bg-[var(--color-navy)] px-4 py-2 text-xs sm:text-sm font-semibold text-white shadow-xs hover:bg-[#243d64] transition active:scale-98 cursor-pointer"
+                title="Save as PDF"
               >
-                View property details
-              </a>
-            ) : (
-              <Link className="booking-print-hide" to={`/properties/${property.slug}`}>
-                View property details
-              </Link>
-            )
-          ) : null}
-        </section>
-        <footer className="booking-document-footer booking-print-hide print:hidden">This confirmation contains the important information about your booking. Keep it available when you arrive at the property.</footer>
-      </article>
-
-      {/* Guest Review Banner & Submission Trigger */}
-      {!isHostPortal && (booking.status === "confirmed" || booking.status === "completed") ? (
-        <div className="booking-print-hide mt-5 rounded-2xl border border-amber-200/80 bg-gradient-to-r from-amber-50/70 to-orange-50/50 p-4 sm:p-5 shadow-2xs">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-amber-500/15 text-amber-700 shadow-2xs">
-                <Star className="h-5 w-5 fill-amber-500 text-amber-500" />
-              </span>
-              <div>
-                <h3 className="text-sm font-bold text-slate-900">
-                  {hasReviewed ? "Thank you for reviewing your stay!" : "How was your experience?"}
-                </h3>
-                <p className="text-xs text-slate-600 mt-0.5">
-                  {hasReviewed
-                    ? "Your verified review helps other travelers and improves host hospitality."
-                    : `Rate your stay at ${property?.name || property?.title || "this property"} to share your experience.`}
+                <Download className="size-4" aria-hidden="true" />
+                <span>Download PDF</span>
+              </button>
+              {booking.status === "confirmed" ? (
+                <button
+                  type="button"
+                  onClick={() => setCancelModalOpen(true)}
+                  className="focus-ring inline-flex items-center gap-1 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs sm:text-sm font-semibold text-rose-700 shadow-2xs hover:bg-rose-100 transition active:scale-98 cursor-pointer"
+                  title="Cancel your reservation with transparent refund preview"
+                >
+                  <span>Cancel</span>
+                </button>
+              ) : null}
+            </div>
+          </div>
+          <article className="booking-document-card">
+            <header className="booking-document-header">
+              <div className="booking-document-brand">StayCo</div>
+              <div className="text-right">
+                <h1 aria-label="Booking Confirmation">
+                  {booking.status === "confirmed"
+                    ? "Booking Confirmation"
+                    : booking.status === "refund_pending"
+                      ? "Refund Pending"
+                      : booking.status === "refunded"
+                        ? "Booking Refunded"
+                        : booking.status === "payment_processing"
+                          ? "Verifying Payment..."
+                          : booking.status === "payment_failed"
+                            ? "Payment Failed"
+                            : booking.status === "cancelled"
+                              ? "Booking Cancelled"
+                              : "Booking Details"}
+                </h1>
+                <p>CONFIRMATION NUMBER: <strong>{booking.bookingReference || booking.id}</strong></p>
+                {checkInCode && booking.status === "confirmed" ? <p>CHECK-IN CODE: <strong>{checkInCode}</strong></p> : null}
+              </div>
+            </header>
+            {booking.status === "refund_pending" && (
+              <div className="mx-4 my-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-900 sm:mx-8">
+                <p className="text-base font-semibold">Payment received – Room hold expired</p>
+                <p className="mt-1 text-sm text-amber-800">
+                  Your payment of {formatINR(booking.totalAmount)} was processed, but the reservation hold window expired before completion. A full refund has been automatically initiated to your original payment method. Depending on your bank, it may take 5–7 business days to reflect.
                 </p>
               </div>
-            </div>
-            {!hasReviewed ? (
-              <button
-                type="button"
-                onClick={() => setReviewModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-4 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#243d64] transition active:scale-98 cursor-pointer"
-              >
-                <Star className="h-3.5 w-3.5 fill-current" />
-                <span>Write a Review</span>
-              </button>
-            ) : (
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-800">
-                <Check className="h-3.5 w-3.5" />
-                <span>Reviewed</span>
-              </span>
             )}
-          </div>
-        </div>
-      ) : null}
+            {booking.status === "refunded" && (
+              <div className="mx-4 my-3 rounded-xl border border-slate-300 bg-slate-100 p-4 text-slate-800 sm:mx-8">
+                <p className="text-base font-semibold">Booking Refunded</p>
+                <p className="mt-1 text-sm text-slate-700">
+                  A refund of {formatINR(booking.totalAmount)} has been processed to your original payment method.
+                </p>
+              </div>
+            )}
+            {isPayable && (
+              <div className="mx-4 my-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-950 sm:mx-8">
+                <div>
+                  <p className="text-base font-bold">Complete your payment to confirm this stay</p>
+                  <p className="mt-0.5 text-sm text-amber-800">
+                    Your reservation hold is active. Complete {formatINR(booking.totalAmount)} now via Razorpay.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={payingNow}
+                  onClick={() => void handlePayNow()}
+                  className="rounded-xl bg-[#1b2e4b] px-5 py-2.5 text-sm font-bold text-white shadow-sm hover:bg-[#243d64] disabled:opacity-60 cursor-pointer"
+                >
+                  {payingNow ? "Opening payment..." : `Pay ${formatINR(booking.totalAmount)} now`}
+                </button>
+              </div>
+            )}
+            {booking.status === "payment_processing" && !isPayable && (
+              <div className="mx-4 my-3 rounded-xl border border-blue-300 bg-blue-50 p-4 text-blue-900 sm:mx-8">
+                <p className="text-base font-semibold">Verifying your payment with bank...</p>
+                <p className="mt-1 text-sm text-blue-800">
+                  We have received your payment submission and are finalizing verification. This page will update automatically once confirmed.
+                </p>
+              </div>
+            )}
+            {booking.status === "payment_failed" && (
+              <div className="mx-4 my-3 rounded-xl border border-red-300 bg-red-50 p-4 text-red-900 sm:mx-8">
+                <p className="text-base font-semibold">Payment Unsuccessful</p>
+                <p className="mt-1 text-sm text-red-800">
+                  Your payment could not be processed. If any amount was debited, your bank will automatically reverse it within 3–5 working days. You can try booking again.
+                </p>
+              </div>
+            )}
+            <section className="booking-document-property">
+              <div className="booking-document-property-info">
+                {property?.images?.[0] ? <img src={property.images[0]} alt="" /> : <div className="booking-document-image-placeholder" />}
+                <div>
+                  <h2>{propertyName}</h2>
+                  <p><strong>Address:</strong> {location || "Address available after reservation"}</p>
+                  <p><strong>Phone:</strong> {propertyPhone || "Not available"}</p>
+                  {property?.latitude !== undefined && property.longitude !== undefined ? <p><strong>GPS Coordinates:</strong> N {property.latitude}, E {property.longitude}</p> : null}
+                </div>
+              </div>
+              <div className="booking-document-date-grid">
+                <div><span>CHECK-IN</span><strong>{formatShortDay(booking.checkIn)}</strong><b>{formatLongDate(booking.checkIn).split(",")[0]}</b><em>from {checkInTime}</em></div>
+                <div><span>CHECK-OUT</span><strong>{formatShortDay(booking.checkOut)}</strong><b>{formatLongDate(booking.checkOut).split(",")[0]}</b><em>until {checkOutTime}</em></div>
+                <div><span>UNITS / NIGHTS</span><strong>{unitRows.reduce((sum, unit) => sum + unit.quantity, 0)} / {nights}</strong><em>{nights === 1 ? "night" : "nights"}</em></div>
+              </div>
+            </section>
+            <section className="booking-document-section">
+              <h2>PRICE</h2>
+              <h3 className="booking-document-price-heading">Price details</h3>
+              {quoteRows.map(([label, value]) => <div className="booking-document-price-row" key={label}><span>{label}</span><strong>{formatINR(value)}</strong></div>)}
+              <div className="booking-document-price-row booking-document-subtotal">
+                <span>Total amount</span>
+                <strong>{formatINR(totalBeforeDiscount)}</strong>
+              </div>
+              <div className="booking-document-price-row booking-document-discount">
+                <span>Discount</span>
+                <strong>−{formatINR(discountAmount)}</strong>
+              </div>
+              <div className="booking-document-total">
+                <span>Final Price</span>
+                <strong>{formatINR(booking.totalAmount)}</strong>
+              </div>
+              <p className="booking-document-emphasis">The final price shown is the amount you'll pay for the reservation.</p>
+            </section>
+            <section className="booking-document-section">
+              <h2>Payment Info</h2>
+              <p>Payment status: <strong>{paymentLabel(booking.paymentStatus)}</strong>.</p>
+              <p>The property receives the reservation details after payment verification.</p>
+            </section>
+            <section className="booking-document-unit">
+              {unitRows.map((unit, index) => <div key={`${unit.unitId}-${index}`}><h2>{unit.name}</h2><p><strong>Guest name:</strong> {booking.guestDetails?.fullName || "Not available"}</p><p><strong>Guest Count:</strong> {guestSummary}</p>{unitAmenities.length ? <p><strong>Unit amenities:</strong> {unitAmenities.join(" • ")}</p> : null}</div>)}
+            </section>
+            <section className="booking-document-section">
+              <h2>Additional Info</h2>
+              <p>Please review the property rules and cancellation policy before arrival.</p>
+              <p className="booking-document-cancellation">{cancellation.description}</p>
+              <ul className="booking-document-cancellation-list">{cancellation.costs.map((item) => <li key={item.label}>{item.label}: <strong>{formatINR(item.amount)}</strong></li>)}</ul>
+              {booking.status === "confirmed" ? (
+                <div className="booking-print-hide mt-3">
+                  <button
+                    type="button"
+                    onClick={() => setCancelModalOpen(true)}
+                    className="text-xs font-semibold text-rose-600 hover:text-rose-800 underline cursor-pointer"
+                  >
+                    Need to cancel this booking? Check refund & cancel online &rarr;
+                  </button>
+                </div>
+              ) : null}
+            </section>
+            <section className="booking-document-help">
+              <h2>Need Help?</h2>
+              <p><strong>You can view, change or cancel your booking online.</strong></p>
+              <p>For questions about the property, contact {propertyEmail ? <a href={`mailto:${propertyEmail}`}>{propertyEmail}</a> : "the property using the phone number above"}.</p>
+              {property?.slug ? (
+                isHostPortal && isMultiDomainRoutingEnabled() ? (
+                  <a
+                    className="booking-print-hide"
+                    href={`${getConfiguredAppOrigins().guest}/properties/${property.slug}`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    View property details
+                  </a>
+                ) : (
+                  <Link className="booking-print-hide" to={`/properties/${property.slug}`}>
+                    View property details
+                  </Link>
+                )
+              ) : null}
+            </section>
+            <footer className="booking-document-footer booking-print-hide print:hidden">This confirmation contains the important information about your booking. Keep it available when you arrive at the property.</footer>
+          </article>
+
+          {/* Guest Review Banner & Submission Trigger */}
+          {!isHostPortal && (booking.status === "confirmed" || booking.status === "completed") ? (
+            <div className="booking-print-hide mt-5 rounded-2xl border border-amber-200/80 bg-gradient-to-r from-amber-50/70 to-orange-50/50 p-4 sm:p-5 shadow-2xs">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div className="flex items-center gap-3">
+                  <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-amber-500/15 text-amber-700 shadow-2xs">
+                    <Star className="h-5 w-5 fill-amber-500 text-amber-500" />
+                  </span>
+                  <div>
+                    <h3 className="text-sm font-bold text-slate-900">
+                      {hasReviewed ? "Thank you for reviewing your stay!" : "How was your experience?"}
+                    </h3>
+                    <p className="text-xs text-slate-600 mt-0.5">
+                      {hasReviewed
+                        ? "Your verified review helps other travelers and improves host hospitality."
+                        : `Rate your stay at ${property?.name || property?.title || "this property"} to share your experience.`}
+                    </p>
+                  </div>
+                </div>
+                {!hasReviewed ? (
+                  <button
+                    type="button"
+                    onClick={() => setReviewModalOpen(true)}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-4 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#243d64] transition active:scale-98 cursor-pointer"
+                  >
+                    <Star className="h-3.5 w-3.5 fill-current" />
+                    <span>Write a Review</span>
+                  </button>
+                ) : (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-800">
+                    <Check className="h-3.5 w-3.5" />
+                    <span>Reviewed</span>
+                  </span>
+                )}
+              </div>
+            </div>
+          ) : null}
         </>
       )}
 
@@ -984,8 +987,8 @@ function formatDate(value: string) {
   return Number.isNaN(date.getTime())
     ? value
     : new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric" }).format(
-        date,
-      );
+      date,
+    );
 }
 
 function formatLongDate(value: string) {
@@ -1049,14 +1052,14 @@ function getCancellationDetails(booking: BookingView, total: number) {
     : "Cancellation terms are determined by the property's policy. If you don't show up, the no-show fee will be the same as the cancellation fee.";
   const costs = freeUntil
     ? [
-        { label: `until ${formatDeadline(freeUntil)}`, amount: 0 },
-        ...tiers
-          .filter((tier) => tier.refundPercent < 100)
-          .map((tier) => ({
-            label: `from ${formatDeadline(new Date(arrival.getTime() - tier.hoursBeforeCheckIn * 60 * 60 * 1000))}`,
-            amount: Math.round((total * (100 - tier.refundPercent)) / 100),
-          })),
-      ]
+      { label: `until ${formatDeadline(freeUntil)}`, amount: 0 },
+      ...tiers
+        .filter((tier) => tier.refundPercent < 100)
+        .map((tier) => ({
+          label: `from ${formatDeadline(new Date(arrival.getTime() - tier.hoursBeforeCheckIn * 60 * 60 * 1000))}`,
+          amount: Math.round((total * (100 - tier.refundPercent)) / 100),
+        })),
+    ]
     : [{ label: "according to the property's cancellation policy", amount: total }];
   return { description, costs };
 }

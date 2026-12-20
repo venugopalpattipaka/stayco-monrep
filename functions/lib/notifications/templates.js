@@ -24,15 +24,19 @@ function formatINR(amount) {
 }
 function buildBookingEmailContent(recipient, context) {
     const isHost = recipient.role === "host";
+    const guestDisplayName = context.guestName?.trim() || "Guest";
     const heading = isHost
-        ? `New Booking Confirmed: ${context.propertyName}`
+        ? `New Booking Confirmed: ${guestDisplayName}`
         : `Booking Confirmed! You're Going to ${context.propertyName}`;
     const greeting = `Hello ${recipient.name || (isHost ? "Host" : "Guest")},`;
     const subtext = isHost
-        ? "A new booking has been confirmed and paid. Please review the guest details and stay schedule below."
+        ? "A new booking has been confirmed and paid. Please review the customer details and stay schedule below."
         : "Your reservation is confirmed and your payment was successfully processed. We're excited to host you!";
     const formattedAmount = formatINR(context.totalAmountRupees);
     const locationText = context.propertyLocation ? ` (${context.propertyLocation})` : "";
+    const propertyContactPhone = (context.propertyPhone || context.supportPhone || "").trim();
+    const propertyContactEmail = (context.propertyEmail || context.supportEmail || "").trim();
+    const actionUrl = (isHost && context.hostBookingDetailsUrl) || context.bookingDetailsUrl;
     const htmlContent = `<!doctype html>
 <html lang="en">
 <head>
@@ -83,10 +87,31 @@ function buildBookingEmailContent(recipient, context) {
                         <td style="padding:8px 0;color:#64748b;width:40%;">Booking Reference:</td>
                         <td style="padding:8px 0;font-weight:bold;color:#1b2e4b;">${escapeHtml(context.bookingReference)}</td>
                       </tr>
+                      ${isHost
+        ? `
+                      <tr>
+                        <td style="padding:8px 0;color:#64748b;">Customer Name:</td>
+                        <td style="padding:8px 0;font-weight:bold;color:#1b2e4b;">${escapeHtml(guestDisplayName)}</td>
+                      </tr>`
+        : `
                       <tr>
                         <td style="padding:8px 0;color:#64748b;">Property:</td>
                         <td style="padding:8px 0;font-weight:bold;color:#1b2e4b;">${escapeHtml(context.propertyName)}${escapeHtml(locationText)}</td>
                       </tr>
+                      ${propertyContactPhone
+            ? `
+                      <tr>
+                        <td style="padding:8px 0;color:#64748b;">Property Contact Phone:</td>
+                        <td style="padding:8px 0;color:#1b2e4b;"><a href="tel:${escapeHtml(propertyContactPhone)}" style="color:#1b2e4b;text-decoration:underline;font-weight:600;">${escapeHtml(propertyContactPhone)}</a></td>
+                      </tr>`
+            : ""}
+                      ${propertyContactEmail
+            ? `
+                      <tr>
+                        <td style="padding:8px 0;color:#64748b;">Property Contact Email:</td>
+                        <td style="padding:8px 0;color:#1b2e4b;"><a href="mailto:${escapeHtml(propertyContactEmail)}" style="color:#1b2e4b;text-decoration:underline;">${escapeHtml(propertyContactEmail)}</a></td>
+                      </tr>`
+            : ""}`}
                       <tr>
                         <td style="padding:8px 0;color:#64748b;">Unit Reserved:</td>
                         <td style="padding:8px 0;color:#1b2e4b;">${escapeHtml(context.unitName)}</td>
@@ -125,7 +150,7 @@ function buildBookingEmailContent(recipient, context) {
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:28px;">
                 <tr>
                   <td align="center">
-                    <a href="${escapeHtml(context.bookingDetailsUrl)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:14px 32px;background-color:#1b2e4b;color:#ffffff;font-size:15px;font-weight:bold;text-decoration:none;border-radius:12px;box-shadow:0 2px 8px rgba(27,46,75,0.2);">
+                    <a href="${escapeHtml(actionUrl)}" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:14px 32px;background-color:#1b2e4b;color:#ffffff;font-size:15px;font-weight:bold;text-decoration:none;border-radius:12px;box-shadow:0 2px 8px rgba(27,46,75,0.2);">
                       View Complete Booking Details
                     </a>
                   </td>
@@ -158,27 +183,45 @@ function buildBookingEmailContent(recipient, context) {
   </table>
 </body>
 </html>`;
+    const hostDetailsLines = [
+        `- Booking Reference: ${context.bookingReference}`,
+        `- Customer Name: ${guestDisplayName}`,
+        `- Unit: ${context.unitName}`,
+        `- Check-in: ${context.checkIn}`,
+        `- Check-out: ${context.checkOut}`,
+        `- Guests: ${context.guestCount}`,
+        `- Total Amount: ${formattedAmount} (Paid)`,
+        ...(context.paymentReference ? [`- Payment Reference: ${context.paymentReference}`] : []),
+    ].join("\n");
+    const guestDetailsLines = [
+        `- Booking Reference: ${context.bookingReference}`,
+        `- Property: ${context.propertyName}${locationText}`,
+        ...(propertyContactPhone ? [`- Property Contact Phone: ${propertyContactPhone}`] : []),
+        ...(propertyContactEmail ? [`- Property Contact Email: ${propertyContactEmail}`] : []),
+        `- Unit: ${context.unitName}`,
+        `- Check-in: ${context.checkIn}`,
+        `- Check-out: ${context.checkOut}`,
+        `- Guests: ${context.guestCount}`,
+        `- Total Amount: ${formattedAmount} (Paid)`,
+        ...(context.paymentReference ? [`- Payment Reference: ${context.paymentReference}`] : []),
+    ].join("\n");
     const textContent = `${heading.toUpperCase()}
 
 ${greeting}
 ${subtext}
 
 BOOKING DETAILS:
-- Booking Reference: ${context.bookingReference}
-- Property: ${context.propertyName}${locationText}
-- Unit: ${context.unitName}
-- Check-in: ${context.checkIn}
-- Check-out: ${context.checkOut}
-- Guests: ${context.guestCount}
-- Total Amount: ${formattedAmount} (Paid)
-${context.paymentReference ? `- Payment Reference: ${context.paymentReference}\n` : ""}
+${isHost ? hostDetailsLines : guestDetailsLines}
+
 View your booking online:
-${context.bookingDetailsUrl}
+${actionUrl}
 
 Need support? Contact us at ${context.supportEmail}.
 StayCo · Thoughtful stays. Lasting memories.`;
     return {
-        subject: `Confirmed: StayCo stay at ${context.propertyName} (${context.bookingReference})`,
+        subject: isHost
+            ? `New Booking Confirmed: ${guestDisplayName} (${context.bookingReference})`
+            : `Confirmed: StayCo stay at ${context.propertyName} (${context.bookingReference})`,
         htmlContent,
         textContent,
     };
