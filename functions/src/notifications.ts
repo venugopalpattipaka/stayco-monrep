@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { FieldValue, getFirestore, type Firestore } from "firebase-admin/firestore";
 import { warn } from "firebase-functions/logger";
-import { emailSite } from "./environmentSafety.js";
+import { appSite } from "./environmentSafety.js";
 import { documentIdSchema } from "./domain/validation.js";
 
 const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
@@ -85,10 +85,10 @@ export async function notifyIndividualConfirmation(db: Firestore, bookingId: str
     const checkIn = text(booking.checkIn),
       checkOut = text(booking.checkOut);
     const details = `${reference}: ${propertyName}, ${unitName}. ${checkIn} to ${checkOut}.`;
-    const url = `${emailSite()}/booking/${encodeURIComponent(bookingId)}`;
     recipients.forEach(({ uid, type }, index) => {
       if (existing[index].exists) return;
       const guestSummary = `${text(booking.guestDetails?.fullName) || "Guest"}, ${Number(booking.guestCount ?? booking.guests) || 1} guests`;
+      const url = `${appSite(type === "host" ? "host" : "guest")}/booking/${encodeURIComponent(bookingId)}`;
       tx.create(existing[index].ref, {
         ...notification(
           uid,

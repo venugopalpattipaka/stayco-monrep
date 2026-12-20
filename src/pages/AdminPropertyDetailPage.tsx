@@ -617,14 +617,18 @@ export function AdminPropertyDetailPage({ source }: { source: Source }) {
                   label="Cleaning fee"
                   value={profile.cleaningFee ? `Rs ${profile.cleaningFee}` : "Rs 0"}
                 />
-                <DetailItem
-                  label="Service fee amount"
-                  value={profile.serviceFee ? `Rs ${profile.serviceFee}` : "Rs 0"}
-                />
-                <DetailItem
-                  label="Service fee (%)"
-                  value={`${profile.serviceFeePercent ?? 8}%`}
-                />
+                {Number(profile.serviceFee ?? 0) > 0 && (
+                  <DetailItem
+                    label="Service fee amount"
+                    value={`Rs ${profile.serviceFee}`}
+                  />
+                )}
+                {Number(profile.serviceFeePercent ?? 0) > 0 && (
+                  <DetailItem
+                    label="Service fee (%)"
+                    value={`${profile.serviceFeePercent}%`}
+                  />
+                )}
                 <DetailItem label="GST (%)" value={`${profile.taxPercent ?? 0}%`} />
                 <DetailItem
                   label="Weekend premium"

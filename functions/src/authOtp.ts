@@ -25,6 +25,7 @@ const verifyRoutingFields = {
   requestedApp: z.enum(["guest", "host", "admin", "support"]).nullable().optional(),
   redirectPath: z.string().max(1024).nullable().optional(),
   currentOrigin: z.string().max(512).nullable().optional(),
+  deferLocalToken: z.boolean().optional(),
 };
 const verifySchema = emailSchema
   .extend({
@@ -394,9 +395,18 @@ async function finalizeOtpSignIn(params: {
   requestedApp?: "guest" | "host" | "admin" | "support" | null;
   redirectPath?: string | null;
   currentOrigin?: string | null;
+  deferLocalToken?: boolean;
 }) {
-  const { account, isNewUser, email, phoneNumber, requestedApp, redirectPath, currentOrigin } =
-    params;
+  const {
+    account,
+    isNewUser,
+    email,
+    phoneNumber,
+    requestedApp,
+    redirectPath,
+    currentOrigin,
+    deferLocalToken,
+  } = params;
   if (account.disabled) {
     throw new HttpsError("permission-denied", "This account has been disabled.");
   }
@@ -506,7 +516,9 @@ async function finalizeOtpSignIn(params: {
       },
       { merge: true },
     ),
-    auth.createCustomToken(account.uid, { role: userRole, roles: userRoles }),
+    shouldIssueHandoff && deferLocalToken
+      ? Promise.resolve("")
+      : auth.createCustomToken(account.uid, { role: userRole, roles: userRoles }),
     shouldIssueHandoff
       ? issueHandoffRecord({
           uid: account.uid,
@@ -611,6 +623,7 @@ export const verifyEmailOtp = onCall(
       requestedApp: parsed.data.requestedApp ?? null,
       redirectPath: parsed.data.redirectPath ?? null,
       currentOrigin: callerOrigin,
+      deferLocalToken: parsed.data.deferLocalToken === true,
     });
   },
 );
@@ -655,7 +668,7 @@ export const requestMobileOtp = onCall(
 );
 
 export const verifyMobileOtp = onCall(
-  { region: "asia-south1", memory: "512MiB", timeoutSeconds: 30, maxInstances: 10 },
+  { region: "asia-south1", memory: "512MiB", minInstances: 1, timeoutSeconds: 30, maxInstances: 10 },
   async (request) => {
     const parsed = verifyMobileSchema.safeParse(request.data);
     if (!parsed.success) throw new HttpsError("invalid-argument", "Enter the six-digit code.");
@@ -708,6 +721,7 @@ export const verifyMobileOtp = onCall(
       requestedApp: parsed.data.requestedApp ?? null,
       redirectPath: parsed.data.redirectPath ?? null,
       currentOrigin: callerOrigin,
+      deferLocalToken: parsed.data.deferLocalToken === true,
     });
   },
 );

@@ -35,6 +35,16 @@ export type AvailableUnit = {
   totalAmount: number;
   available: boolean;
   cancellationPolicy: { name: string };
+  quote?: {
+    accommodation?: number;
+    cleaningFee?: number;
+    extraGuestFee?: number;
+    serviceFee?: number;
+    addOnsTotal?: number;
+    taxes?: number;
+    discount?: number;
+    nights?: number;
+  };
 };
 export type IndividualBookingInput = {
   propertyId: string;

@@ -604,4 +604,57 @@ describe("StayCo Multi-Channel Booking Notifications", () => {
       expect(parsed.templateParams).toContain("₹6480");
     });
   });
+
+  describe("Role-Specific Confirmation Emails & Action Links", () => {
+    it("includes customer name without property name for host confirmation emails and links to host portal", async () => {
+      vi.stubEnv("GUEST_APP_URL", "https://stayo-staging.web.app");
+      vi.stubEnv("HOST_APP_URL", "https://stayo-staging-host.web.app");
+
+      await enqueueBookingNotifications(db, "b_123", "evt_roles_1", false);
+      const outbox = await db.collection("notificationOutbox").get();
+      const guestEmailDoc = outbox.docs.find(
+        (d) => d.get("channel") === "email" && d.data()?.recipient?.role === "guest",
+      );
+      const hostEmailDoc = outbox.docs.find(
+        (d) => d.get("channel") === "email" && d.data()?.recipient?.role === "host",
+      );
+
+      expect(guestEmailDoc?.data()?.context?.bookingDetailsUrl).toBe(
+        "https://stayo-staging.web.app/booking/b_123",
+      );
+      expect(guestEmailDoc?.data()?.context?.propertyPhone).toBe("+919123456780");
+      expect(guestEmailDoc?.data()?.context?.propertyEmail).toBe("host@example.com");
+
+      expect(hostEmailDoc?.data()?.context?.bookingDetailsUrl).toBe(
+        "https://stayo-staging-host.web.app/booking/b_123",
+      );
+      expect(hostEmailDoc?.data()?.context?.guestName).toBe("Venugopal Pattipaka");
+
+      const hostEmail = buildBookingEmailContent(
+        hostEmailDoc!.data()!.recipient,
+        hostEmailDoc!.data()!.context,
+      );
+      expect(hostEmail.subject).toContain("Venugopal Pattipaka");
+      expect(hostEmail.subject).not.toContain("Vruksha Vihaar Nature Stay");
+      expect(hostEmail.htmlContent).toContain("Customer Name:");
+      expect(hostEmail.htmlContent).toContain("Venugopal Pattipaka");
+      expect(hostEmail.htmlContent).not.toContain("Vruksha Vihaar Nature Stay");
+      expect(hostEmail.htmlContent).toContain("https://stayo-staging-host.web.app/booking/b_123");
+      expect(hostEmail.textContent).toContain("Customer Name: Venugopal Pattipaka");
+      expect(hostEmail.textContent).not.toContain("Vruksha Vihaar Nature Stay");
+
+      const guestEmail = buildBookingEmailContent(
+        guestEmailDoc!.data()!.recipient,
+        guestEmailDoc!.data()!.context,
+      );
+      expect(guestEmail.subject).toContain("Vruksha Vihaar Nature Stay");
+      expect(guestEmail.htmlContent).toContain("Vruksha Vihaar Nature Stay");
+      expect(guestEmail.htmlContent).toContain("+919123456780");
+      expect(guestEmail.htmlContent).toContain("host@example.com");
+      expect(guestEmail.htmlContent).toContain("https://stayo-staging.web.app/booking/b_123");
+      expect(guestEmail.textContent).toContain("Property: Vruksha Vihaar Nature Stay");
+      expect(guestEmail.textContent).toContain("Property Contact Phone: +919123456780");
+      expect(guestEmail.textContent).toContain("Property Contact Email: host@example.com");
+    });
+  });
 });

@@ -14,6 +14,7 @@ prefetchCrossDomainHandoffFromLocation();
 if (typeof window !== "undefined" && window.location.pathname === "/auth/callback") {
   const buildRole = import.meta.env.VITE_APP_ROLE || "all";
   if (buildRole === "host") {
+    void import("@/layouts/OwnerShell");
     void import("@/features/auth/OwnerRoute");
     void import("@/pages/OwnerDashboardPage");
   } else if (buildRole === "admin") {

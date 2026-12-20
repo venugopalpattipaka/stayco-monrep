@@ -5,9 +5,17 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Property } from "@/types/property";
 
-const { isNativeMock, openExternalMock } = vi.hoisted(() => ({
+const { isNativeMock, openExternalMock, authMock } = vi.hoisted(() => ({
   isNativeMock: vi.fn(() => false),
   openExternalMock: vi.fn(),
+  authMock: {
+    user: null as { uid: string; email: string } | null,
+    isLoading: false,
+    profileComplete: true,
+    roles: [] as string[],
+    permissions: [] as string[],
+    authorizedApps: ["guest"] as string[],
+  },
 }));
 
 vi.mock("@/platform", async () => {
@@ -20,13 +28,7 @@ vi.mock("@/platform", async () => {
 });
 
 vi.mock("@/features/auth/AuthProvider", () => ({
-  useAuth: () => ({
-    user: null,
-    isLoading: false,
-    profileComplete: true,
-    roles: [],
-    permissions: [],
-  }),
+  useAuth: () => authMock,
 }));
 
 vi.mock("@/features/auth/useHostWorkspace", () => ({
@@ -333,10 +335,24 @@ describe("Native Mobile UI vs Web Isolation", () => {
   it("renders external StayCo Host portal trigger instead of dead /host links on Guest mobile sheet", () => {
     isNativeMock.mockReturnValue(true);
     openExternalMock.mockClear();
+    authMock.user = null;
+    authMock.roles = [];
+    authMock.permissions = [];
+    authMock.authorizedApps = ["guest"];
 
     renderWithProviders(<MobileAccountSheet open onClose={vi.fn()} />);
 
     expect(screen.queryByText("Host Dashboard")).toBeNull();
     expect(screen.getByText("List your Farmhouse or Villa")).toBeTruthy();
+
+    cleanup();
+    authMock.user = { uid: "sup-1", email: "support@stayco.app" };
+    authMock.roles = ["support_agent"];
+    authMock.permissions = ["support.manage"];
+    authMock.authorizedApps = ["support"];
+
+    renderWithProviders(<MobileAccountSheet open onClose={vi.fn()} />);
+    expect(screen.getByText("Support Desk")).toBeTruthy();
+    expect(screen.queryByText("Admin Console")).toBeNull();
   });
 });

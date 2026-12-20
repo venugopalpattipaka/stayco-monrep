@@ -1,5 +1,6 @@
 import { useAuth } from "@/features/auth/AuthProvider";
-import { Link } from "react-router-dom";
+import { navigateToApplication } from "@/services/sessionService";
+import { Link, useNavigate } from "react-router-dom";
 import {
   ArrowRight,
   CheckCircle2,
@@ -29,6 +30,7 @@ const steps = [
 
 export function HostPage() {
   const { user } = useAuth();
+  const navigate = useNavigate();
   const startLink = "/pricing";
   const actionLabel = "Start hosting with StayCo";
 
@@ -62,12 +64,15 @@ export function HostPage() {
                   <ArrowRight className="h-3.5 w-3.5" />
                 </Link>
                 {user && (
-                  <Link
-                    to="/host/dashboard"
-                    className="inline-flex items-center justify-center rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-xs sm:text-sm font-semibold text-white transition hover:bg-white/20 active:scale-95"
+                  <button
+                    type="button"
+                    onClick={() =>
+                      void navigateToApplication("host", "/host/dashboard", (to) => navigate(to))
+                    }
+                    className="inline-flex items-center justify-center rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-xs sm:text-sm font-semibold text-white transition hover:bg-white/20 active:scale-95 cursor-pointer"
                   >
                     Partner Dashboard
-                  </Link>
+                  </button>
                 )}
               </div>
             </div>

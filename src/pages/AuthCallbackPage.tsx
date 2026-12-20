@@ -7,6 +7,7 @@ import { buildEntryLoginUrl, getCurrentAppKey } from "@/lib/domainConfig";
 function preloadTargetPortalRoutes(appKey: ReturnType<typeof getCurrentAppKey>) {
   const buildRole = import.meta.env.VITE_APP_ROLE || "all";
   if ((buildRole === "host" || buildRole === "all") && appKey === "host") {
+    void import("@/layouts/OwnerShell");
     void import("@/features/auth/OwnerRoute");
     void import("@/pages/OwnerDashboardPage");
   } else if ((buildRole === "admin" || buildRole === "all") && appKey === "admin") {

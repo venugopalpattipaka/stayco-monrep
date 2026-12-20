@@ -3,7 +3,7 @@ import { getAuth } from "firebase-admin/auth";
 import { getFunctions } from "firebase-admin/functions";
 import { FieldValue, type Firestore, type Transaction } from "firebase-admin/firestore";
 import { info, warn } from "firebase-functions/logger";
-import { emailSite } from "../environmentSafety.js";
+import { appSite, emailSite } from "../environmentSafety.js";
 import { sendBookingEmail } from "./emailProvider.js";
 import { sendBookingWhatsApp } from "./whatsappProvider.js";
 import { sendBookingSms } from "./smsProvider.js";
@@ -93,13 +93,22 @@ export async function enqueueBookingNotifications(
     const propSnap = await db.doc(`properties/${booking.propertyId}`).get();
     if (propSnap.exists) {
       const propData = propSnap.data() ?? {};
+      const propHost =
+        propData.host && typeof propData.host === "object"
+          ? (propData.host as Record<string, unknown>)
+          : undefined;
       propertyName = propData.name || propData.title || propertyName;
       propertyLocation = propData.location || propData.city || propData.address || "";
       propertyContactEmail = String(
-        propData.contactEmail || propData.email || propData.hostEmail || "",
+        propData.contactEmail || propData.email || propData.hostEmail || propHost?.email || "",
       ).trim();
       propertyContactPhone = String(
-        propData.contactPhone || propData.phone || propData.hostPhone || propData.mobile || "",
+        propData.contactPhone ||
+          propData.phone ||
+          propData.hostPhone ||
+          propHost?.phone ||
+          propData.mobile ||
+          "",
       ).trim();
       propertyOwnerId = String(propData.ownerId || propData.userId || "").trim();
     }
@@ -183,11 +192,46 @@ export async function enqueueBookingNotifications(
       "",
   ).trim();
 
+  const supportEmail = "support@staycationinfra.com";
+  const supportPhone = "+91 98765 43210";
+  const resolvedPropertyPhone = hostPhone || supportPhone;
+  const resolvedPropertyEmail =
+    propertyContactEmail ||
+    String(hostUser.email || hostAuthUser?.email || booking.ownerEmail || "").trim() ||
+    supportEmail;
+  const guestBookingUrl = (() => {
+    try {
+      return `${appSite("guest")}/booking/${encodeURIComponent(bookingId)}`;
+    } catch {
+      try {
+        return `${emailSite()}/booking/${encodeURIComponent(bookingId)}`;
+      } catch {
+        return `https://stayco.app/booking/${encodeURIComponent(bookingId)}`;
+      }
+    }
+  })();
+  const hostBookingUrl = (() => {
+    try {
+      return `${appSite("host")}/booking/${encodeURIComponent(bookingId)}`;
+    } catch {
+      try {
+        return `${emailSite()}/booking/${encodeURIComponent(bookingId)}`;
+      } catch {
+        return `https://host.stayco.app/booking/${encodeURIComponent(bookingId)}`;
+      }
+    }
+  })();
+
   const context: BookingNotificationContext = {
     bookingId,
     bookingReference: String(booking.bookingReference || booking.reference || bookingId),
     propertyName,
     propertyLocation,
+    propertyPhone: resolvedPropertyPhone,
+    propertyEmail: resolvedPropertyEmail,
+    guestName,
+    guestPhone,
+    guestEmail,
     unitName: String(booking.unitName || "Reserved Unit"),
     checkIn: String(booking.checkIn || ""),
     checkOut: String(booking.checkOut || ""),
@@ -196,15 +240,10 @@ export async function enqueueBookingNotifications(
     refundAmountRupees: Number(booking.refundAmount) || 0,
     paymentStatus: String(booking.paymentStatus || ""),
     paymentReference: String(booking.razorpayPaymentId || ""),
-    bookingDetailsUrl: (() => {
-      try {
-        return `${emailSite()}/booking/${encodeURIComponent(bookingId)}`;
-      } catch {
-        return `https://stayco.app/booking/${encodeURIComponent(bookingId)}`;
-      }
-    })(),
-    supportEmail: "support@staycationinfra.com",
-    supportPhone: "+91 98765 43210",
+    bookingDetailsUrl: guestBookingUrl,
+    hostBookingDetailsUrl: hostBookingUrl,
+    supportEmail,
+    supportPhone,
   };
 
   const guestRecipient: NotificationRecipient = {
@@ -252,6 +291,10 @@ export async function enqueueBookingNotifications(
   const queuedIds: string[] = [];
 
   for (const task of tasks) {
+    const roleContext: BookingNotificationContext = {
+      ...context,
+      bookingDetailsUrl: task.recipient.role === "host" ? hostBookingUrl : guestBookingUrl,
+    };
     const recordId = generateNotificationRecordId(
       task.channel,
       bookingId,
@@ -270,7 +313,7 @@ export async function enqueueBookingNotifications(
           status: "PENDING",
           attemptCount: 0,
           errorReason: null,
-          context,
+          context: roleContext,
           updatedAt: FieldValue.serverTimestamp(),
         });
         queuedIds.push(recordId);
@@ -284,7 +327,7 @@ export async function enqueueBookingNotifications(
         eventType,
         channel: task.channel,
         recipient: task.recipient,
-        context,
+        context: roleContext,
         status: "PENDING",
         attemptCount: 0,
         maxAttempts: 3,

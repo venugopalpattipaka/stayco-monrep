@@ -86,7 +86,7 @@ export function NotificationCenter({ admin = false }: { admin?: boolean }) {
     : "border-[var(--color-border-strong)] bg-white text-[var(--color-navy)] hover:bg-[var(--color-surface)]";
 
   return (
-    <div ref={menuRef} className="relative">
+    <div ref={menuRef} className="relative z-[60]">
       <button
         type="button"
         onClick={() => setOpen((visible) => !visible)}
@@ -113,7 +113,7 @@ export function NotificationCenter({ admin = false }: { admin?: boolean }) {
         <section
           role="menu"
           aria-label="Notifications"
-          className="absolute right-0 top-[calc(100%+0.5rem)] z-50 w-[min(22rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl"
+          className="absolute right-0 top-[calc(100%+0.5rem)] z-[70] w-[min(22rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl"
         >
           <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
             <div>

@@ -20,6 +20,7 @@ const verifyRoutingFields = {
     requestedApp: zod_1.z.enum(["guest", "host", "admin", "support"]).nullable().optional(),
     redirectPath: zod_1.z.string().max(1024).nullable().optional(),
     currentOrigin: zod_1.z.string().max(512).nullable().optional(),
+    deferLocalToken: zod_1.z.boolean().optional(),
 };
 const verifySchema = emailSchema
     .extend({
@@ -304,7 +305,7 @@ async function verifyAndConsumeOtpChallenge(params) {
     }
 }
 async function finalizeOtpSignIn(params) {
-    const { account, isNewUser, email, phoneNumber, requestedApp, redirectPath, currentOrigin } = params;
+    const { account, isNewUser, email, phoneNumber, requestedApp, redirectPath, currentOrigin, deferLocalToken, } = params;
     if (account.disabled) {
         throw new https_1.HttpsError("permission-denied", "This account has been disabled.");
     }
@@ -402,7 +403,9 @@ async function finalizeOtpSignIn(params) {
                     }
                     : {}),
         }, { merge: true }),
-        auth.createCustomToken(account.uid, { role: userRole, roles: userRoles }),
+        shouldIssueHandoff && deferLocalToken
+            ? Promise.resolve("")
+            : auth.createCustomToken(account.uid, { role: userRole, roles: userRoles }),
         shouldIssueHandoff
             ? (0, sessionHandoff_js_1.issueHandoffRecord)({
                 uid: account.uid,
@@ -501,6 +504,7 @@ exports.verifyEmailOtp = (0, https_1.onCall)({ region: "asia-south1", memory: "5
         requestedApp: parsed.data.requestedApp ?? null,
         redirectPath: parsed.data.redirectPath ?? null,
         currentOrigin: callerOrigin,
+        deferLocalToken: parsed.data.deferLocalToken === true,
     });
 });
 exports.requestMobileOtp = (0, https_1.onCall)({ region: "asia-south1", memory: "512MiB", secrets: [secrets_js_1.aisensyApiKey], timeoutSeconds: 30, maxInstances: 5 }, async (request) => {
@@ -534,7 +538,7 @@ exports.requestMobileOtp = (0, https_1.onCall)({ region: "asia-south1", memory: 
         throw new https_1.HttpsError("unavailable", "We could not send the mobile verification code.");
     }
 });
-exports.verifyMobileOtp = (0, https_1.onCall)({ region: "asia-south1", memory: "512MiB", timeoutSeconds: 30, maxInstances: 10 }, async (request) => {
+exports.verifyMobileOtp = (0, https_1.onCall)({ region: "asia-south1", memory: "512MiB", minInstances: 1, timeoutSeconds: 30, maxInstances: 10 }, async (request) => {
     const parsed = verifyMobileSchema.safeParse(request.data);
     if (!parsed.success)
         throw new https_1.HttpsError("invalid-argument", "Enter the six-digit code.");
@@ -582,5 +586,6 @@ exports.verifyMobileOtp = (0, https_1.onCall)({ region: "asia-south1", memory: "
         requestedApp: parsed.data.requestedApp ?? null,
         redirectPath: parsed.data.redirectPath ?? null,
         currentOrigin: callerOrigin,
+        deferLocalToken: parsed.data.deferLocalToken === true,
     });
 });

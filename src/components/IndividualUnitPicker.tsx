@@ -43,6 +43,7 @@ type Props = {
   previewUnits?: PropertyUnitPreview[];
   weekendPremium?: number;
   serviceFeePercent?: number;
+  taxPercent?: number;
   bookingEnabled: boolean;
   dateError?: string | null;
   occupancyLabel?: string;
@@ -160,6 +161,7 @@ export default function IndividualUnitPicker({
   previewUnits = [],
   weekendPremium = 0,
   serviceFeePercent = 0,
+  taxPercent = 0,
   bookingEnabled,
   dateError,
   occupancyLabel,
@@ -1338,8 +1340,8 @@ function loadUnitDetailsList(propertyId: string): Promise<UnitDetailsCatalogueIt
                           </div>
                           <p className="mt-0.5 text-[11px] text-slate-500">
                             {validDates
-                              ? `${formatINR(unit.price * previewNights)} for ${previewNights} ${previewNights === 1 ? "night" : "nights"} · Excl. taxes`
-                              : "Taxes calculated at checkout"}
+                              ? `${formatINR(unit.price * previewNights)} for ${previewNights} ${previewNights === 1 ? "night" : "nights"} · Excl. GST`
+                              : "GST & taxes calculated at checkout"}
                           </p>
                         </div>
 
@@ -1485,18 +1487,72 @@ function loadUnitDetailsList(propertyId: string): Promise<UnitDetailsCatalogueIt
 
             {selectedLiveUnit && selectedPreviewRows.length <= 1 ? (
               <>
-                <div className="rounded-xl border border-slate-100 bg-slate-50/50 p-3.5 space-y-1.5">
-                  <p className="text-sm font-bold text-slate-900">{selectedLiveUnit.unitName}</p>
-                  <div className="flex items-baseline justify-between gap-2 pt-1">
-                    <span className="text-xs font-medium text-slate-500">Total price</span>
-                    <span className="text-2xl font-extrabold tracking-tight text-slate-900 tabular-nums">
-                      {formatINR(selectedLiveUnit.totalAmount)}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-slate-500">
-                    Review final taxes & add-ons before payment.
-                  </p>
-                </div>
+                {(() => {
+                  const q = selectedLiveUnit.quote;
+                  const liveTaxes = Math.max(0, Number(q?.taxes ?? 0));
+                  const liveCleaningFee = Math.max(0, Number(q?.cleaningFee ?? 0));
+                  const liveExtraGuestFee = Math.max(0, Number(q?.extraGuestFee ?? 0));
+                  const liveAccommodation =
+                    q?.accommodation !== undefined
+                      ? Math.max(0, Number(q.accommodation))
+                      : Math.max(
+                          0,
+                          selectedLiveUnit.totalAmount - liveTaxes - liveCleaningFee - liveExtraGuestFee,
+                        );
+                  const hasTaxes = liveTaxes > 0;
+                  const gstLabel =
+                    taxPercent > 0 ? `GST (${taxPercent}%)` : "GST & taxes";
+                  return (
+                    <div className="rounded-xl border border-slate-100 bg-slate-50/50 p-3.5 space-y-2">
+                      <p className="text-sm font-bold text-slate-900">{selectedLiveUnit.unitName}</p>
+                      <div className="space-y-1 border-t border-slate-200/70 pt-2 text-xs text-slate-600">
+                        <div className="flex items-center justify-between gap-2">
+                          <span>
+                            Stay ({previewNights} {previewNights === 1 ? "night" : "nights"})
+                          </span>
+                          <span className="font-semibold text-slate-800 tabular-nums">
+                            {formatINR(liveAccommodation)}
+                          </span>
+                        </div>
+                        {liveCleaningFee > 0 && (
+                          <div className="flex items-center justify-between gap-2">
+                            <span>Cleaning fee</span>
+                            <span className="font-semibold text-slate-800 tabular-nums">
+                              {formatINR(liveCleaningFee)}
+                            </span>
+                          </div>
+                        )}
+                        {liveExtraGuestFee > 0 && (
+                          <div className="flex items-center justify-between gap-2">
+                            <span>Extra guest charges</span>
+                            <span className="font-semibold text-slate-800 tabular-nums">
+                              {formatINR(liveExtraGuestFee)}
+                            </span>
+                          </div>
+                        )}
+                        <div className="flex items-center justify-between gap-2">
+                          <span>{gstLabel}</span>
+                          <span className="font-semibold text-slate-800 tabular-nums">
+                            {formatINR(liveTaxes)}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex items-baseline justify-between gap-2 border-t border-slate-200/70 pt-2">
+                        <span className="text-xs font-semibold text-slate-700">
+                          {hasTaxes ? "Total (incl. GST)" : "Total price"}
+                        </span>
+                        <span className="text-2xl font-extrabold tracking-tight text-slate-900 tabular-nums">
+                          {formatINR(selectedLiveUnit.totalAmount)}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-500">
+                        {hasTaxes
+                          ? `Includes ${formatINR(liveTaxes)} GST · Review optional add-ons before payment.`
+                          : "No GST added · Review optional add-ons before payment."}
+                      </p>
+                    </div>
+                  );
+                })()}
 
                 <button
                   type="button"
@@ -1529,29 +1585,57 @@ function loadUnitDetailsList(propertyId: string): Promise<UnitDetailsCatalogueIt
               </>
             ) : selectedPreviewRows.length ? (
               <>
-                <div className="space-y-2 rounded-xl border border-slate-100 bg-slate-50/70 p-3 text-xs sm:text-sm">
-                  {selectedPreviewRows.map((unit) => (
-                    <div key={unit.selectionKey} className="flex justify-between gap-3">
-                      <span className="font-medium text-slate-800">
-                        {unit.name} × {selectedQuantities[unit.selectionKey]}
-                      </span>
-                      <span className="font-semibold text-slate-900 tabular-nums">
-                        {formatINR(
-                          unit.price * (selectedQuantities[unit.selectionKey] ?? 0) * previewNights,
-                        )}
-                      </span>
+                {(() => {
+                  const previewGst =
+                    taxPercent > 0 ? Math.round((selectedPreviewTotal * taxPercent) / 100) : 0;
+                  const previewGrandTotal = selectedPreviewTotal + previewGst;
+                  return (
+                    <div className="space-y-2 rounded-xl border border-slate-100 bg-slate-50/70 p-3 text-xs sm:text-sm">
+                      {selectedPreviewRows.map((unit) => (
+                        <div key={unit.selectionKey} className="flex justify-between gap-3">
+                          <span className="font-medium text-slate-800">
+                            {unit.name} × {selectedQuantities[unit.selectionKey]}
+                          </span>
+                          <span className="font-semibold text-slate-900 tabular-nums">
+                            {formatINR(
+                              unit.price * (selectedQuantities[unit.selectionKey] ?? 0) * previewNights,
+                            )}
+                          </span>
+                        </div>
+                      ))}
+                      {taxPercent > 0 && (
+                        <>
+                          <div className="flex justify-between gap-3 border-t border-slate-200/70 pt-2 text-xs text-slate-600">
+                            <span>Stay subtotal</span>
+                            <span className="font-semibold text-slate-800 tabular-nums">
+                              {formatINR(selectedPreviewTotal)}
+                            </span>
+                          </div>
+                          <div className="flex justify-between gap-3 text-xs text-slate-600">
+                            <span>Estimated GST ({taxPercent}%)</span>
+                            <span className="font-semibold text-slate-800 tabular-nums">
+                              {formatINR(previewGst)}
+                            </span>
+                          </div>
+                        </>
+                      )}
+                      <div className="border-t border-slate-200/70 pt-2 flex items-baseline justify-between">
+                        <span className="text-xs font-semibold text-slate-600">
+                          {taxPercent > 0 ? "Total (incl. est. GST)" : "Total"} ({selectedPreviewCount}{" "}
+                          {selectedPreviewCount === 1 ? "Cottage" : "Cottages"})
+                        </span>
+                        <span className="text-xl font-extrabold tracking-tight text-slate-900 tabular-nums">
+                          {formatINR(previewGrandTotal)}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-500">
+                        {taxPercent > 0
+                          ? `Includes estimated ${formatINR(previewGst)} GST (${taxPercent}%) · Final amount shown at checkout.`
+                          : "Taxes & optional add-ons shown at checkout."}
+                      </p>
                     </div>
-                  ))}
-                  <div className="border-t border-slate-200/70 pt-2 flex items-baseline justify-between">
-                    <span className="text-xs font-semibold text-slate-600">
-                      Total ({selectedPreviewCount}{" "}
-                      {selectedPreviewCount === 1 ? "Cottage" : "Cottages"})
-                    </span>
-                    <span className="text-xl font-extrabold tracking-tight text-slate-900 tabular-nums">
-                      {formatINR(selectedPreviewTotal)}
-                    </span>
-                  </div>
-                </div>
+                  );
+                })()}
 
                 <p className="text-xs font-medium text-slate-700">
                   Capacity {selectedPreviewCapacity} of {guests} guests · {selectedPreviewCount}{" "}
@@ -1647,7 +1731,8 @@ function loadUnitDetailsList(propertyId: string): Promise<UnitDetailsCatalogueIt
                 {formatINR(
                   selectedLiveUnit && selectedPreviewRows.length <= 1
                     ? selectedLiveUnit.totalAmount
-                    : selectedPreviewTotal,
+                    : selectedPreviewTotal +
+                        (taxPercent > 0 ? Math.round((selectedPreviewTotal * taxPercent) / 100) : 0),
                 )}
               </p>
               {!canReserve && reserveDisabledReason ? (
@@ -1655,7 +1740,13 @@ function loadUnitDetailsList(propertyId: string): Promise<UnitDetailsCatalogueIt
                   {reserveDisabledReason}
                 </p>
               ) : (
-                <p className="text-[11px] text-slate-500">Total before taxes &amp; fees</p>
+                <p className="text-[11px] text-slate-500">
+                  {selectedLiveUnit && (selectedLiveUnit.quote?.taxes ?? 0) > 0
+                    ? `Includes ${formatINR(selectedLiveUnit.quote?.taxes ?? 0)} GST`
+                    : taxPercent > 0
+                      ? `Includes est. ${taxPercent}% GST`
+                      : "Excl. taxes & add-ons"}
+                </p>
               )}
             </div>
             <button

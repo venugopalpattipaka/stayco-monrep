@@ -420,7 +420,7 @@ export function MobilePropertyDetail({
               guests={guests}
               previewUnits={property.units}
               weekendPremium={property.weekendPremium}
-              serviceFeePercent={property.serviceFeePercent}
+              serviceFeePercent={0}
               bookingEnabled={
                 property.individualUnitBookingEnabled === true || property.inventoryVersion === 2
               }

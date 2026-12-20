@@ -1,8 +1,10 @@
 import {
   getConfiguredAppOrigins,
   isMultiDomainRoutingEnabled,
+  isPinnedAppBuild,
   type AppKey,
 } from "@/lib/domainConfig";
+import { isNativePlatform } from "@/platform";
 import { navigateToApplication } from "@/services/sessionService";
 
 export type PortalEnvironmentLabel = "Staging" | "Local" | "Production";
@@ -42,6 +44,10 @@ export function openStorefrontForSession(
   authorizedApps: readonly AppKey[],
   navigate: (to: string) => void,
 ): void {
+  if (isNativePlatform() && !isPinnedAppBuild()) {
+    navigate("/");
+    return;
+  }
   if (authorizedApps.includes("guest") || !isMultiDomainRoutingEnabled()) {
     void navigateToApplication("guest", "/", navigate).catch(() => {
       window.location.assign(`${getConfiguredAppOrigins().guest}/`);

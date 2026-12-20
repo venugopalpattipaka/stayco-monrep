@@ -322,7 +322,11 @@ export function resolveDestinationForUser(params: {
     const isPathMatchingApp =
       (targetApp === "admin" && (pathApp === "admin" || pathApp === "support")) ||
       (targetApp === "support" && pathApp === "support") ||
-      (targetApp === "host" && (pathApp === "host" || safePath.startsWith("/account/"))) ||
+      (targetApp === "host" &&
+        (pathApp === "host" ||
+          safePath.startsWith("/account/") ||
+          safePath.startsWith("/booking/") ||
+          safePath.startsWith("/booking-invoice"))) ||
       (targetApp === "guest" &&
         (pathApp === null ||
           safePath.startsWith("/host/onboarding") ||

@@ -6,10 +6,11 @@ import {
   getCurrentAppKey,
   getCurrentOrigin,
   isMultiDomainRoutingEnabled,
+  isPinnedAppBuild,
   sanitizeRedirectPath,
   type AppKey,
 } from "@/lib/domainConfig";
-import { resolvePostLoginTarget } from "@/lib/postLoginRouting";
+import { resolveNativeAppPath, resolvePostLoginTarget } from "@/lib/postLoginRouting";
 import { navigateToApplication, resolveServerAuthorizedSession } from "@/services/sessionService";
 import { isNativePlatform } from "@/platform";
 import { setSigningOut } from "@/lib/signOutState";
@@ -108,73 +109,30 @@ export function LoginPage() {
   });
 
   const currentApp = getCurrentAppKey();
-  const safeRequestedRedirect = sanitizeRedirectPath(requestedRedirect);
+  const pinnedNativeApp = isPinnedAppBuild() ? currentApp : null;
 
-  const resolveNativeAppPath = (
+  const getNativeDestination = (
     effectiveRoles: readonly UserRole[],
     effectiveAuthorizedApps?: readonly AppKey[],
-  ): string => {
-    if (currentApp === "host") {
-      if (
-        safeRequestedRedirect &&
-        (safeRequestedRedirect === "/" ||
-          safeRequestedRedirect.startsWith("/host/") ||
-          safeRequestedRedirect.startsWith("/invitation/"))
-      ) {
-        return safeRequestedRedirect;
-      }
-      const isHostCapable =
-        effectiveAuthorizedApps?.includes("host") ||
-        effectiveRoles.includes("owner") ||
-        effectiveRoles.includes("supervisor");
-      return isHostCapable ? "/host/dashboard" : "/";
-    }
-
-    if (currentApp === "admin") {
-      if (
-        safeRequestedRedirect &&
-        (safeRequestedRedirect === "/" || safeRequestedRedirect.startsWith("/admin"))
-      ) {
-        return safeRequestedRedirect;
-      }
-      return "/admin";
-    }
-
-    if (currentApp === "support") {
-      if (
-        safeRequestedRedirect &&
-        (safeRequestedRedirect === "/" ||
-          safeRequestedRedirect.startsWith("/tickets") ||
-          safeRequestedRedirect.startsWith("/bookings") ||
-          safeRequestedRedirect.startsWith("/admin/support"))
-      ) {
-        return safeRequestedRedirect;
-      }
-      return "/";
-    }
-
-    if (
-      safeRequestedRedirect &&
-      !safeRequestedRedirect.startsWith("/admin") &&
-      (!safeRequestedRedirect.startsWith("/host/") ||
-        safeRequestedRedirect.startsWith("/host/onboarding") ||
-        safeRequestedRedirect.startsWith("/host/pricing"))
-    ) {
-      return safeRequestedRedirect;
-    }
-    return "/";
-  };
+  ): string =>
+    resolveNativeAppPath({
+      pinnedApp: pinnedNativeApp,
+      requestedRedirect,
+      requestedApp: requestedAppParam,
+      roles: effectiveRoles,
+      permissions: pinnedNativeApp || effectiveAuthorizedApps ? permissions : undefined,
+      authorizedApps: effectiveAuthorizedApps,
+    });
 
   const completeNavigation = async (hintRoles?: readonly UserRole[]) => {
     if (navigationStartedRef.current) return;
     navigationStartedRef.current = true;
     const effectiveRoles = hintRoles && hintRoles.length ? hintRoles : roles;
     if (isNativePlatform()) {
-      const nativePath = resolveNativeAppPath(
-        effectiveRoles,
-        hintRoles ? undefined : authorizedApps,
+      navigate(
+        getNativeDestination(effectiveRoles, hintRoles ? undefined : authorizedApps),
+        { replace: true },
       );
-      navigate(nativePath, { replace: true });
       return;
     }
     if (isMultiDomainRoutingEnabled()) {
@@ -219,7 +177,7 @@ export function LoginPage() {
   useEffect(() => {
     if (user && !isLoading && !navigationStartedRef.current) {
       if (isNativePlatform()) {
-        navigate(resolveNativeAppPath(roles, authorizedApps), { replace: true });
+        navigate(getNativeDestination(roles, authorizedApps), { replace: true });
       } else if (isMultiDomainRoutingEnabled()) {
         void completeNavigation();
       } else {
@@ -237,10 +195,17 @@ export function LoginPage() {
     const projectId = import.meta.env.VITE_FIREBASE_PROJECT_ID;
     const preconnectTargets = [
       ...origins,
+      "https://identitytoolkit.googleapis.com",
+      "https://securetoken.googleapis.com",
+      "https://firestore.googleapis.com",
       ...(projectId && window.location.hostname !== "localhost"
         ? [`https://asia-south1-${projectId}.cloudfunctions.net`]
         : []),
     ];
+    const buildRole = import.meta.env.VITE_APP_ROLE || "all";
+    if (buildRole === "guest" || buildRole === "all") {
+      void import("@/pages/SearchPage");
+    }
     const createdLinks: HTMLLinkElement[] = [];
     for (const origin of new Set(preconnectTargets)) {
       if (document.head.querySelector(`link[data-stayco-preconnect="${origin}"]`)) continue;
@@ -333,7 +298,7 @@ export function LoginPage() {
         const destination = consumePendingOtpDestination?.();
         toast.success("Welcome back! Signed in successfully.");
         if (multiDomain && destination?.callbackUrl) {
-          window.location.assign(destination.callbackUrl);
+          window.location.replace(destination.callbackUrl);
           return;
         }
         if (multiDomain && destination && destination.origin === getCurrentOrigin()) {
@@ -359,7 +324,7 @@ export function LoginPage() {
           consumePendingOtpDestination?.();
         toast.success("Welcome back! Signed in successfully.");
         if (multiDomain && destination?.callbackUrl) {
-          window.location.assign(destination.callbackUrl);
+          window.location.replace(destination.callbackUrl);
           return;
         }
         if (multiDomain && destination && destination.origin === getCurrentOrigin()) {
