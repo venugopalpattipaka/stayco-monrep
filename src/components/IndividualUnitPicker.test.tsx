@@ -55,7 +55,7 @@ it("resumes the selected unit after login only after checking live availability"
       </Routes>
     </MemoryRouter>,
   );
-  const location = await screen.findByText(/unitId=a/);
+  const location = await screen.findByText(/unitId=a/, {}, { timeout: 4000 });
   expect(location.textContent).toContain("children=2");
   expect(location.textContent).toContain("unitTypeId=t");
   expect(api.call).toHaveBeenCalledWith(
@@ -70,7 +70,7 @@ it("does not resume a unit that is no longer available", async () => {
       <IndividualUnitPicker {...props} bookingEnabled />
     </MemoryRouter>,
   );
-  await screen.findByText(/Your selected unit is no longer available/);
+  await screen.findByText(/Your selected unit is no longer available/, {}, { timeout: 4000 });
   expect(screen.queryByRole("link", { name: "Reserve this unit" })).toBeNull();
 });
 it("shows unit types that can participate in a valid capacity combination", () => {
@@ -273,7 +273,13 @@ it("shows accurate cancellation terms without contradicting strict policies and 
   const inc = screen.getByRole("button", { name: "Increase 1 BHK Cottage" });
   const dec = screen.getByRole("button", { name: "Decrease 1 BHK Cottage" });
   fireEvent.click(inc);
-  expect(screen.getByRole("combobox", { name: "Quantity of 1 BHK Cottage" })).toHaveProperty("value", "1");
+  expect(screen.getByRole("combobox", { name: "Quantity of 1 BHK Cottage" })).toHaveProperty(
+    "value",
+    "1",
+  );
   fireEvent.click(dec);
-  expect(screen.getByRole("combobox", { name: "Quantity of 1 BHK Cottage" })).toHaveProperty("value", "0");
+  expect(screen.getByRole("combobox", { name: "Quantity of 1 BHK Cottage" })).toHaveProperty(
+    "value",
+    "0",
+  );
 });

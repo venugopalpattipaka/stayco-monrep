@@ -97,8 +97,8 @@ it("verifies captured Razorpay payment and emits guest/owner confirmation notifi
   state.db.records.get("properties/p").bookingMode = "instant";
   const result = await createBooking.run(call(input));
   const bookingId = result.bookingId;
-  expect(state.db.records.get(`payments/${bookingId}`).amount).toBe(216000);
-  state.payment = { order_id: "order_test", amount: 216000, currency: "INR", status: "captured" };
+  expect(state.db.records.get(`payments/${bookingId}`).amount).toBe(200000);
+  state.payment = { order_id: "order_test", amount: 200000, currency: "INR", status: "captured" };
   const razorpaySignature = createHmac("sha256", "local-test-secret")
     .update("order_test|payment_test")
     .digest("hex");
@@ -140,7 +140,7 @@ it("rejects payment verification when signature is invalid", async () => {
   state.db.records.get("properties/p").bookingMode = "instant";
   const result = await createBooking.run(call(input));
   const bookingId = result.bookingId;
-  state.payment = { order_id: "order_test", amount: 216000, currency: "INR", status: "captured" };
+  state.payment = { order_id: "order_test", amount: 200000, currency: "INR", status: "captured" };
   await expect(
     verifyBookingPayment.run(
       call({
@@ -159,7 +159,7 @@ it("gracefully queues refund when payment arrives after hold window expired", as
   state.db.records.get(`bookings/${bookingId}`).holdExpiresAt = Timestamp.fromMillis(
     Date.now() - 10000,
   );
-  state.payment = { order_id: "order_test", amount: 216000, currency: "INR", status: "captured" };
+  state.payment = { order_id: "order_test", amount: 200000, currency: "INR", status: "captured" };
   const razorpaySignature = createHmac("sha256", "local-test-secret")
     .update("order_test|payment_test")
     .digest("hex");
@@ -176,7 +176,7 @@ it("gracefully queues refund when payment arrives after hold window expired", as
   expect(state.db.records.get(`unitRefunds/${bookingId}`)).toMatchObject({
     bookingId,
     status: "pending",
-    amount: 216000,
+    amount: 200000,
   });
   expect(state.db.records.get(`bookingHolds/${bookingId}`).status).toBe("expired");
 });
@@ -184,7 +184,7 @@ it("processes webhook payment.captured and handles duplicate webhooks idempotent
   state.db.records.get("properties/p").bookingMode = "instant";
   const result = await createBooking.run(call(input));
   const bookingId = result.bookingId;
-  state.payment = { order_id: "order_test", amount: 216000, currency: "INR", status: "captured" };
+  state.payment = { order_id: "order_test", amount: 200000, currency: "INR", status: "captured" };
   const payload = {
     event: "payment.captured",
     payload: {
@@ -192,7 +192,7 @@ it("processes webhook payment.captured and handles duplicate webhooks idempotent
         entity: {
           id: "payment_webhook_test",
           order_id: "order_test",
-          amount: 216000,
+          amount: 200000,
           currency: "INR",
           status: "captured",
         },
@@ -213,7 +213,11 @@ it("processes webhook payment.captured and handles duplicate webhooks idempotent
   const res = {
     status: (s: number) => {
       statusSent = s;
-      return { send: (b: string) => { bodySent = b; } };
+      return {
+        send: (b: string) => {
+          bodySent = b;
+        },
+      };
     },
   };
 
@@ -247,7 +251,8 @@ it("processes webhook payment.captured and handles duplicate webhooks idempotent
       method: "POST",
       rawBody: failedRaw,
       body: failedPayload,
-      header: (name: string) => (name.toLowerCase() === "x-razorpay-signature" ? failedSig : undefined),
+      header: (name: string) =>
+        name.toLowerCase() === "x-razorpay-signature" ? failedSig : undefined,
     },
     res,
   );
@@ -262,7 +267,7 @@ it("queues refund once and resists out-of-order payment.failed when webhook paym
   state.db.records.get(`bookings/${bookingId}`).holdExpiresAt = Timestamp.fromMillis(
     Date.now() - 10000,
   );
-  state.payment = { order_id: "order_test", amount: 216000, currency: "INR", status: "captured" };
+  state.payment = { order_id: "order_test", amount: 200000, currency: "INR", status: "captured" };
   const capturedPayload = {
     event: "payment.captured",
     payload: {
@@ -270,7 +275,7 @@ it("queues refund once and resists out-of-order payment.failed when webhook paym
         entity: {
           id: "payment_late_webhook",
           order_id: "order_test",
-          amount: 216000,
+          amount: 200000,
           currency: "INR",
           status: "captured",
         },
@@ -284,7 +289,11 @@ it("queues refund once and resists out-of-order payment.failed when webhook paym
   const res = {
     status: (s: number) => {
       statusSent = s;
-      return { send: (b: string) => { bodySent = b; } };
+      return {
+        send: (b: string) => {
+          bodySent = b;
+        },
+      };
     },
   };
   await (razorpayWebhook as any)(
@@ -318,7 +327,9 @@ it("queues refund once and resists out-of-order payment.failed when webhook paym
 
   const failedPayload = {
     event: "payment.failed",
-    payload: { payment: { entity: { id: "payment_late_fail", order_id: "order_test", status: "failed" } } },
+    payload: {
+      payment: { entity: { id: "payment_late_fail", order_id: "order_test", status: "failed" } },
+    },
   };
   const failedRaw = Buffer.from(JSON.stringify(failedPayload));
   const failedSig = createHmac("sha256", "local-webhook-secret").update(failedRaw).digest("hex");
@@ -327,7 +338,8 @@ it("queues refund once and resists out-of-order payment.failed when webhook paym
       method: "POST",
       rawBody: failedRaw,
       body: failedPayload,
-      header: (name: string) => (name.toLowerCase() === "x-razorpay-signature" ? failedSig : undefined),
+      header: (name: string) =>
+        name.toLowerCase() === "x-razorpay-signature" ? failedSig : undefined,
     },
     res,
   );

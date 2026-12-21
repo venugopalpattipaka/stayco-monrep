@@ -40,7 +40,9 @@ describe("availability rules", () => {
       ...day("2026-04-11", "held"),
       unitId: "property-1_entire_property",
     };
-    expect(hasUnavailableNight([entirePropertySuffixDay], "2026-04-10", "2026-04-12", 2)).toBe(true);
+    expect(hasUnavailableNight([entirePropertySuffixDay], "2026-04-10", "2026-04-12", 2)).toBe(
+      true,
+    );
 
     // Booked night with bookingId and propertyId as unitId
     const bookingDay: AvailabilityDayDocument = {
@@ -72,7 +74,9 @@ describe("availability rules", () => {
   });
 
   it("allows same-day booking and same-day checkout by default", () => {
-    expect(validateStayRules("2026-04-10", "2026-04-10", { minimumStay: 3 }, "2026-04-10")).toBeNull();
+    expect(
+      validateStayRules("2026-04-10", "2026-04-10", { minimumStay: 3 }, "2026-04-10"),
+    ).toBeNull();
   });
 
   it("rejects same-day and reversed ranges for search", () => {
@@ -81,6 +85,12 @@ describe("availability rules", () => {
     );
     expect(validateSearchDateRange("2026-04-11", "2026-04-10", "2026-04-01")).toBe(
       "Check-out must be after check-in.",
+    );
+    expect(validateSearchDateRange("2026-03-31", "", "2026-04-01")).toBe(
+      "Check-in cannot be before today.",
+    );
+    expect(validateSearchDateRange("", "2026-04-01", "2026-04-01")).toBe(
+      "Check-out must be after today.",
     );
   });
 });

@@ -39,8 +39,9 @@ export function validateSearchDateRange(
   checkOut: string,
   today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date()),
 ) {
+  if (checkIn && checkIn < today) return "Check-in cannot be before today.";
+  if (checkOut && !checkIn && checkOut <= today) return "Check-out must be after today.";
   if (!checkIn || !checkOut) return null;
-  if (checkIn < today) return "Check-in cannot be before today.";
   if (checkOut <= checkIn) return "Check-out must be after check-in.";
   return null;
 }
@@ -76,9 +77,7 @@ export function hasUnavailableNight(
     if (hasEntirePropertyBlock) return true;
 
     // Unit-level blocks: collect distinct blocked unit IDs
-    const unavailableUnits = new Set(
-      blockedDays.map((day) => day.unitId).filter(Boolean),
-    );
+    const unavailableUnits = new Set(blockedDays.map((day) => day.unitId).filter(Boolean));
     return unavailableUnits.size >= Math.max(1, unitCount);
   });
 }

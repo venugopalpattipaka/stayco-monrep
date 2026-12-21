@@ -45,6 +45,7 @@ type MobileBookingPassProps = {
   cancellationCosts: Array<{ label: string; amount: number }>;
   isInvoiceAvailable: boolean;
   hasReviewed: boolean;
+  canReview?: boolean;
   checkedIn?: boolean;
   estimatedArrivalTime?: string;
   specialRequests?: string;
@@ -117,6 +118,7 @@ export function MobileBookingPass({
   cancellationCosts,
   isInvoiceAvailable,
   hasReviewed,
+  canReview,
   checkedIn,
   estimatedArrivalTime,
   specialRequests,
@@ -176,7 +178,9 @@ export function MobileBookingPass({
         {/* Check-in / Check-out Split Box */}
         <div className="grid grid-cols-2 divide-x divide-white/15 border-t border-white/15 bg-white/5 px-2 py-2.5">
           <div className="px-2.5">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-300">Check-in</p>
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-300">
+              Check-in
+            </p>
             <p className="mt-0.5 text-xs font-extrabold text-white">{checkInDateLabel}</p>
             <p className="mt-0.5 flex items-center gap-1 text-[11px] text-slate-300">
               <Clock className="h-3 w-3" />
@@ -184,7 +188,9 @@ export function MobileBookingPass({
             </p>
           </div>
           <div className="px-2.5">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-300">Check-out</p>
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-300">
+              Check-out
+            </p>
             <p className="mt-0.5 text-xs font-extrabold text-white">{checkOutDateLabel}</p>
             <p className="mt-0.5 flex items-center gap-1 text-[11px] text-slate-300">
               <Clock className="h-3 w-3" />
@@ -240,7 +246,8 @@ export function MobileBookingPass({
         <div className="rounded-2xl border border-blue-200 bg-blue-50 p-3.5 text-xs text-blue-900">
           <p className="font-bold">Verifying your payment with bank...</p>
           <p className="mt-1 leading-relaxed">
-            Your payment was received and is awaiting final confirmation. This updates automatically.
+            Your payment was received and is awaiting final confirmation. This updates
+            automatically.
           </p>
         </div>
       ) : null}
@@ -267,7 +274,8 @@ export function MobileBookingPass({
         <div className="rounded-2xl border border-amber-300 bg-amber-50 p-3.5 text-xs text-amber-900">
           <p className="font-bold">Hold Expired — Refund Pending</p>
           <p className="mt-1 leading-relaxed">
-            Automatic refund of {formatINR(totalAmount)} initiated. Usually reflects in 5–7 business days.
+            Automatic refund of {formatINR(totalAmount)} initiated. Usually reflects in 5–7 business
+            days.
           </p>
         </div>
       ) : null}
@@ -308,7 +316,8 @@ export function MobileBookingPass({
             <div className="flex items-center justify-between border-b border-slate-100 pb-2">
               <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-800">
                 <Calendar className="h-4 w-4 text-[var(--color-amber)]" />
-                {nights} {nights === 1 ? "night" : "nights"} · {unitRows.reduce((s, u) => s + u.quantity, 0)} unit
+                {nights} {nights === 1 ? "night" : "nights"} ·{" "}
+                {unitRows.reduce((s, u) => s + u.quantity, 0)} unit
               </span>
               <span className="inline-flex items-center gap-1 text-xs font-semibold text-slate-600">
                 <Users className="h-3.5 w-3.5" />
@@ -317,7 +326,10 @@ export function MobileBookingPass({
             </div>
 
             {unitRows.map((unit, idx) => (
-              <div key={`${unit.unitId}-${idx}`} className="flex items-center justify-between text-xs">
+              <div
+                key={`${unit.unitId}-${idx}`}
+                className="flex items-center justify-between text-xs"
+              >
                 <span className="font-bold text-slate-900">{unit.name}</span>
                 <span className="rounded-full bg-slate-100 px-2.5 py-0.5 font-semibold text-slate-700">
                   Qty {unit.quantity}
@@ -331,7 +343,9 @@ export function MobileBookingPass({
               </p>
             ) : null}
             {checkedIn ? (
-              <p className="text-xs font-semibold text-emerald-700">Check-in completed at property</p>
+              <p className="text-xs font-semibold text-emerald-700">
+                Check-in completed at property
+              </p>
             ) : null}
             {bookingMode ? (
               <p className="text-xs text-slate-600">
@@ -340,7 +354,8 @@ export function MobileBookingPass({
             ) : null}
             {estimatedArrivalTime ? (
               <p className="text-xs text-slate-600">
-                Estimated arrival: <strong className="text-slate-900">{estimatedArrivalTime}</strong>
+                Estimated arrival:{" "}
+                <strong className="text-slate-900">{estimatedArrivalTime}</strong>
               </p>
             ) : null}
             {specialRequests ? (
@@ -371,6 +386,14 @@ export function MobileBookingPass({
                 <Mail className="h-4 w-4 text-[var(--color-amber)]" />
                 <span className="truncate">{propertyEmail}</span>
               </a>
+            ) : !propertyPhone ? (
+              <Link
+                to="/contact"
+                className="inline-flex items-center gap-2 text-xs font-semibold text-[#1b2e4b] underline"
+              >
+                <Mail className="h-4 w-4 text-[var(--color-amber)]" />
+                <span>Contact StayCo Support</span>
+              </Link>
             ) : null}
             {propertySlug ? (
               <Link
@@ -384,7 +407,7 @@ export function MobileBookingPass({
           </section>
 
           {/* Review Prompt Card */}
-          {status === "confirmed" || status === "completed" ? (
+          {(canReview ?? (status === "confirmed" || status === "completed")) ? (
             <section className="flex items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50/70 p-3.5">
               <div className="min-w-0">
                 <p className="text-xs font-bold text-slate-900">

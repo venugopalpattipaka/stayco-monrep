@@ -207,6 +207,8 @@ describe("requestMobileOtp & verifyMobileOtp", () => {
   });
 
   it("verifies mobile OTP and mints custom token with resolved roles", async () => {
+    vi.stubEnv("GCLOUD_PROJECT", "stayco-test");
+    vi.stubEnv("APP_BASE_URL", "https://stayco.app");
     const salt = "0123456789abcdef0123456789abcdef";
     const { createHash } = await import("node:crypto");
     const code = "654321";
@@ -251,12 +253,147 @@ describe("requestMobileOtp & verifyMobileOtp", () => {
         rawRequest: { ip: "127.0.0.1" },
       } as never);
 
-      expect(outcome).toEqual({
+      expect(outcome).toMatchObject({
         token: "custom-token-mobile-1",
         isNewUser: false,
         role: "owner",
         roles: ["owner", "guest"],
+        destination: {
+          app: "host",
+          origin: "https://stayco.app",
+          path: "/host/dashboard",
+        },
       });
+    } finally {
+      mocks.db.runTransaction = origTx;
+      mocks.challengeDoc.get = origChallengeDoc;
+    }
+  });
+
+  it("rejects invalid, expired, rate-limited, disabled-account, and unconfigured-env OTP flows", async () => {
+    vi.stubEnv("GCLOUD_PROJECT", "stayco-test");
+    vi.stubEnv("APP_BASE_URL", "https://stayco.app");
+    const salt = "0123456789abcdef0123456789abcdef";
+    const { createHash } = await import("node:crypto");
+    const hash = createHash("sha256").update(`+919876543210:${salt}:654321`).digest("hex");
+
+    const origTx = mocks.db.runTransaction;
+    const origChallengeDoc = mocks.challengeDoc.get;
+
+    try {
+      // Invalid OTP -> permission-denied
+      mocks.db.runTransaction = vi.fn(async (fn) =>
+        fn({
+          get: vi.fn().mockResolvedValue({
+            exists: true,
+            data: () => ({ salt, codeHash: hash, expiresAtMs: Date.now() + 60_000, attempts: 0 }),
+          }),
+          update: vi.fn(),
+          delete: vi.fn(),
+          set: vi.fn(),
+        } as never),
+      );
+      await expect(
+        verifyMobileOtp.run({
+          data: { phone: "9876543210", code: "000000" },
+          rawRequest: { ip: "127.0.0.1" },
+        } as never),
+      ).rejects.toMatchObject({ code: "permission-denied" });
+
+      // Expired OTP -> deadline-exceeded
+      mocks.db.runTransaction = vi.fn(async (fn) =>
+        fn({
+          get: vi.fn().mockResolvedValue({
+            exists: true,
+            data: () => ({ salt, codeHash: hash, expiresAtMs: Date.now() - 1000, attempts: 0 }),
+          }),
+          update: vi.fn(),
+          delete: vi.fn(),
+          set: vi.fn(),
+        } as never),
+      );
+      await expect(
+        verifyMobileOtp.run({
+          data: { phone: "9876543210", code: "654321" },
+          rawRequest: { ip: "127.0.0.1" },
+        } as never),
+      ).rejects.toMatchObject({ code: "deadline-exceeded" });
+
+      // Resend cooldown -> resource-exhausted
+      mocks.db.runTransaction = vi.fn(async (fn) =>
+        fn({
+          get: vi.fn(async (ref: { path?: string }) =>
+            ref === mocks.rateDoc
+              ? { exists: false, data: () => ({ count: 0 }) }
+              : { exists: true, data: () => ({ lastSentAtMs: Date.now() }) },
+          ),
+          update: vi.fn(),
+          delete: vi.fn(),
+          set: vi.fn(),
+        } as never),
+      );
+      await expect(
+        requestMobileOtp.run({
+          data: { phone: "9876543210" },
+          rawRequest: { ip: "127.0.0.1" },
+        } as never),
+      ).rejects.toMatchObject({ code: "resource-exhausted" });
+
+      // Disabled auth account -> permission-denied
+      mocks.db.runTransaction = vi.fn(async (fn) =>
+        fn({
+          get: vi.fn().mockResolvedValue({
+            exists: true,
+            data: () => ({ salt, codeHash: hash, expiresAtMs: Date.now() + 60_000, attempts: 0 }),
+          }),
+          update: vi.fn(),
+          delete: vi.fn(),
+          set: vi.fn(),
+        } as never),
+      );
+      mocks.mockAuth.getUserByPhoneNumber.mockResolvedValue({
+        uid: "owner-disabled-1",
+        phoneNumber: "+919876543210",
+        disabled: true,
+        customClaims: { role: "guest" },
+      });
+      await expect(
+        verifyMobileOtp.run({
+          data: { phone: "9876543210", code: "654321" },
+          rawRequest: { ip: "127.0.0.1" },
+        } as never),
+      ).rejects.toMatchObject({ code: "permission-denied" });
+
+      // Fail-closed environment safety when GCLOUD_PROJECT and APP_BASE_URL are absent
+      vi.stubEnv("GCLOUD_PROJECT", "");
+      vi.stubEnv("GOOGLE_CLOUD_PROJECT", "");
+      vi.stubEnv("FIREBASE_CONFIG", "");
+      vi.stubEnv("APP_BASE_URL", "");
+      mocks.mockAuth.getUserByPhoneNumber.mockResolvedValue({
+        uid: "owner-mobile-1",
+        phoneNumber: "+919876543210",
+        disabled: false,
+        customClaims: { role: "owner" },
+      });
+      (mocks.db as { collection?: unknown }).collection = vi.fn(() => ({
+        where: vi.fn(() => ({
+          where: vi.fn(() => ({
+            limit: vi.fn(() => ({
+              get: vi.fn().mockResolvedValue({ empty: true }),
+            })),
+          })),
+        })),
+      }));
+      mocks.challengeDoc.get = vi.fn().mockResolvedValue({
+        exists: true,
+        data: () => ({ role: "owner", status: "active" }),
+      });
+      await expect(
+        verifyMobileOtp.run({
+          data: { phone: "9876543210", code: "654321" },
+          rawRequest: { ip: "127.0.0.1" },
+        } as never),
+      ).rejects.toThrow("Firebase project is not configured.");
     } finally {
       mocks.db.runTransaction = origTx;
       mocks.challengeDoc.get = origChallengeDoc;

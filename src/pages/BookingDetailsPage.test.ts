@@ -58,6 +58,22 @@ it("loads legacy guest booking details without units or a quote snapshot", async
   expect(await screen.findByRole("heading", { name: "Legacy stay" })).toBeTruthy();
   expect(screen.getByText("2 adults")).toBeTruthy();
   expect(screen.getByRole("heading", { name: "Booking Confirmation" })).toBeTruthy();
+  expect(screen.queryByText(/Phone:\s*Not available/i)).toBeNull();
+  expect(screen.getByRole("button", { name: /Write a Review/i })).toBeTruthy();
+});
+it("shows review trigger on paid completed stays and hides it on unpaid or cancelled stays", async () => {
+  state.booking.status = "completed";
+  state.booking.paymentStatus = "paid";
+  mount();
+  await screen.findByRole("heading", { name: "Legacy stay" });
+  expect(screen.getByRole("button", { name: /Write a Review/i })).toBeTruthy();
+
+  cleanup();
+  state.booking.status = "confirmed";
+  state.booking.paymentStatus = "pending";
+  mount();
+  await screen.findByRole("heading", { name: "Legacy stay" });
+  expect(screen.queryByRole("button", { name: /Write a Review/i })).toBeNull();
 });
 it.each(["cancelled", "refund_pending", "refunded"])(
   "keeps legacy %s display read-only",
@@ -67,5 +83,6 @@ it.each(["cancelled", "refund_pending", "refunded"])(
     await screen.findByRole("heading", { name: "Legacy stay" });
     expect(screen.getByRole("heading", { name: "Booking Confirmation" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /cancel|refund|confirmation/i })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Write a Review/i })).toBeNull();
   },
 );

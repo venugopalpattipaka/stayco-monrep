@@ -1,6 +1,7 @@
 import { publicPropertyRepository } from "@/services/propertyService";
 import { searchLocationSuggestions } from "@/services/locationSearch";
 import { validateSearchDateRange } from "@/services/availabilityService";
+import { addIndiaDays } from "@/utils/indiaDate";
 import { defaultSearchFilters } from "@/utils/searchParams";
 import type { Property, SearchFilters } from "@/types/property";
 import {
@@ -72,6 +73,15 @@ export function SearchBar({
   const [activeSuggestion, setActiveSuggestion] = useState(-1);
   const guestPickerRef = useRef<HTMLDivElement>(null);
   const suggestionSourceRef = useRef<Property[] | null>(null);
+
+  const safeNextDay = (isoDate: string) => {
+    try {
+      return isoDate ? addIndiaDays(isoDate, 1) : "";
+    } catch {
+      return "";
+    }
+  };
+  const minCheckOutDate = safeNextDay(checkIn && checkIn >= today ? checkIn : today) || today;
 
   const guests = adults + children;
 
@@ -337,9 +347,8 @@ export function SearchBar({
                 value={checkIn}
                 onChange={(event) => {
                   const value = event.target.value;
-                  setDateError("");
-                  setCheckIn(value && value >= today ? value : "");
-                  if (checkOut && value && checkOut < value) setCheckOut("");
+                  setCheckIn(value);
+                  setDateError(validateSearchDateRange(value, checkOut, today) ?? "");
                 }}
                 className="w-full min-w-0 cursor-pointer bg-transparent px-2 py-2.5 text-xs text-slate-900 outline-none sm:pl-9.5 sm:pr-2.5 sm:text-sm"
               />
@@ -360,11 +369,11 @@ export function SearchBar({
                 id="stay-check-out"
                 type="date"
                 value={checkOut}
-                min={checkIn || today}
+                min={minCheckOutDate}
                 onChange={(event) => {
                   const value = event.target.value;
-                  setDateError("");
-                  setCheckOut(value && value >= (checkIn || today) ? value : "");
+                  setCheckOut(value);
+                  setDateError(validateSearchDateRange(checkIn, value, today) ?? "");
                 }}
                 className="w-full min-w-0 cursor-pointer bg-transparent px-2 py-2.5 text-xs text-slate-900 outline-none sm:pl-9.5 sm:pr-2.5 sm:text-sm"
               />

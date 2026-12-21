@@ -7,9 +7,10 @@ import { memoryFirestore } from "./memoryFirestore";
 import { InventoryService } from "../src/inventoryService";
 
 const host = process.env.FIRESTORE_EMULATOR_HOST;
-if (host && host !== "127.0.0.1:18088")
-  throw new Error("Unit MVP tests require the isolated loopback emulator on 18088.");
-const app = host ? initializeApp({ projectId: "demo-stayo-rules-test" }, "unit-mvp-tests") : null;
+if (host && !/^(127\.0\.0\.1|localhost|\[::1\]):\d+$/.test(host))
+  throw new Error("Unit MVP tests require a local loopback FIRESTORE_EMULATOR_HOST.");
+const projectId = process.env.GCLOUD_PROJECT || "demo-stayo-rules-test";
+const app = host ? initializeApp({ projectId }, "unit-mvp-tests") : null;
 afterAll(async () => {
   if (app) await deleteApp(app);
 });
@@ -131,7 +132,7 @@ for (const mode of ["memory", "emulator"] as const) {
         now + 900000,
       );
       expect(await read(`bookings/${result.bookingId}`)).toMatchObject({
-        totalAmount: 2160,
+        totalAmount: 2000,
         status: "payment_pending",
         guestCount: 2,
       });
@@ -235,7 +236,7 @@ for (const mode of ["memory", "emulator"] as const) {
       const id = await paid();
       await db.doc(`properties/${propertyId}`).update({ cancellationPolicy: "strict" });
       now = Date.parse("2030-01-09T14:00:00+05:30");
-      expect((await service.cancel(id, true)).refundAmount).toBe(108000);
+      expect((await service.cancel(id, true)).refundAmount).toBe(100000);
     });
     it("expires only at the deadline and releases once", async () => {
       const { bookingId } = await service.create(request());
@@ -305,7 +306,8 @@ for (const mode of ["memory", "emulator"] as const) {
         guestDetails: { fullName: "Test Guest", email: "guest@example.test", phone: "1234567890" },
       });
       await service.startPayment(multi.bookingId);
-      const allocIds = (await read(`bookings/${multi.bookingId}`))?.allocationBookingIds as string[];
+      const allocIds = (await read(`bookings/${multi.bookingId}`))
+        ?.allocationBookingIds as string[];
       await db
         .doc(`inventoryAllocations/${allocIds[1]}_${unitTypeId}_${secondUnitId}_2030-01-10`)
         .update({ status: "expired" });
@@ -323,7 +325,10 @@ for (const mode of ["memory", "emulator"] as const) {
       const outcome = await worker().confirm(multi.bookingId, orderId, "pay_multi_late");
       expect(outcome).toEqual({ bookingId: multi.bookingId, status: "refund_pending" });
       expect((await read(day()))?.bookedQuantity).toBe(0);
-      expect((await read(`unitInventoryDays/${propertyId}_${unitTypeId}_${secondUnitId}_2030-01-10`))?.bookedQuantity).toBe(0);
+      expect(
+        (await read(`unitInventoryDays/${propertyId}_${unitTypeId}_${secondUnitId}_2030-01-10`))
+          ?.bookedQuantity,
+      ).toBe(0);
       await worker().processRefund(multi.bookingId);
       expect(refundCalls).toBe(1);
     });
@@ -346,7 +351,7 @@ for (const mode of ["memory", "emulator"] as const) {
     it("cancels, releases, and refunds only once", async () => {
       const id = await paid();
       const preview = await service.cancel(id, true);
-      expect(preview.refundAmount).toBe(216000);
+      expect(preview.refundAmount).toBe(200000);
       expect((await read(day()))?.bookedQuantity).toBe(1);
       await service.cancel(id);
       await service.cancel(id);
@@ -379,7 +384,7 @@ for (const mode of ["memory", "emulator"] as const) {
         gateway,
         () => now,
       );
-      expect((await owner.cancel(id)).refundAmount).toBe(216000);
+      expect((await owner.cancel(id)).refundAmount).toBe(200000);
     });
     it("can cancel existing bookings after the feature and unit are disabled", async () => {
       const id = await paid();

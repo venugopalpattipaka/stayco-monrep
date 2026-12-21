@@ -224,7 +224,11 @@ service cloud.firestore {
           && exists(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId))
           && get(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.guestId == request.auth.uid
           && get(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.propertyId == request.resource.data.propertyId
-          && get(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.status == 'confirmed';
+          && get(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.status in ['confirmed', 'completed']
+          && (
+            !('paymentStatus' in get(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data)
+            || get(/databases/$(database)/documents/bookings/$(request.resource.data.bookingId)).data.paymentStatus == 'paid'
+          );
         allow update, delete: if false;
       }
     match /bookingMessages/{id} {
