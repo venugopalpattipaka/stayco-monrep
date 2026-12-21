@@ -4,25 +4,112 @@ import { useAuth } from "@/features/auth/AuthProvider";
 import { firestore } from "@/lib/firebase";
 import { isNativePlatform } from "@/platform";
 import { formatINR } from "@/utils/format";
-import { Calendar, ChevronRight, Users } from "lucide-react";
-import { collection, onSnapshot, orderBy, query, where } from "firebase/firestore";
+import {
+  extractIndiaTime,
+  formatClockTime,
+  formatIndiaDateTime,
+  indiaTimeZone,
+  type TimestampLike,
+} from "@/utils/indiaDate";
+import { Calendar, ChevronRight, Clock, Users } from "lucide-react";
+import { collection, doc, getDoc, onSnapshot, orderBy, query, where } from "firebase/firestore";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 
 type GuestBooking = {
   id: string;
+  propertyId?: string;
   status: string;
   checkIn: string;
   checkOut: string;
+  checkInTime?: string;
+  checkOutTime?: string;
   guestCount: number;
   totalAmount: number;
   propertyName?: string;
+  propertyTitle?: string;
+  createdAt?: TimestampLike;
+  cancellationPolicySnapshot?: {
+    checkInTime?: string;
+    checkOutTime?: string;
+  };
   bookingMode: "instant" | "request";
 };
+
+type PropertyBookingMeta = {
+  title: string;
+  checkInTime?: string;
+  checkOutTime?: string;
+};
+
+const DEFAULT_CHECKIN_TIME = "14:00";
+const DEFAULT_CHECKOUT_TIME = "11:00";
+
+const CANCELLED_STATUSES = new Set([
+  "cancelled",
+  "cancelled_by_guest",
+  "cancelled_by_owner",
+  "owner_rejected",
+  "expired",
+  "payment_failed",
+  "refund_pending",
+  "refunded",
+]);
+
+const PRE_CONFIRMATION_STATUSES = new Set([
+  "requested",
+  "owner_accepted",
+  "payment_pending",
+  "payment_processing",
+]);
+
+export function getIndiaTodayDate(now: Date = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: indiaTimeZone }).format(now);
+}
+
+function isCheckOutPassed(
+  checkOut: string,
+  checkOutTime: string | undefined,
+  reference: string | Date,
+): boolean {
+  if (!checkOut) return false;
+  if (typeof reference === "string") {
+    return checkOut < reference;
+  }
+  const todayIso = getIndiaTodayDate(reference);
+  if (checkOut < todayIso) return true;
+  if (checkOut > todayIso) return false;
+  const hhmm = extractIndiaTime(checkOutTime) || DEFAULT_CHECKOUT_TIME;
+  const checkOutInstant = Date.parse(`${checkOut}T${hhmm}:00+05:30`);
+  if (!Number.isFinite(checkOutInstant)) return false;
+  return reference.getTime() > checkOutInstant;
+}
+
+export function classifyBookingTab(
+  booking: Pick<
+    GuestBooking,
+    "status" | "checkOut" | "checkOutTime" | "cancellationPolicySnapshot"
+  >,
+  reference: string | Date = getIndiaTodayDate(),
+  propertyCheckOutTime?: string,
+): "active" | "past" | "cancelled" {
+  if (CANCELLED_STATUSES.has(booking.status)) return "cancelled";
+  if (booking.status === "completed") return "past";
+  const resolvedCheckOutTime =
+    booking.cancellationPolicySnapshot?.checkOutTime ||
+    booking.checkOutTime ||
+    propertyCheckOutTime;
+  if (booking.status === "confirmed") {
+    return isCheckOutPassed(booking.checkOut, resolvedCheckOutTime, reference) ? "past" : "active";
+  }
+  if (PRE_CONFIRMATION_STATUSES.has(booking.status)) return "active";
+  return isCheckOutPassed(booking.checkOut, resolvedCheckOutTime, reference) ? "past" : "active";
+}
 
 export function AccountBookingsPage() {
   const { user } = useAuth();
   const [bookings, setBookings] = useState<GuestBooking[]>([]);
+  const [propertyMetaById, setPropertyMetaById] = useState<Record<string, PropertyBookingMeta>>({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filterTab, setFilterTab] = useState<"all" | "active" | "past" | "cancelled">("all");
@@ -30,19 +117,19 @@ export function AccountBookingsPage() {
 
   const visibleBookings = useMemo(() => {
     if (filterTab === "all") return bookings;
-    const activeStatuses = new Set(["requested", "owner_accepted", "payment_processing", "confirmed"]);
-    const cancelledStatuses = new Set(["cancelled", "owner_rejected", "expired"]);
-    if (filterTab === "active") {
-      return bookings.filter((b) => activeStatuses.has(b.status));
-    }
-    if (filterTab === "cancelled") {
-      return bookings.filter((b) => cancelledStatuses.has(b.status));
-    }
-    return bookings.filter((b) => !activeStatuses.has(b.status) && !cancelledStatuses.has(b.status));
-  }, [bookings, filterTab]);
+    const now = new Date();
+    return bookings.filter(
+      (booking) =>
+        classifyBookingTab(
+          booking,
+          now,
+          booking.propertyId ? propertyMetaById[booking.propertyId]?.checkOutTime : undefined,
+        ) === filterTab,
+    );
+  }, [bookings, filterTab, propertyMetaById]);
 
   useEffect(() => {
-    if (!firestore || !user) {
+    if (!firestore || !user?.uid) {
       setLoading(false);
       return;
     }
@@ -62,7 +149,81 @@ export function AccountBookingsPage() {
         setLoading(false);
       },
     );
-  }, [user]);
+  }, [user?.uid]);
+
+  useEffect(() => {
+    if (!firestore) return;
+    const missingIds = [
+      ...new Set(
+        bookings
+          .filter((b) => b.propertyId && !(b.propertyId in propertyMetaById))
+          .map((b) => b.propertyId as string),
+      ),
+    ];
+    if (missingIds.length === 0) return;
+
+    let active = true;
+    void Promise.all(
+      missingIds.map(async (propertyId) => {
+        try {
+          const snap = await getDoc(doc(firestore!, "properties", propertyId));
+          const data = snap.exists()
+            ? (snap.data() as {
+                title?: string;
+                name?: string;
+                checkIn?: string;
+                checkOut?: string;
+              })
+            : null;
+          const meta: PropertyBookingMeta = {
+            title: data?.title?.trim() || data?.name?.trim() || "",
+            checkInTime: extractIndiaTime(data?.checkIn),
+            checkOutTime: extractIndiaTime(data?.checkOut),
+          };
+          return [propertyId, meta] as const;
+        } catch {
+          return [propertyId, { title: "" } as PropertyBookingMeta] as const;
+        }
+      }),
+    ).then((entries) => {
+      if (!active) return;
+      setPropertyMetaById((prev) => {
+        const next = { ...prev };
+        for (const [id, meta] of entries) {
+          if (!(id in next) || meta.title || meta.checkInTime || meta.checkOutTime) {
+            next[id] = meta;
+          }
+        }
+        return next;
+      });
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [bookings, propertyMetaById]);
+
+  const resolveBookingTitle = (booking: GuestBooking) =>
+    booking.propertyName?.trim() ||
+    booking.propertyTitle?.trim() ||
+    (booking.propertyId ? propertyMetaById[booking.propertyId]?.title : "") ||
+    "StayCo booking";
+
+  const resolveCheckInTimeLabel = (booking: GuestBooking) =>
+    formatClockTime(
+      booking.cancellationPolicySnapshot?.checkInTime ||
+        booking.checkInTime ||
+        (booking.propertyId ? propertyMetaById[booking.propertyId]?.checkInTime : undefined) ||
+        DEFAULT_CHECKIN_TIME,
+    );
+
+  const resolveCheckOutTimeLabel = (booking: GuestBooking) =>
+    formatClockTime(
+      booking.cancellationPolicySnapshot?.checkOutTime ||
+        booking.checkOutTime ||
+        (booking.propertyId ? propertyMetaById[booking.propertyId]?.checkOutTime : undefined) ||
+        DEFAULT_CHECKOUT_TIME,
+    );
 
   return (
     <AccountShell title="Bookings">
@@ -71,7 +232,9 @@ export function AccountBookingsPage() {
           Track every request and confirmed stay here. Booking updates are reflected automatically.
         </p>
       )}
-      <div className={`${isNative ? "mb-3" : "mt-5"} grid grid-cols-4 gap-1 rounded-2xl border border-slate-200/80 bg-white p-1 shadow-2xs`}>
+      <div
+        className={`${isNative ? "mb-3" : "mt-5"} grid grid-cols-4 gap-1 rounded-2xl border border-slate-200/80 bg-white p-1 shadow-2xs`}
+      >
         {[
           { id: "all" as const, label: `All (${bookings.length})` },
           { id: "active" as const, label: "Upcoming" },
@@ -83,7 +246,9 @@ export function AccountBookingsPage() {
             type="button"
             onClick={() => setFilterTab(tab.id)}
             className={`min-h-[40px] rounded-xl py-2 text-xs font-bold transition cursor-pointer ${
-              filterTab === tab.id ? "bg-[var(--color-navy)] text-white shadow-xs" : "text-slate-600 hover:text-slate-900"
+              filterTab === tab.id
+                ? "bg-[var(--color-navy)] text-white shadow-xs"
+                : "text-slate-600 hover:text-slate-900"
             }`}
           >
             {tab.label}
@@ -101,20 +266,24 @@ export function AccountBookingsPage() {
         </div>
       ) : visibleBookings.length ? (
         <div className={isNative ? "space-y-3" : "mt-7 grid gap-4"}>
-          {visibleBookings.map((booking) =>
-            isNative ? (
+          {visibleBookings.map((booking) => {
+            const bookingTitle = resolveBookingTitle(booking);
+            const checkInTimeLabel = resolveCheckInTimeLabel(booking);
+            const checkOutTimeLabel = resolveCheckOutTimeLabel(booking);
+            const bookedAtLabel = formatIndiaDateTime(booking.createdAt);
+            return isNative ? (
               <Link
                 key={booking.id}
                 to={`/booking/${booking.id}`}
-                aria-label={`View booking for ${booking.propertyName ?? "StayCo booking"}`}
+                aria-label={`View booking for ${bookingTitle}`}
                 className="block rounded-2xl border border-slate-200/80 bg-white p-3.5 shadow-2xs active:scale-[0.99]"
               >
                 <div className="flex items-start justify-between gap-2">
                   <span
                     className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
-                      booking.status === "confirmed"
+                      booking.status === "confirmed" || booking.status === "completed"
                         ? "bg-emerald-50 text-emerald-700"
-                        : booking.status === "cancelled" || booking.status === "owner_rejected"
+                        : CANCELLED_STATUSES.has(booking.status)
                           ? "bg-rose-50 text-rose-700"
                           : "bg-amber-50 text-amber-800"
                     }`}
@@ -127,14 +296,21 @@ export function AccountBookingsPage() {
                 </div>
 
                 <h2 className="mt-2 line-clamp-1 text-base font-extrabold text-slate-900">
-                  {booking.propertyName ?? "StayCo booking"}
+                  {bookingTitle}
                 </h2>
+                {bookedAtLabel ? (
+                  <p className="mt-1 inline-flex items-center gap-1 text-[11px] text-slate-500">
+                    <Clock className="h-3 w-3 text-slate-400" />
+                    Booked {bookedAtLabel}
+                  </p>
+                ) : null}
 
                 <div className="mt-2 flex items-center justify-between gap-2 border-t border-slate-100 pt-2 text-xs text-slate-600">
                   <div className="flex flex-wrap items-center gap-3">
                     <span className="inline-flex items-center gap-1">
                       <Calendar className="h-3.5 w-3.5 text-[var(--color-amber)]" />
-                      {booking.checkIn} → {booking.checkOut}
+                      {booking.checkIn} ({checkInTimeLabel}) → {booking.checkOut} (
+                      {checkOutTimeLabel})
                     </span>
                     <span className="inline-flex items-center gap-1">
                       <Users className="h-3.5 w-3.5 text-slate-400" />
@@ -149,7 +325,7 @@ export function AccountBookingsPage() {
                 key={booking.id}
                 to={`/booking/${booking.id}`}
                 className="focus-ring block rounded-2xl border border-[var(--color-border)] bg-white p-5 transition hover:-translate-y-0.5 hover:border-[var(--color-border-strong)] hover:shadow-[0_12px_30px_rgba(27,48,81,0.08)]"
-                aria-label={`View booking for ${booking.propertyName ?? "StayCo booking"}`}
+                aria-label={`View booking for ${bookingTitle}`}
               >
                 <article className="flex flex-wrap items-start justify-between gap-4">
                   <div>
@@ -157,12 +333,19 @@ export function AccountBookingsPage() {
                       {statusLabel(booking.status)}
                     </p>
                     <h2 className="mt-2 text-lg font-semibold text-[var(--color-navy)]">
-                      {booking.propertyName ?? "StayCo booking"}
+                      {bookingTitle}
                     </h2>
                     <p className="mt-1 text-sm text-[var(--color-muted-text)]">
-                      {booking.checkIn} to {booking.checkOut} · {booking.guestCount} guest
+                      {booking.checkIn} (from {checkInTimeLabel}) to {booking.checkOut} (until{" "}
+                      {checkOutTimeLabel}) · {booking.guestCount} guest
                       {booking.guestCount === 1 ? "" : "s"}
                     </p>
+                    {bookedAtLabel ? (
+                      <p className="mt-1 inline-flex items-center gap-1.5 text-xs text-slate-500">
+                        <Clock className="h-3.5 w-3.5 text-slate-400" />
+                        <span>Booked {bookedAtLabel}</span>
+                      </p>
+                    ) : null}
                     <p className="mt-2 text-sm font-semibold text-[var(--color-navy)]">
                       {formatINR(booking.totalAmount)}
                     </p>
@@ -172,8 +355,8 @@ export function AccountBookingsPage() {
                   </span>
                 </article>
               </Link>
-            ),
-          )}
+            );
+          })}
         </div>
       ) : (
         <div
@@ -183,7 +366,13 @@ export function AccountBookingsPage() {
               : "mt-7 rounded-[28px] border border-dashed border-[var(--color-border-strong)] bg-[var(--color-surface)] p-6 text-center"
           }
         >
-          <h2 className={isNative ? "text-lg font-extrabold text-[var(--color-navy)]" : "font-display text-3xl text-[var(--color-navy)]"}>
+          <h2
+            className={
+              isNative
+                ? "text-lg font-extrabold text-[var(--color-navy)]"
+                : "font-display text-3xl text-[var(--color-navy)]"
+            }
+          >
             {filterTab === "all" ? "No bookings yet" : `No ${filterTab} bookings`}
           </h2>
           <p className="mx-auto mt-2 max-w-xl text-xs sm:text-sm leading-6 text-[var(--color-muted-text)]">
@@ -207,8 +396,16 @@ function statusLabel(status: string) {
       {
         requested: "Request sent",
         owner_accepted: "Accepted - payment needed",
+        payment_pending: "Payment pending",
         payment_processing: "Payment processing",
         confirmed: "Confirmed",
+        completed: "Completed",
+        cancelled: "Cancelled",
+        cancelled_by_guest: "Cancelled by guest",
+        cancelled_by_owner: "Cancelled by host",
+        refund_pending: "Refund in progress",
+        refunded: "Refunded",
+        payment_failed: "Payment failed",
         owner_rejected: "Request declined",
         expired: "Booking expired",
       } as Record<string, string>

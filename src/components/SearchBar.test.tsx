@@ -21,6 +21,29 @@ it("rejects identical check-in and check-out before submitting", () => {
   expect(screen.getByRole("alert").textContent).toContain("after check-in");
 });
 
+it("updates check-out min date and blocks reversed date ranges without silently wiping values", () => {
+  const onSearch = vi.fn();
+  render(<SearchBar onSearch={onSearch} />);
+  const checkInInput = screen.getByLabelText("Check-in") as HTMLInputElement;
+  const checkOutInput = screen.getByLabelText("Check-out") as HTMLInputElement;
+
+  fireEvent.change(checkInInput, { target: { value: "2027-10-15" } });
+  expect(checkOutInput.min).toBe("2027-10-16");
+
+  fireEvent.change(checkOutInput, { target: { value: "2027-10-12" } });
+  expect(checkOutInput.value).toBe("2027-10-12");
+  expect(screen.getByRole("alert").textContent).toContain("after check-in");
+
+  fireEvent.submit(screen.getByRole("button", { name: "Search" }).closest("form")!);
+  expect(onSearch).not.toHaveBeenCalled();
+
+  fireEvent.change(checkOutInput, { target: { value: "2027-10-17" } });
+  fireEvent.submit(screen.getByRole("button", { name: "Search" }).closest("form")!);
+  expect(onSearch).toHaveBeenCalledWith(
+    expect.objectContaining({ checkIn: "2027-10-15", checkOut: "2027-10-17" }),
+  );
+});
+
 it("uses multi-row responsive grid layout at tablet width instead of squished 5 columns", () => {
   const { container } = render(<SearchBar onSearch={vi.fn()} />);
   const grid = container.querySelector("form > div.grid");

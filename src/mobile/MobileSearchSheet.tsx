@@ -1,4 +1,8 @@
-import { fallbackServiceCities, getEnabledServiceCities, type ServiceCity } from "@/services/serviceCityService";
+import {
+  fallbackServiceCities,
+  getEnabledServiceCities,
+  type ServiceCity,
+} from "@/services/serviceCityService";
 import { validateSearchDateRange } from "@/services/availabilityService";
 import { addIndiaDays, indiaTimeZone } from "@/utils/indiaDate";
 import { defaultSearchFilters, filtersToSearchParams } from "@/utils/searchParams";
@@ -60,7 +64,16 @@ export function MobileSearchSheet({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, initialDestination, initialCheckIn, initialCheckOut, initialAdults, initialChildren, initialInfants, onClose]);
+  }, [
+    open,
+    initialDestination,
+    initialCheckIn,
+    initialCheckOut,
+    initialAdults,
+    initialChildren,
+    initialInfants,
+    onClose,
+  ]);
 
   if (!open) return null;
 
@@ -234,27 +247,41 @@ export function MobileSearchSheet({
                 min={today}
                 value={checkIn}
                 onChange={(e) => {
-                  setCheckIn(e.target.value);
-                  setDateError("");
+                  const value = e.target.value;
+                  setCheckIn(value);
+                  setDateError(validateSearchDateRange(value, checkOut, today) ?? "");
                 }}
                 className="mt-0.5 w-full bg-transparent text-xs font-semibold text-slate-900 outline-none"
               />
             </label>
             <label className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2">
-              <span className="block text-[10px] font-bold uppercase text-slate-500">Check-out</span>
+              <span className="block text-[10px] font-bold uppercase text-slate-500">
+                Check-out
+              </span>
               <input
                 type="date"
-                min={checkIn || today}
+                min={(() => {
+                  try {
+                    return addIndiaDays(checkIn && checkIn >= today ? checkIn : today, 1);
+                  } catch {
+                    return today;
+                  }
+                })()}
                 value={checkOut}
                 onChange={(e) => {
-                  setCheckOut(e.target.value);
-                  setDateError("");
+                  const value = e.target.value;
+                  setCheckOut(value);
+                  setDateError(validateSearchDateRange(checkIn, value, today) ?? "");
                 }}
                 className="mt-0.5 w-full bg-transparent text-xs font-semibold text-slate-900 outline-none"
               />
             </label>
           </div>
-          {dateError ? <p className="mt-2 text-xs font-medium text-red-600">{dateError}</p> : null}
+          {dateError ? (
+            <p role="alert" className="mt-2 text-xs font-medium text-red-600">
+              {dateError}
+            </p>
+          ) : null}
         </div>
 
         {/* Guests */}

@@ -37,3 +37,62 @@ export function isWeekendIndia(value: string) {
   const weekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
   return weekday === 0 || weekday === 6;
 }
+
+export function extractIndiaTime(value?: string): string | undefined {
+  if (!value) return undefined;
+  const match = value.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/i);
+  if (!match) return undefined;
+  let hour = Number(match[1]);
+  const minute = Number(match[2] ?? "00");
+  if (!Number.isFinite(hour) || !Number.isFinite(minute) || minute < 0 || minute > 59) {
+    return undefined;
+  }
+  const meridiem = match[3]?.toLowerCase();
+  if (meridiem === "pm" && hour < 12) hour += 12;
+  if (meridiem === "am" && hour === 12) hour = 0;
+  if (hour < 0 || hour > 23) return undefined;
+  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+}
+
+export function formatClockTime(value: string): string {
+  const normalized = extractIndiaTime(value) ?? value;
+  const [hourValue, minute] = normalized.split(":").map(Number);
+  if (!Number.isFinite(hourValue) || !Number.isFinite(minute)) return value;
+  const suffix = hourValue >= 12 ? "PM" : "AM";
+  const hour = hourValue % 12 || 12;
+  return `${hour}:${String(minute).padStart(2, "0")} ${suffix}`;
+}
+
+export type TimestampLike =
+  | { toDate?: () => Date; seconds?: number }
+  | Date
+  | string
+  | number
+  | null
+  | undefined;
+
+export function formatIndiaDateTime(value: TimestampLike): string {
+  if (!value) return "";
+  let date: Date | null = null;
+  if (value instanceof Date) {
+    date = value;
+  } else if (typeof value === "string" || typeof value === "number") {
+    date = new Date(value);
+  } else if (typeof value === "object") {
+    if (typeof value.toDate === "function") {
+      date = value.toDate();
+    } else if (typeof value.seconds === "number") {
+      date = new Date(value.seconds * 1000);
+    }
+  }
+  if (!date || Number.isNaN(date.getTime())) return "";
+  return new Intl.DateTimeFormat("en-IN", {
+    timeZone: indiaTimeZone,
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  }).format(date);
+}

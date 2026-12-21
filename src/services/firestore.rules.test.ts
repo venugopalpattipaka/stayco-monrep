@@ -366,6 +366,31 @@ describe("Firestore access rules", () => {
         guestId: "review-guest",
         propertyId: "availability-public",
         status: "confirmed",
+        paymentStatus: "paid",
+      });
+      await setDoc(doc(context.firestore(), "bookings", "completed-booking"), {
+        guestId: "review-guest",
+        propertyId: "availability-public",
+        status: "completed",
+        paymentStatus: "paid",
+      });
+      await setDoc(doc(context.firestore(), "bookings", "cancelled-booking"), {
+        guestId: "review-guest",
+        propertyId: "availability-public",
+        status: "cancelled",
+        paymentStatus: "refunded",
+      });
+      await setDoc(doc(context.firestore(), "bookings", "unpaid-booking"), {
+        guestId: "review-guest",
+        propertyId: "availability-public",
+        status: "payment_pending",
+        paymentStatus: "pending",
+      });
+      await setDoc(doc(context.firestore(), "bookings", "confirmed-unpaid-booking"), {
+        guestId: "review-guest",
+        propertyId: "availability-public",
+        status: "confirmed",
+        paymentStatus: "pending",
       });
     });
     await assertSucceeds(
@@ -380,21 +405,96 @@ describe("Firestore access rules", () => {
         ),
       ),
     );
+    const reviewGuestDb = testEnv
+      .authenticatedContext("review-guest", { role: "guest" })
+      .firestore();
+    // Confirmed eligible booking -> allowed once
     await assertSucceeds(
-      setDoc(
-        doc(
-          testEnv.authenticatedContext("review-guest", { role: "guest" }).firestore(),
-          "reviews",
-          "review-1",
-        ),
-        {
-          authorId: "review-guest",
-          propertyId: "availability-public",
-          bookingId: "confirmed-booking",
-          status: "pending",
-          body: "A comfortable and well-managed stay.",
-        },
-      ),
+      setDoc(doc(reviewGuestDb, "reviews", "rev_confirmed-booking_review-guest"), {
+        authorId: "review-guest",
+        propertyId: "availability-public",
+        bookingId: "confirmed-booking",
+        status: "pending",
+        body: "A comfortable and well-managed stay.",
+      }),
+    );
+    // Completed eligible booking -> allowed once
+    await assertSucceeds(
+      setDoc(doc(reviewGuestDb, "reviews", "rev_completed-booking_review-guest"), {
+        authorId: "review-guest",
+        propertyId: "availability-public",
+        bookingId: "completed-booking",
+        status: "pending",
+        body: "Wonderful completed stay and smooth checkout.",
+      }),
+    );
+    // Duplicate review overwrite on existing deterministic review ID -> denied (no updates/deletes)
+    await assertFails(
+      setDoc(doc(reviewGuestDb, "reviews", "rev_completed-booking_review-guest"), {
+        authorId: "review-guest",
+        propertyId: "availability-public",
+        bookingId: "completed-booking",
+        status: "pending",
+        body: "Duplicate edited review attempt.",
+      }),
+    );
+    // Cancelled booking -> denied
+    await assertFails(
+      setDoc(doc(reviewGuestDb, "reviews", "rev_cancelled-booking_review-guest"), {
+        authorId: "review-guest",
+        propertyId: "availability-public",
+        bookingId: "cancelled-booking",
+        status: "pending",
+        body: "Cancelled stay review should fail.",
+      }),
+    );
+    // Unpaid booking (status payment_pending and confirmed+pending paymentStatus) -> denied
+    await assertFails(
+      setDoc(doc(reviewGuestDb, "reviews", "rev_unpaid-booking_review-guest"), {
+        authorId: "review-guest",
+        propertyId: "availability-public",
+        bookingId: "unpaid-booking",
+        status: "pending",
+        body: "Unpaid booking review should fail.",
+      }),
+    );
+    await assertFails(
+      setDoc(doc(reviewGuestDb, "reviews", "rev_confirmed-unpaid_review-guest"), {
+        authorId: "review-guest",
+        propertyId: "availability-public",
+        bookingId: "confirmed-unpaid-booking",
+        status: "pending",
+        body: "Unpaid confirmed booking review should fail.",
+      }),
+    );
+    // Pre-approved review status or mismatched propertyId -> denied
+    await assertFails(
+      setDoc(doc(reviewGuestDb, "reviews", "review-preapproved"), {
+        authorId: "review-guest",
+        propertyId: "availability-public",
+        bookingId: "confirmed-booking",
+        status: "approved",
+        body: "Self-approved review should fail.",
+      }),
+    );
+    await assertFails(
+      setDoc(doc(reviewGuestDb, "reviews", "review-wrong-prop"), {
+        authorId: "review-guest",
+        propertyId: "other-property",
+        bookingId: "confirmed-booking",
+        status: "pending",
+        body: "Wrong property review should fail.",
+      }),
+    );
+    // Unauthenticated user and another guest's booking -> denied
+    await assertFails(
+      setDoc(doc(testEnv.unauthenticatedContext().firestore(), "reviews", "review-anon"), {
+        authorId: "review-guest",
+        propertyId: "availability-public",
+        bookingId: "confirmed-booking",
+        status: "pending",
+        body: "Anonymous review should fail.",
+      }),
     );
     await assertFails(
       setDoc(

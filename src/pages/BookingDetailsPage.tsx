@@ -17,7 +17,11 @@ import { ArrowLeft, Check, Download, MessageSquare, Printer, Receipt, Star } fro
 import { checkBookingHasReview } from "@/services/reviewService";
 import { publicPropertyRepository } from "@/services/propertyService";
 import { getPublicSiteOrigin, isNativePlatform, printOrShareSummary } from "@/platform";
-import { loadRazorpay, openRazorpayCheckout, resumeBookingPayment } from "@/services/bookingService";
+import {
+  loadRazorpay,
+  openRazorpayCheckout,
+  resumeBookingPayment,
+} from "@/services/bookingService";
 import { toast } from "sonner";
 
 const ReviewSubmissionModal = lazy(() =>
@@ -58,7 +62,9 @@ type BookingView = {
   paymentStatus?: string;
   checkIn: string;
   checkOut: string;
-  guestCount: number | { adults?: number; children?: number; infants?: number; childAges?: number[] };
+  guestCount:
+    | number
+    | { adults?: number; children?: number; infants?: number; childAges?: number[] };
   adults?: number;
   children?: number;
   infants?: number;
@@ -83,7 +89,10 @@ type BookingView = {
   estimatedArrivalTime?: string;
   selectedAddOns?: Array<{ id: string; title: string; quantity: number; amount: number }>;
   addOnsTotal?: number;
-  quote?: BookingQuote & { addOnsTotal?: number; selectedAddOns?: Array<{ id: string; title: string; quantity: number; amount: number }> };
+  quote?: BookingQuote & {
+    addOnsTotal?: number;
+    selectedAddOns?: Array<{ id: string; title: string; quantity: number; amount: number }>;
+  };
   cancellationPolicySnapshot?: CancellationPolicySnapshot;
   checkedIn?: boolean;
   razorpayPaymentId?: string;
@@ -127,7 +136,12 @@ export function BookingDetailsPage() {
   const [payingNow, setPayingNow] = useState(false);
 
   useEffect(() => {
-    if (!bookingId || !user?.uid || booking?.status !== "completed") return;
+    if (
+      !bookingId ||
+      !user?.uid ||
+      (booking?.status !== "confirmed" && booking?.status !== "completed")
+    )
+      return;
     void checkBookingHasReview(bookingId, user.uid).then(setHasReviewed);
   }, [bookingId, user?.uid, booking?.status]);
 
@@ -192,7 +206,7 @@ export function BookingDetailsPage() {
           setCheckInCode(String(snapshot.data().code ?? ""));
         }
       })
-      .catch(() => { });
+      .catch(() => {});
 
     void getDoc(doc(firestore, "bookingCheckInCodes", bookingId))
       .then((snapshot) => {
@@ -228,17 +242,21 @@ export function BookingDetailsPage() {
     );
 
   const status = bookingStatus(booking.status);
+  const isReviewEligible =
+    !isHostPortal &&
+    (booking.status === "confirmed" || booking.status === "completed") &&
+    (!booking.paymentStatus || booking.paymentStatus === "paid");
   const isInvoiceAvailable = Boolean(
-    booking && (
-      booking.status === "confirmed" ||
+    booking &&
+    (booking.status === "confirmed" ||
       booking.status === "completed" ||
       booking.paymentStatus === "paid" ||
       Boolean((booking as unknown as { razorpayPaymentId?: string }).razorpayPaymentId) ||
       booking.status === "payment_processing" ||
-      (pageLocation.state as { paymentStatus?: string } | null)?.paymentStatus === "payment_processing" ||
+      (pageLocation.state as { paymentStatus?: string } | null)?.paymentStatus ===
+        "payment_processing" ||
       (pageLocation.state as { paymentStatus?: string } | null)?.paymentStatus === "confirmed" ||
-      (booking.totalAmount > 0 && !["cancelled", "refund_pending"].includes(booking.status))
-    )
+      (booking.totalAmount > 0 && !["cancelled", "refund_pending"].includes(booking.status))),
   );
   const propertyName = property?.title || property?.name || "StayCo booking";
   const location =
@@ -252,22 +270,27 @@ export function BookingDetailsPage() {
   const unitNames = (booking.unitName ?? "Individual unit").split(",").map((name) => name.trim());
   const unitRows = booking.unitSelections?.length
     ? booking.unitSelections.map((selection, index) => ({
-      name: selection.unitName ?? unitNames[index] ?? `Unit ${index + 1}`,
-      unitId: selection.unitId ?? "—",
-      unitTypeId: selection.unitTypeId ?? "—",
-      quantity: selection.quantity ?? 1,
-    }))
-    : [{
-      name: unitNames[0],
-      unitId: booking.unitId ?? "—",
-      unitTypeId: booking.unitTypeId ?? "—",
-      quantity: booking.quantity ?? 1,
-    }];
+        name: selection.unitName ?? unitNames[index] ?? `Unit ${index + 1}`,
+        unitId: selection.unitId ?? "—",
+        unitTypeId: selection.unitTypeId ?? "—",
+        quantity: selection.quantity ?? 1,
+      }))
+    : [
+        {
+          name: unitNames[0],
+          unitId: booking.unitId ?? "—",
+          unitTypeId: booking.unitTypeId ?? "—",
+          quantity: booking.quantity ?? 1,
+        },
+      ];
   const unitCount = unitRows.reduce((sum, unit) => sum + unit.quantity, 0);
   const accommodationAmount = booking.quote?.accommodation ?? booking.totalAmount;
   const gstAmount = booking.quote?.taxes ?? 0;
   const cleaningAmount = booking.quote?.cleaningFee ?? 0;
-  const bookedAddOns = booking.selectedAddOns ?? (Array.isArray(booking.quote) ? undefined : booking.quote?.selectedAddOns) ?? [];
+  const bookedAddOns =
+    booking.selectedAddOns ??
+    (Array.isArray(booking.quote) ? undefined : booking.quote?.selectedAddOns) ??
+    [];
   const quoteRows = [
     [
       `${booking.unitName ?? "Selected unit"} x ${unitCount} x ${nights} ${nights === 1 ? "night" : "nights"}`,
@@ -280,7 +303,10 @@ export function BookingDetailsPage() {
     ]),
     ["Goods & services tax", gstAmount],
     ["Cleaning charges", cleaningAmount],
-  ].filter(([, value]) => typeof value === "number" && (value !== 0 || value === gstAmount || value === cleaningAmount)) as Array<[string, number]>;
+  ].filter(
+    ([, value]) =>
+      typeof value === "number" && (value !== 0 || value === gstAmount || value === cleaningAmount),
+  ) as Array<[string, number]>;
   const guestSummary = formatGuestSummary(booking);
   const unitSummary = unitRows
     .map((unit) => `${unit.quantity > 1 ? `${unit.quantity} ` : ""}${unit.name}`)
@@ -306,7 +332,9 @@ export function BookingDetailsPage() {
 
   function handleDownload() {
     if (!isNativePlatform()) {
-      toast.info("In the print dialog, select 'Save as PDF' to download your confirmation document.");
+      toast.info(
+        "In the print dialog, select 'Save as PDF' to download your confirmation document.",
+      );
     }
     handlePrint();
   }
@@ -352,7 +380,9 @@ export function BookingDetailsPage() {
       );
       if (res.verified || res.status === "confirmed") {
         toast.success("Payment verified and booking confirmed!");
-        setBooking((prev) => (prev ? { ...prev, status: "confirmed", paymentStatus: "paid" } : null));
+        setBooking((prev) =>
+          prev ? { ...prev, status: "confirmed", paymentStatus: "paid" } : null,
+        );
       } else {
         toast.info("Payment submitted — confirming your booking shortly.");
       }
@@ -365,7 +395,13 @@ export function BookingDetailsPage() {
   }
 
   return (
-    <section className={isNativePlatform() ? "pb-6" : "booking-confirmation booking-document mx-auto max-w-6xl px-3 py-4 sm:px-6 sm:py-8"}>
+    <section
+      className={
+        isNativePlatform()
+          ? "pb-6"
+          : "booking-confirmation booking-document mx-auto max-w-6xl px-3 py-4 sm:px-6 sm:py-8"
+      }
+    >
       {isNativePlatform() ? (
         <Suspense fallback={<LoadingSkeleton />}>
           <MobileBookingPass
@@ -396,6 +432,7 @@ export function BookingDetailsPage() {
             cancellationCosts={cancellation.costs}
             isInvoiceAvailable={isInvoiceAvailable}
             hasReviewed={hasReviewed}
+            canReview={isReviewEligible}
             checkedIn={booking.checkedIn}
             estimatedArrivalTime={booking.estimatedArrivalTime}
             specialRequests={booking.specialRequests}
@@ -489,15 +526,24 @@ export function BookingDetailsPage() {
                               ? "Booking Cancelled"
                               : "Booking Details"}
                 </h1>
-                <p>CONFIRMATION NUMBER: <strong>{booking.bookingReference || booking.id}</strong></p>
-                {checkInCode && booking.status === "confirmed" ? <p>CHECK-IN CODE: <strong>{checkInCode}</strong></p> : null}
+                <p>
+                  CONFIRMATION NUMBER: <strong>{booking.bookingReference || booking.id}</strong>
+                </p>
+                {checkInCode && booking.status === "confirmed" ? (
+                  <p>
+                    CHECK-IN CODE: <strong>{checkInCode}</strong>
+                  </p>
+                ) : null}
               </div>
             </header>
             {booking.status === "refund_pending" && (
               <div className="mx-4 my-3 rounded-xl border border-amber-300 bg-amber-50 p-4 text-amber-900 sm:mx-8">
                 <p className="text-base font-semibold">Payment received – Room hold expired</p>
                 <p className="mt-1 text-sm text-amber-800">
-                  Your payment of {formatINR(booking.totalAmount)} was processed, but the reservation hold window expired before completion. A full refund has been automatically initiated to your original payment method. Depending on your bank, it may take 5–7 business days to reflect.
+                  Your payment of {formatINR(booking.totalAmount)} was processed, but the
+                  reservation hold window expired before completion. A full refund has been
+                  automatically initiated to your original payment method. Depending on your bank,
+                  it may take 5–7 business days to reflect.
                 </p>
               </div>
             )}
@@ -505,7 +551,8 @@ export function BookingDetailsPage() {
               <div className="mx-4 my-3 rounded-xl border border-slate-300 bg-slate-100 p-4 text-slate-800 sm:mx-8">
                 <p className="text-base font-semibold">Booking Refunded</p>
                 <p className="mt-1 text-sm text-slate-700">
-                  A refund of {formatINR(booking.totalAmount)} has been processed to your original payment method.
+                  A refund of {formatINR(booking.totalAmount)} has been processed to your original
+                  payment method.
                 </p>
               </div>
             )}
@@ -514,7 +561,8 @@ export function BookingDetailsPage() {
                 <div>
                   <p className="text-base font-bold">Complete your payment to confirm this stay</p>
                   <p className="mt-0.5 text-sm text-amber-800">
-                    Your reservation hold is active. Complete {formatINR(booking.totalAmount)} now via Razorpay.
+                    Your reservation hold is active. Complete {formatINR(booking.totalAmount)} now
+                    via Razorpay.
                   </p>
                 </div>
                 <button
@@ -531,7 +579,8 @@ export function BookingDetailsPage() {
               <div className="mx-4 my-3 rounded-xl border border-blue-300 bg-blue-50 p-4 text-blue-900 sm:mx-8">
                 <p className="text-base font-semibold">Verifying your payment with bank...</p>
                 <p className="mt-1 text-sm text-blue-800">
-                  We have received your payment submission and are finalizing verification. This page will update automatically once confirmed.
+                  We have received your payment submission and are finalizing verification. This
+                  page will update automatically once confirmed.
                 </p>
               </div>
             )}
@@ -539,30 +588,84 @@ export function BookingDetailsPage() {
               <div className="mx-4 my-3 rounded-xl border border-red-300 bg-red-50 p-4 text-red-900 sm:mx-8">
                 <p className="text-base font-semibold">Payment Unsuccessful</p>
                 <p className="mt-1 text-sm text-red-800">
-                  Your payment could not be processed. If any amount was debited, your bank will automatically reverse it within 3–5 working days. You can try booking again.
+                  Your payment could not be processed. If any amount was debited, your bank will
+                  automatically reverse it within 3–5 working days. You can try booking again.
                 </p>
               </div>
             )}
             <section className="booking-document-property">
               <div className="booking-document-property-info">
-                {property?.images?.[0] ? <img src={property.images[0]} alt="" /> : <div className="booking-document-image-placeholder" />}
+                {property?.images?.[0] ? (
+                  <img src={property.images[0]} alt="" />
+                ) : (
+                  <div className="booking-document-image-placeholder" />
+                )}
                 <div>
                   <h2>{propertyName}</h2>
-                  <p><strong>Address:</strong> {location || "Address available after reservation"}</p>
-                  <p><strong>Phone:</strong> {propertyPhone || "Not available"}</p>
-                  {property?.latitude !== undefined && property.longitude !== undefined ? <p><strong>GPS Coordinates:</strong> N {property.latitude}, E {property.longitude}</p> : null}
+                  <p>
+                    <strong>Address:</strong> {location || "Address available after reservation"}
+                  </p>
+                  {propertyPhone ? (
+                    <p>
+                      <strong>Phone:</strong>{" "}
+                      <a href={`tel:${propertyPhone}`} className="hover:underline">
+                        {propertyPhone}
+                      </a>
+                    </p>
+                  ) : propertyEmail ? (
+                    <p>
+                      <strong>Support email:</strong>{" "}
+                      <a href={`mailto:${propertyEmail}`} className="hover:underline">
+                        {propertyEmail}
+                      </a>
+                    </p>
+                  ) : (
+                    <p>
+                      <strong>Support:</strong>{" "}
+                      <Link to="/contact" className="text-[var(--color-navy)] underline">
+                        Contact StayCo Support
+                      </Link>
+                    </p>
+                  )}
+                  {property?.latitude !== undefined && property.longitude !== undefined ? (
+                    <p>
+                      <strong>GPS Coordinates:</strong> N {property.latitude}, E{" "}
+                      {property.longitude}
+                    </p>
+                  ) : null}
                 </div>
               </div>
               <div className="booking-document-date-grid">
-                <div><span>CHECK-IN</span><strong>{formatShortDay(booking.checkIn)}</strong><b>{formatLongDate(booking.checkIn).split(",")[0]}</b><em>from {checkInTime}</em></div>
-                <div><span>CHECK-OUT</span><strong>{formatShortDay(booking.checkOut)}</strong><b>{formatLongDate(booking.checkOut).split(",")[0]}</b><em>until {checkOutTime}</em></div>
-                <div><span>UNITS / NIGHTS</span><strong>{unitRows.reduce((sum, unit) => sum + unit.quantity, 0)} / {nights}</strong><em>{nights === 1 ? "night" : "nights"}</em></div>
+                <div>
+                  <span>CHECK-IN</span>
+                  <strong>{formatShortDay(booking.checkIn)}</strong>
+                  <b>{formatLongDate(booking.checkIn).split(",")[0]}</b>
+                  <em>from {checkInTime}</em>
+                </div>
+                <div>
+                  <span>CHECK-OUT</span>
+                  <strong>{formatShortDay(booking.checkOut)}</strong>
+                  <b>{formatLongDate(booking.checkOut).split(",")[0]}</b>
+                  <em>until {checkOutTime}</em>
+                </div>
+                <div>
+                  <span>UNITS / NIGHTS</span>
+                  <strong>
+                    {unitRows.reduce((sum, unit) => sum + unit.quantity, 0)} / {nights}
+                  </strong>
+                  <em>{nights === 1 ? "night" : "nights"}</em>
+                </div>
               </div>
             </section>
             <section className="booking-document-section">
               <h2>PRICE</h2>
               <h3 className="booking-document-price-heading">Price details</h3>
-              {quoteRows.map(([label, value]) => <div className="booking-document-price-row" key={label}><span>{label}</span><strong>{formatINR(value)}</strong></div>)}
+              {quoteRows.map(([label, value]) => (
+                <div className="booking-document-price-row" key={label}>
+                  <span>{label}</span>
+                  <strong>{formatINR(value)}</strong>
+                </div>
+              ))}
               <div className="booking-document-price-row booking-document-subtotal">
                 <span>Total amount</span>
                 <strong>{formatINR(totalBeforeDiscount)}</strong>
@@ -575,21 +678,46 @@ export function BookingDetailsPage() {
                 <span>Final Price</span>
                 <strong>{formatINR(booking.totalAmount)}</strong>
               </div>
-              <p className="booking-document-emphasis">The final price shown is the amount you'll pay for the reservation.</p>
+              <p className="booking-document-emphasis">
+                The final price shown is the amount you'll pay for the reservation.
+              </p>
             </section>
             <section className="booking-document-section">
               <h2>Payment Info</h2>
-              <p>Payment status: <strong>{paymentLabel(booking.paymentStatus)}</strong>.</p>
+              <p>
+                Payment status: <strong>{paymentLabel(booking.paymentStatus)}</strong>.
+              </p>
               <p>The property receives the reservation details after payment verification.</p>
             </section>
             <section className="booking-document-unit">
-              {unitRows.map((unit, index) => <div key={`${unit.unitId}-${index}`}><h2>{unit.name}</h2><p><strong>Guest name:</strong> {booking.guestDetails?.fullName || "Not available"}</p><p><strong>Guest Count:</strong> {guestSummary}</p>{unitAmenities.length ? <p><strong>Unit amenities:</strong> {unitAmenities.join(" • ")}</p> : null}</div>)}
+              {unitRows.map((unit, index) => (
+                <div key={`${unit.unitId}-${index}`}>
+                  <h2>{unit.name}</h2>
+                  <p>
+                    <strong>Guest name:</strong> {booking.guestDetails?.fullName || "Not available"}
+                  </p>
+                  <p>
+                    <strong>Guest Count:</strong> {guestSummary}
+                  </p>
+                  {unitAmenities.length ? (
+                    <p>
+                      <strong>Unit amenities:</strong> {unitAmenities.join(" • ")}
+                    </p>
+                  ) : null}
+                </div>
+              ))}
             </section>
             <section className="booking-document-section">
               <h2>Additional Info</h2>
               <p>Please review the property rules and cancellation policy before arrival.</p>
               <p className="booking-document-cancellation">{cancellation.description}</p>
-              <ul className="booking-document-cancellation-list">{cancellation.costs.map((item) => <li key={item.label}>{item.label}: <strong>{formatINR(item.amount)}</strong></li>)}</ul>
+              <ul className="booking-document-cancellation-list">
+                {cancellation.costs.map((item) => (
+                  <li key={item.label}>
+                    {item.label}: <strong>{formatINR(item.amount)}</strong>
+                  </li>
+                ))}
+              </ul>
               {booking.status === "confirmed" ? (
                 <div className="booking-print-hide mt-3">
                   <button
@@ -604,8 +732,18 @@ export function BookingDetailsPage() {
             </section>
             <section className="booking-document-help">
               <h2>Need Help?</h2>
-              <p><strong>You can view, change or cancel your booking online.</strong></p>
-              <p>For questions about the property, contact {propertyEmail ? <a href={`mailto:${propertyEmail}`}>{propertyEmail}</a> : "the property using the phone number above"}.</p>
+              <p>
+                <strong>You can view, change or cancel your booking online.</strong>
+              </p>
+              <p>
+                For questions about the property, contact{" "}
+                {propertyEmail ? (
+                  <a href={`mailto:${propertyEmail}`}>{propertyEmail}</a>
+                ) : (
+                  "the property using the phone number above"
+                )}
+                .
+              </p>
               {property?.slug ? (
                 isHostPortal && isMultiDomainRoutingEnabled() ? (
                   <a
@@ -623,11 +761,14 @@ export function BookingDetailsPage() {
                 )
               ) : null}
             </section>
-            <footer className="booking-document-footer booking-print-hide print:hidden">This confirmation contains the important information about your booking. Keep it available when you arrive at the property.</footer>
+            <footer className="booking-document-footer booking-print-hide print:hidden">
+              This confirmation contains the important information about your booking. Keep it
+              available when you arrive at the property.
+            </footer>
           </article>
 
           {/* Guest Review Banner & Submission Trigger */}
-          {!isHostPortal && (booking.status === "confirmed" || booking.status === "completed") ? (
+          {isReviewEligible ? (
             <div className="booking-print-hide mt-5 rounded-2xl border border-amber-200/80 bg-gradient-to-r from-amber-50/70 to-orange-50/50 p-4 sm:p-5 shadow-2xs">
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
@@ -636,7 +777,9 @@ export function BookingDetailsPage() {
                   </span>
                   <div>
                     <h3 className="text-sm font-bold text-slate-900">
-                      {hasReviewed ? "Thank you for reviewing your stay!" : "How was your experience?"}
+                      {hasReviewed
+                        ? "Thank you for reviewing your stay!"
+                        : "How was your experience?"}
                     </h3>
                     <p className="text-xs text-slate-600 mt-0.5">
                       {hasReviewed
@@ -696,13 +839,15 @@ export function BookingDetailsPage() {
             currentUserRole={isHostPortal ? "owner" : "guest"}
             recipientId={isHostPortal ? booking.guestId || "guest" : booking.ownerId || "host"}
             recipientName={
-              isHostPortal
-                ? booking.guestDetails?.fullName || "Guest"
-                : property?.name || "Host"
+              isHostPortal ? booking.guestDetails?.fullName || "Guest" : property?.name || "Host"
             }
             propertyDetails={{
-              checkInTime: property?.checkIn || booking.cancellationPolicySnapshot?.checkInTime || "12:00 PM",
-              checkOutTime: property?.checkOut || booking.cancellationPolicySnapshot?.checkOutTime || "10:00 AM",
+              checkInTime:
+                property?.checkIn || booking.cancellationPolicySnapshot?.checkInTime || "12:00 PM",
+              checkOutTime:
+                property?.checkOut ||
+                booking.cancellationPolicySnapshot?.checkOutTime ||
+                "10:00 AM",
               location: property?.location || property?.city || "",
               address: property?.address || property?.location || "",
               amenities: property?.amenities || [],
@@ -732,7 +877,11 @@ export function BookingDetailsPage() {
         </Suspense>
       )}
 
-      {!isNativePlatform() && booking.inventoryVersion === 2 ? <div className="booking-print-hide mt-5"><UnitBookingActions bookingId={bookingId} status={booking.status} /></div> : null}
+      {!isNativePlatform() && booking.inventoryVersion === 2 ? (
+        <div className="booking-print-hide mt-5">
+          <UnitBookingActions bookingId={bookingId} status={booking.status} />
+        </div>
+      ) : null}
     </section>
   );
 
@@ -970,7 +1119,9 @@ export function BookingDetailsPage() {
 function ReservationRow({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <dt className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--color-amber)]">{label}</dt>
+      <dt className="text-xs font-semibold uppercase tracking-[0.12em] text-[var(--color-amber)]">
+        {label}
+      </dt>
       <dd className="mt-1 break-words text-[var(--color-navy)]">{value}</dd>
     </div>
   );
@@ -987,20 +1138,27 @@ function formatDate(value: string) {
   return Number.isNaN(date.getTime())
     ? value
     : new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short", year: "numeric" }).format(
-      date,
-    );
+        date,
+      );
 }
 
 function formatLongDate(value: string) {
   const date = new Date(`${value}T00:00:00`);
   return Number.isNaN(date.getTime())
     ? value
-    : new Intl.DateTimeFormat("en-IN", { weekday: "long", month: "long", day: "numeric", year: "numeric" }).format(date);
+    : new Intl.DateTimeFormat("en-IN", {
+        weekday: "long",
+        month: "long",
+        day: "numeric",
+        year: "numeric",
+      }).format(date);
 }
 
 function formatShortDay(value: string) {
   const date = new Date(`${value}T00:00:00`);
-  return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short" }).format(date);
+  return Number.isNaN(date.getTime())
+    ? value
+    : new Intl.DateTimeFormat("en-IN", { day: "numeric", month: "short" }).format(date);
 }
 
 function extractTime(value?: string) {
@@ -1025,7 +1183,10 @@ function formatTime(value: string) {
 
 function formatGuestSummary(booking: BookingView) {
   const raw = typeof booking.guestCount === "object" ? booking.guestCount : undefined;
-  const adults = raw?.adults ?? booking.adults ?? (typeof booking.guestCount === "number" ? booking.guestCount : 0);
+  const adults =
+    raw?.adults ??
+    booking.adults ??
+    (typeof booking.guestCount === "number" ? booking.guestCount : 0);
   const children = raw?.children ?? booking.children ?? 0;
   const infants = raw?.infants ?? booking.infants ?? 0;
   const childAges = raw?.childAges ?? booking.childAges ?? [];
@@ -1043,7 +1204,9 @@ function getCancellationDetails(booking: BookingView, total: number) {
     (left, right) => right.hoursBeforeCheckIn - left.hoursBeforeCheckIn,
   );
   const freeTier = tiers.find((tier) => tier.refundPercent === 100);
-  const arrival = new Date(`${booking.checkIn}T${booking.cancellationPolicySnapshot?.checkInTime || "14:00"}:00+05:30`);
+  const arrival = new Date(
+    `${booking.checkIn}T${booking.cancellationPolicySnapshot?.checkInTime || "14:00"}:00+05:30`,
+  );
   const freeUntil = freeTier
     ? new Date(arrival.getTime() - freeTier.hoursBeforeCheckIn * 60 * 60 * 1000)
     : null;
@@ -1052,14 +1215,14 @@ function getCancellationDetails(booking: BookingView, total: number) {
     : "Cancellation terms are determined by the property's policy. If you don't show up, the no-show fee will be the same as the cancellation fee.";
   const costs = freeUntil
     ? [
-      { label: `until ${formatDeadline(freeUntil)}`, amount: 0 },
-      ...tiers
-        .filter((tier) => tier.refundPercent < 100)
-        .map((tier) => ({
-          label: `from ${formatDeadline(new Date(arrival.getTime() - tier.hoursBeforeCheckIn * 60 * 60 * 1000))}`,
-          amount: Math.round((total * (100 - tier.refundPercent)) / 100),
-        })),
-    ]
+        { label: `until ${formatDeadline(freeUntil)}`, amount: 0 },
+        ...tiers
+          .filter((tier) => tier.refundPercent < 100)
+          .map((tier) => ({
+            label: `from ${formatDeadline(new Date(arrival.getTime() - tier.hoursBeforeCheckIn * 60 * 60 * 1000))}`,
+            amount: Math.round((total * (100 - tier.refundPercent)) / 100),
+          })),
+      ]
     : [{ label: "according to the property's cancellation policy", amount: total }];
   return { description, costs };
 }
