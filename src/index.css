@@ -49,7 +49,9 @@ html {
   scrollbar-gutter: stable;
 }
 
-html, body, * {
+html,
+body,
+* {
   scrollbar-width: thin;
   scrollbar-color: #cbd5e1 transparent;
 }
@@ -165,37 +167,36 @@ textarea {
   outline-offset: 3px;
 }
 
-
-.homepage-tight>section:first-child {
+.homepage-tight > section:first-child {
   padding-bottom: 1rem !important;
 }
 
-.homepage-tight>section:nth-child(2) {
+.homepage-tight > section:nth-child(2) {
   padding-top: 2.5rem !important;
   padding-bottom: 1rem !important;
 }
 
-.homepage-tight>section:nth-child(3) {
+.homepage-tight > section:nth-child(3) {
   padding-top: 1.5rem !important;
   padding-bottom: 1.5rem !important;
 }
 
-.homepage-tight>section:nth-child(4) {
+.homepage-tight > section:nth-child(4) {
   padding-top: 1.5rem !important;
   padding-bottom: 1.5rem !important;
 }
 
-.homepage-tight>section:nth-child(5) {
+.homepage-tight > section:nth-child(5) {
   padding-top: 1.5rem !important;
   padding-bottom: 2rem !important;
 }
 
-.homepage-tight>section:nth-child(6) {
+.homepage-tight > section:nth-child(6) {
   padding-top: 2rem !important;
   padding-bottom: 2rem !important;
 }
 
-.homepage-tight>section:nth-child(7) {
+.homepage-tight > section:nth-child(7) {
   padding-top: 2rem !important;
 }
 
@@ -341,7 +342,7 @@ header:has(nav) {
   text-align: center;
 }
 
-.booking-document-date-grid>div {
+.booking-document-date-grid > div {
   display: grid;
   gap: 0.1rem;
   align-content: start;
@@ -349,7 +350,7 @@ header:has(nav) {
   padding: 0 0.5rem;
 }
 
-.booking-document-date-grid>div:first-child {
+.booking-document-date-grid > div:first-child {
   border-left: 0;
 }
 
@@ -442,7 +443,6 @@ header:has(nav) {
 }
 
 @media print {
-
   header,
   footer,
   nav,
@@ -460,24 +460,29 @@ header:has(nav) {
   .booking-confirmation {
     max-width: none !important;
     padding: 0 !important;
+    margin: 0 !important;
   }
 
   .booking-confirmation-card {
     margin: 0 !important;
-    border: 1px solid #334155 !important;
+    border: 1px solid #cbd5e1 !important;
     border-radius: 0 !important;
     box-shadow: none !important;
+    overflow: visible !important;
   }
 
   .booking-confirmation-hero {
     background: #f1f5f9 !important;
-    color: #111827 !important;
+    color: #0f172a !important;
     padding: 14px 18px !important;
+    border-bottom: 1px solid #cbd5e1 !important;
   }
 
   .booking-confirmation-hero p,
-  .booking-confirmation-hero span {
-    color: #111827 !important;
+  .booking-confirmation-hero span,
+  .booking-confirmation-hero h1,
+  .booking-confirmation-hero strong {
+    color: #0f172a !important;
   }
 
   .booking-confirmation-card .bg-\[var\(--color-surface\)\] {
@@ -485,7 +490,35 @@ header:has(nav) {
   }
 
   .booking-confirmation-card section,
-  .booking-confirmation-card aside {
+  .booking-confirmation-card aside,
+  .reservation-avoid-break,
+  .invoice-avoid-break {
     break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .reservation-print-grid {
+    display: block !important;
+  }
+
+  .reservation-print-grid > aside {
+    margin-top: 16px !important;
+    position: static !important;
+  }
+
+  .invoice-print-shell {
+    background: #fff !important;
+    padding: 0 !important;
+  }
+
+  .invoice-print-sheet {
+    border: 1px solid #cbd5e1 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+  }
+
+  @page {
+    size: auto;
+    margin: 12mm;
   }
 }

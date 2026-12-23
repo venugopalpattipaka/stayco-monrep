@@ -1,4 +1,5 @@
 import { FormField } from "@/components/FormField";
+import { PhoneOtpVerifier, isPhoneVerified } from "@/components/PhoneOtpVerifier";
 import { OwnerShell } from "@/layouts/OwnerShell";
 import { MobileAppShell } from "@/mobile/MobileAppShell";
 import { isNativePlatform } from "@/platform";
@@ -6,16 +7,10 @@ import { useAuth } from "@/features/auth/AuthProvider";
 import { useHostWorkspace } from "@/features/auth/useHostWorkspace";
 import { adminNavigation } from "@/lib/adminNavigation";
 import { hasStaffPermission, isStaffRole } from "@/lib/roles";
-import {
-  readableAuthError,
-  getProfileDetails,
-  saveProfile,
-  sendVerification,
-  signOutUser,
-} from "@/services/authService";
+import { readableAuthError, getProfileDetails, saveProfile } from "@/services/authService";
 import { profileSchema } from "@/services/validation";
 import { useEffect, useRef, useState } from "react";
-import { Link, NavLink, useNavigate, useSearchParams } from "react-router-dom";
+import { NavLink, useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 
 const interestOptions = [
@@ -70,6 +65,15 @@ export function AccountProfilePage() {
   if (!user) return null;
   return (
     <AccountShell title="Profile">
+      {onboarding && !profileComplete ? (
+        <div
+          role="status"
+          className="mb-5 rounded-xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-xs sm:text-sm text-amber-950"
+        >
+          Complete your name and required mobile number below to proceed with bookings, check-in
+          codes, and stay updates.
+        </div>
+      ) : null}
       {isStaffRole(roles[0]) && staffRecordId ? (
         <p className="mb-4 text-sm font-semibold">Staff ID: {staffRecordId}</p>
       ) : guestRecordId ? (
@@ -90,6 +94,12 @@ export function AccountProfilePage() {
           });
           if (!result.success) {
             const msg = result.error.issues[0]?.message ?? "Check your name.";
+            setError(msg);
+            toast.error(msg);
+            return;
+          }
+          if (!isPhoneVerified(result.data.mobileNumber, user?.phoneNumber)) {
+            const msg = "Please verify your mobile number with OTP before saving.";
             setError(msg);
             toast.error(msg);
             return;
@@ -158,6 +168,11 @@ export function AccountProfilePage() {
                 placeholder="+919876543210"
                 required
                 className="focus-ring w-full rounded-xl border border-[var(--color-border)] bg-white px-4 py-3 text-sm outline-none placeholder:text-[#8995a3] placeholder:font-light"
+              />
+              <PhoneOtpVerifier
+                phone={mobileNumber}
+                authPhone={user?.phoneNumber}
+                onVerified={() => setError("")}
               />
             </FormField>
             <FormField id="profile-alternate-mobile" label="WhatsApp Number">
@@ -238,55 +253,6 @@ export function AccountProfilePage() {
           {onboarding ? "Complete profile" : "Save profile"}
         </button>
       </form>
-
-      {/* Guest to Host Upgrade Banner */}
-      {!roles.includes("owner") && (
-        <div className="mt-8 rounded-2xl border border-blue-200 bg-gradient-to-r from-blue-50/70 to-indigo-50/50 p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-          <div>
-            <span className="inline-flex items-center gap-1 rounded-full bg-blue-100 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-blue-800">
-              Host Privilege
-            </span>
-            <h3 className="mt-1 text-sm font-bold text-slate-900 sm:text-base">
-              Own a vacation stay or boutique retreat?
-            </h3>
-            <p className="mt-0.5 text-xs text-slate-600">
-              Upgrade your account to Host privileges with a complimentary 60-day free trial.
-            </p>
-          </div>
-          <Link
-            to="/host/onboarding"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-4 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-[#14233a] shrink-0"
-          >
-            <span>Upgrade to Host</span>
-            <span aria-hidden="true">&rarr;</span>
-          </Link>
-        </div>
-      )}
-      <div className="mt-8 border-t border-[var(--color-border)] pt-6">
-        <p className="text-sm text-[var(--color-muted-text)]">
-          Email verification: {user.emailVerified ? "verified" : "not yet verified"}
-        </p>
-        {!user.emailVerified ? (
-          <button
-            type="button"
-            onClick={() =>
-              void sendVerification()
-                .then(() => setStatus("Verification email sent."))
-                .catch((reason) => setError(readableAuthError(reason)))
-            }
-            className="focus-ring mt-3 text-sm font-semibold text-[var(--color-navy)] underline underline-offset-4"
-          >
-            Send verification email
-          </button>
-        ) : null}
-        <button
-          type="button"
-          onClick={() => void signOutUser().then(() => navigate("/login"))}
-          className="focus-ring mt-6 block text-sm font-semibold text-[var(--color-navy)] underline underline-offset-4"
-        >
-          Sign out
-        </button>
-      </div>
     </AccountShell>
   );
 }

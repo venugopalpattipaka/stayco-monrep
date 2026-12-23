@@ -69,8 +69,12 @@ export function Footer() {
         ))}
       </div>
       <div className="border-t border-white/10 px-4 py-5 text-center text-xs text-white/65 sm:px-6">
-        <span>StayCo.app is part of Staycation Infra Solutions LLP</span>
-        <br />
+        {business.legalEntity ? (
+          <>
+            <span>StayCo.app is operated by {business.legalEntity}</span>
+            <br />
+          </>
+        ) : null}
         <span>Copyright © 2026 StayCo.app™. All rights reserved.</span>
       </div>
     </footer>

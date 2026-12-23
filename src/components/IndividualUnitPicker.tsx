@@ -7,6 +7,7 @@ import type { PropertyUnitPreview } from "@/types/property";
 import { httpsCallable } from "firebase/functions";
 import { firebaseFunctions } from "@/lib/firebase";
 import { projectUnitDetails, type UnitDetails } from "../../functions/src/domain/unitDetails";
+import { calculateSlabGstForUnits, resolveGstSlabPercent } from "../../functions/src/domain/gst";
 import UnitDetailsModal from "./UnitDetailsModal";
 import { unitsForGuests } from "@/utils/unitCapacity";
 import { indiaDateRange, isWeekendIndia, stayNights } from "@/utils/indiaDate";
@@ -81,9 +82,7 @@ function formatUnitPolicy(cancellationPolicy?: string, fallbackTerms?: string) {
     return { label: "Terms shown at availability check", tone: "neutral" as const };
   }
   const capitalized = raw.charAt(0).toUpperCase() + raw.slice(1);
-  const label = /cancellation/i.test(capitalized)
-    ? capitalized
-    : `${capitalized} cancellation`;
+  const label = /cancellation/i.test(capitalized) ? capitalized : `${capitalized} cancellation`;
   const isFlexible = /flex|free/i.test(raw);
   return { label, tone: isFlexible ? ("emerald" as const) : ("neutral" as const) };
 }
@@ -123,7 +122,9 @@ function UnitThumbnail({
 
   return (
     <>
-      {!loaded && <span aria-hidden="true" className="absolute inset-0 animate-pulse bg-slate-200/80" />}
+      {!loaded && (
+        <span aria-hidden="true" className="absolute inset-0 animate-pulse bg-slate-200/80" />
+      )}
       <img
         src={src}
         alt={alt}
@@ -182,46 +183,49 @@ export default function IndividualUnitPicker({
   const [detail, setDetail] = useState<UnitDetails | null>(null);
   const [detailsUnavailable, setDetailsUnavailable] = useState(false);
 
-type UnitDetailsCatalogueItem = UnitDetails & {
-  id: string;
-  maxGuests: number;
-  pricePerNight: number;
-  quantity?: number;
-};
+  type UnitDetailsCatalogueItem = UnitDetails & {
+    id: string;
+    maxGuests: number;
+    pricePerNight: number;
+    quantity?: number;
+  };
 
-const UNIT_DETAILS_CACHE_TTL_MS = 45_000;
-const unitDetailsCache = new Map<string, { expiresAt: number; units: UnitDetailsCatalogueItem[] }>();
-const unitDetailsInflight = new Map<string, Promise<UnitDetailsCatalogueItem[]>>();
+  const UNIT_DETAILS_CACHE_TTL_MS = 45_000;
+  const unitDetailsCache = new Map<
+    string,
+    { expiresAt: number; units: UnitDetailsCatalogueItem[] }
+  >();
+  const unitDetailsInflight = new Map<string, Promise<UnitDetailsCatalogueItem[]>>();
 
-function loadUnitDetailsList(propertyId: string): Promise<UnitDetailsCatalogueItem[]> {
-  const cached = unitDetailsCache.get(propertyId);
-  if (cached && cached.expiresAt > Date.now()) {
-    return Promise.resolve(cached.units);
-  }
-  const inflight = unitDetailsInflight.get(propertyId);
-  if (inflight) return inflight;
+  function loadUnitDetailsList(propertyId: string): Promise<UnitDetailsCatalogueItem[]> {
+    const cached = unitDetailsCache.get(propertyId);
+    if (cached && cached.expiresAt > Date.now()) {
+      return Promise.resolve(cached.units);
+    }
+    const inflight = unitDetailsInflight.get(propertyId);
+    if (inflight) return inflight;
 
-  const promise = httpsCallable<
-    { action: string; propertyId: string },
-    { units: UnitDetailsCatalogueItem[] }
-  >(
-    firebaseFunctions!,
-    "unitDetails",
-  )({ action: "list", propertyId })
-    .then((result) => {
-      unitDetailsCache.set(propertyId, {
-        units: result.data.units,
-        expiresAt: Date.now() + UNIT_DETAILS_CACHE_TTL_MS,
+    const promise = httpsCallable<
+      { action: string; propertyId: string },
+      { units: UnitDetailsCatalogueItem[] }
+    >(
+      firebaseFunctions!,
+      "unitDetails",
+    )({ action: "list", propertyId })
+      .then((result) => {
+        unitDetailsCache.set(propertyId, {
+          units: result.data.units,
+          expiresAt: Date.now() + UNIT_DETAILS_CACHE_TTL_MS,
+        });
+        return result.data.units;
+      })
+      .finally(() => {
+        unitDetailsInflight.delete(propertyId);
       });
-      return result.data.units;
-    })
-    .finally(() => {
-      unitDetailsInflight.delete(propertyId);
-    });
 
-  unitDetailsInflight.set(propertyId, promise);
-  return promise;
-}
+    unitDetailsInflight.set(propertyId, promise);
+    return promise;
+  }
 
   useEffect(() => {
     let active = true;
@@ -232,7 +236,7 @@ function loadUnitDetailsList(propertyId: string): Promise<UnitDetailsCatalogueIt
       }
       const hasCached = Boolean(
         unitDetailsCache.get(propertyId) &&
-          unitDetailsCache.get(propertyId)!.expiresAt > Date.now(),
+        unitDetailsCache.get(propertyId)!.expiresAt > Date.now(),
       );
       if (!background && !hasCached) setCatalogueLoading(true);
       void loadUnitDetailsList(propertyId)
@@ -275,9 +279,9 @@ function loadUnitDetailsList(propertyId: string): Promise<UnitDetailsCatalogueIt
   const [reserveChecking, setReserveChecking] = useState(false);
   const requestVersion = useRef(0);
   const lastPropertyId = useRef(propertyId);
-  const availabilityCacheRef = useRef<
-    Map<string, { units: AvailableUnit[]; timestamp: number }>
-  >(new Map());
+  const availabilityCacheRef = useRef<Map<string, { units: AvailableUnit[]; timestamp: number }>>(
+    new Map(),
+  );
   const activeRequestPromiseRef = useRef<Promise<unknown> | null>(null);
   const validDates = Boolean(checkIn && checkOut && checkOut >= checkIn && !dateError);
 
@@ -443,12 +447,8 @@ function loadUnitDetailsList(propertyId: string): Promise<UnitDetailsCatalogueIt
       guestUnitMap.set(unit.name, unit);
       continue;
     }
-    const prefersIncoming =
-      (unit.images?.length ?? 0) > 0 && (existing.images?.length ?? 0) === 0;
-    if (
-      prefersIncoming ||
-      availableQuantity(unit.quantity) > availableQuantity(existing.quantity)
-    )
+    const prefersIncoming = (unit.images?.length ?? 0) > 0 && (existing.images?.length ?? 0) === 0;
+    if (prefersIncoming || availableQuantity(unit.quantity) > availableQuantity(existing.quantity))
       guestUnitMap.set(unit.name, {
         ...existing,
         ...unit,
@@ -462,11 +462,16 @@ function loadUnitDetailsList(propertyId: string): Promise<UnitDetailsCatalogueIt
       left.name.localeCompare(right.name),
   );
   const matching = unitsForGuests(guestVisibleUnits, guests);
-  const weekendSelected = Boolean(
-    validDates && indiaDateRange(checkIn, checkOut).some(isWeekendIndia),
-  );
-  const weekendMultiplier = weekendSelected ? 1 + Math.max(0, weekendPremium) / 100 : 1;
-  const displayPrice = (price: number) => Math.round(price * weekendMultiplier);
+  const stayDates = validDates ? indiaDateRange(checkIn, checkOut) : [];
+  const unitStayAccommodation = (basePrice: number) => {
+    if (!validDates || stayDates.length === 0) return Math.round(basePrice);
+    const weekendRatio = 1 + Math.max(0, weekendPremium) / 100;
+    return stayDates.reduce(
+      (sum, date) =>
+        sum + (isWeekendIndia(date) ? Math.round(basePrice * weekendRatio) : Math.round(basePrice)),
+      0,
+    );
+  };
 
   const liveRows = bookingEnabled && user && validDates;
   const liveUnitNames = new Set((units ?? []).map((unit) => unit.unitName));
@@ -516,6 +521,13 @@ function loadUnitDetailsList(propertyId: string): Promise<UnitDetailsCatalogueIt
             const catalogueQty = availableQuantity(catalogueItem?.quantity);
             const guestQty = availableQuantity(guestItem?.quantity);
             const dynamicQty = Math.max(1, count, catalogueQty, guestQty);
+            const baseUnitRate = guestItem?.pricePerNight ?? firstUnit.totalAmount;
+            const stayTotal = validDates
+              ? Number(firstUnit.quote?.accommodation ?? unitStayAccommodation(baseUnitRate))
+              : Math.round(baseUnitRate);
+            const avgNightlyPrice = validDates
+              ? Math.round(stayTotal / Math.max(1, stayDates.length))
+              : Math.round(baseUnitRate);
 
             return {
               id: firstUnit.unitId,
@@ -526,8 +538,9 @@ function loadUnitDetailsList(propertyId: string): Promise<UnitDetailsCatalogueIt
                 ? guestItem.images
                 : !catalogueLoading && fallbackImage
                   ? [fallbackImage]
-                  : guestItem?.images ?? (fallbackImage ? [fallbackImage] : []),
-              price: displayPrice(guestItem?.pricePerNight ?? firstUnit.totalAmount),
+                  : (guestItem?.images ?? (fallbackImage ? [fallbackImage] : [])),
+              price: avgNightlyPrice,
+              stayTotal,
               capacity: guestItem?.maxGuests ?? guests,
               terms: `${firstUnit.cancellationPolicy.name} cancellation`,
               available: true,
@@ -539,7 +552,7 @@ function loadUnitDetailsList(propertyId: string): Promise<UnitDetailsCatalogueIt
           .sort(
             (left, right) =>
               Number(guestVisibleUnits.find((unit) => unit.name === right.name)?.bedrooms ?? 0) -
-              Number(guestVisibleUnits.find((unit) => unit.name === left.name)?.bedrooms ?? 0) ||
+                Number(guestVisibleUnits.find((unit) => unit.name === left.name)?.bedrooms ?? 0) ||
               left.name.localeCompare(right.name),
           );
       })()
@@ -548,17 +561,20 @@ function loadUnitDetailsList(propertyId: string): Promise<UnitDetailsCatalogueIt
           catalogue.find((item) => item.name === unit.name)?.quantity,
         );
         const submittedQuantity = availableQuantity("quantity" in unit ? unit.quantity : undefined);
+        const stayTotal = validDates
+          ? unitStayAccommodation(unit.pricePerNight)
+          : Math.round(unit.pricePerNight);
+        const avgNightlyPrice = validDates
+          ? Math.round(stayTotal / Math.max(1, stayDates.length))
+          : Math.round(unit.pricePerNight);
         return {
           id: unit.name,
           availableUnitIds: [] as string[],
           selectionKey: `${unit.name}:${index}`,
           name: unit.name,
-          images: unit.images?.length
-            ? unit.images
-            : fallbackImage
-              ? [fallbackImage]
-              : [],
-          price: displayPrice(unit.pricePerNight),
+          images: unit.images?.length ? unit.images : fallbackImage ? [fallbackImage] : [],
+          price: avgNightlyPrice,
+          stayTotal,
           capacity: unit.maxGuests,
           bedrooms: unit.bedrooms,
           bathrooms: unit.bathrooms,
@@ -596,16 +612,18 @@ function loadUnitDetailsList(propertyId: string): Promise<UnitDetailsCatalogueIt
   );
   const previewNights = validDates ? stayNights(checkIn, checkOut) : 1;
   const selectedPreviewTotal = selectedPreviewRows.reduce(
-    (total, unit) => total + unit.price * (selectedQuantities[unit.selectionKey] ?? 0) * previewNights,
+    (total, unit) =>
+      total +
+      (validDates ? unit.stayTotal : unit.price) * (selectedQuantities[unit.selectionKey] ?? 0),
     0,
   );
   const selectedPreviewCanAccommodate = selectedPreviewCapacity >= guests;
   const canReserve = Boolean(
     validDates &&
-      guests > 0 &&
-      selectedPreviewRows.length > 0 &&
-      selectedPreviewCanAccommodate &&
-      !(busy && !showLiveRows),
+    guests > 0 &&
+    selectedPreviewRows.length > 0 &&
+    selectedPreviewCanAccommodate &&
+    !(busy && !showLiveRows),
   );
   const reserveDisabledReason =
     busy && !showLiveRows
@@ -669,8 +687,14 @@ function loadUnitDetailsList(propertyId: string): Promise<UnitDetailsCatalogueIt
   }
 
   function priceForAvailableUnit(unit: AvailableUnit) {
+    if (unit.quote?.accommodation !== undefined && validDates) {
+      return Math.round(unit.quote.accommodation / Math.max(1, previewNights));
+    }
     const preview = guestVisibleUnits.find((candidate) => candidate.name === unit.unitName);
-    return displayPrice(preview?.pricePerNight ?? unit.totalAmount);
+    const base = preview?.pricePerNight ?? unit.totalAmount;
+    return validDates
+      ? Math.round(unitStayAccommodation(base) / Math.max(1, previewNights))
+      : Math.round(base);
   }
 
   const returnTo = `/properties/${propertyId}?${new URLSearchParams({
@@ -695,26 +719,23 @@ function loadUnitDetailsList(propertyId: string): Promise<UnitDetailsCatalogueIt
       const quantity = selectedQuantities[unit.selectionKey] ?? 0;
       const liveUnit = units?.find(
         (candidate) =>
-          (candidate.unitId && candidate.unitId === unit.id) ||
-          candidate.unitName === unit.name,
+          (candidate.unitId && candidate.unitId === unit.id) || candidate.unitName === unit.name,
       );
       const matchedCatalogue = catalogue.find((candidate) => candidate.name === unit.name);
-      const effectiveUnitId =
-        isValid(liveUnit?.unitId)
-          ? liveUnit.unitId
-          : isValid(matchedCatalogue?.id)
-            ? matchedCatalogue.id
-            : isValid((matchedCatalogue as { unitId?: string })?.unitId)
-              ? (matchedCatalogue as { unitId?: string })?.unitId
-              : isValid(unit.id) && unit.id !== unit.name
-                ? unit.id
-                : undefined;
-      const effectiveUnitTypeId =
-        isValid(liveUnit?.unitTypeId)
-          ? liveUnit.unitTypeId
-          : isValid((matchedCatalogue as { unitTypeId?: string })?.unitTypeId)
-            ? (matchedCatalogue as { unitTypeId?: string })?.unitTypeId
-            : effectiveUnitId;
+      const effectiveUnitId = isValid(liveUnit?.unitId)
+        ? liveUnit.unitId
+        : isValid(matchedCatalogue?.id)
+          ? matchedCatalogue.id
+          : isValid((matchedCatalogue as { unitId?: string })?.unitId)
+            ? (matchedCatalogue as { unitId?: string })?.unitId
+            : isValid(unit.id) && unit.id !== unit.name
+              ? unit.id
+              : undefined;
+      const effectiveUnitTypeId = isValid(liveUnit?.unitTypeId)
+        ? liveUnit.unitTypeId
+        : isValid((matchedCatalogue as { unitTypeId?: string })?.unitTypeId)
+          ? (matchedCatalogue as { unitTypeId?: string })?.unitTypeId
+          : effectiveUnitId;
       return Array.from({ length: quantity }, (_, qIndex) => {
         const specificUnitId = unit.availableUnitIds?.[qIndex] || effectiveUnitId;
         return {
@@ -762,7 +783,9 @@ function loadUnitDetailsList(propertyId: string): Promise<UnitDetailsCatalogueIt
       if (onChangeDates) {
         onChangeDates();
       } else {
-        (document.getElementById("stay-search-bar") || document.getElementById("stay-search"))?.scrollIntoView({ behavior: "smooth" });
+        (
+          document.getElementById("stay-search-bar") || document.getElementById("stay-search")
+        )?.scrollIntoView({ behavior: "smooth" });
       }
       return;
     }
@@ -853,8 +876,7 @@ function loadUnitDetailsList(propertyId: string): Promise<UnitDetailsCatalogueIt
             onClick={() => setReserveMessage("")}
             className="rounded-lg p-1 text-red-600 transition hover:bg-red-100 outline-none focus-visible:ring-2 focus-visible:ring-red-600"
           >
-            <span className="sr-only">Dismiss</span>
-            ✕
+            <span className="sr-only">Dismiss</span>✕
           </button>
         </div>
       )}
@@ -892,60 +914,63 @@ function loadUnitDetailsList(propertyId: string): Promise<UnitDetailsCatalogueIt
           </div>
         )
       ) : (
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-slate-50/80 p-3 sm:p-3.5 text-xs">
-        {!validDates || (bookingEnabled && !user) ? (
-          <div className="flex items-center gap-2 text-slate-700">
-            <Info className="h-4 w-4 shrink-0 text-slate-500" />
-            <p className="leading-5">
-              {!validDates &&
-                (dateError || "Choose dates to check availability and the total price").replace(
-                  /[.,]\s*$/,
-                  "",
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200/80 bg-slate-50/80 p-3 sm:p-3.5 text-xs">
+          {!validDates || (bookingEnabled && !user) ? (
+            <div className="flex items-center gap-2 text-slate-700">
+              <Info className="h-4 w-4 shrink-0 text-slate-500" />
+              <p className="leading-5">
+                {!validDates &&
+                  (dateError || "Choose dates to check availability and the total price").replace(
+                    /[.,]\s*$/,
+                    "",
+                  )}
+                {!validDates && (bookingEnabled && !user ? ", " : ".")}
+                {bookingEnabled && !user && (
+                  <Link
+                    className="font-bold text-[#1b2e4b] underline underline-offset-2 hover:text-[#243d64]"
+                    to={`/login?redirect=${encodeURIComponent(returnTo)}`}
+                  >
+                    Sign in to check live availability
+                  </Link>
                 )}
-              {!validDates && (bookingEnabled && !user ? ", " : ".")}
-              {bookingEnabled && !user && (
-                <Link
-                  className="font-bold text-[#1b2e4b] underline underline-offset-2 hover:text-[#243d64]"
-                  to={`/login?redirect=${encodeURIComponent(returnTo)}`}
-                >
-                  Sign in to check live availability
-                </Link>
-              )}
-            </p>
-          </div>
-        ) : (
-          <div className="flex flex-wrap items-center gap-2 font-medium text-slate-700">
-            <div className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-100/70 border border-emerald-300/60 px-2.5 py-1 text-xs font-bold text-emerald-900">
-              <Check className="h-3.5 w-3.5 text-emerald-700" />
-              <span>{formatStayDate(checkIn)} - {formatStayDate(checkOut)}</span>
-              <span className="font-normal text-emerald-700">
-                ({stayNights(checkIn, checkOut)} {stayNights(checkIn, checkOut) === 1 ? "night" : "nights"})
-              </span>
+              </p>
             </div>
-            <div className="inline-flex items-center gap-1 rounded-lg bg-slate-200/70 px-2.5 py-1 text-xs font-semibold text-slate-800">
-              <Users className="h-3.5 w-3.5 text-slate-600" />
-              <span>{occupancyLabel || `${guests} guests`}</span>
+          ) : (
+            <div className="flex flex-wrap items-center gap-2 font-medium text-slate-700">
+              <div className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-100/70 border border-emerald-300/60 px-2.5 py-1 text-xs font-bold text-emerald-900">
+                <Check className="h-3.5 w-3.5 text-emerald-700" />
+                <span>
+                  {formatStayDate(checkIn)} - {formatStayDate(checkOut)}
+                </span>
+                <span className="font-normal text-emerald-700">
+                  ({stayNights(checkIn, checkOut)}{" "}
+                  {stayNights(checkIn, checkOut) === 1 ? "night" : "nights"})
+                </span>
+              </div>
+              <div className="inline-flex items-center gap-1 rounded-lg bg-slate-200/70 px-2.5 py-1 text-xs font-semibold text-slate-800">
+                <Users className="h-3.5 w-3.5 text-slate-600" />
+                <span>{occupancyLabel || `${guests} guests`}</span>
+              </div>
             </div>
-          </div>
-        )}
+          )}
 
-        <button
-          type="button"
-          onClick={() => {
-            if (onChangeDates) {
-              onChangeDates();
-            } else {
-              setSelectedQuantities({});
-              setReserveMessage("");
-              onResetSearch?.();
-            }
-          }}
-          className="w-full sm:w-auto sm:ml-auto justify-center inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50 hover:text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
-        >
-          <Calendar className="h-3.5 w-3.5 text-slate-500" />
-          <span>Change dates & guests</span>
-        </button>
-      </div>
+          <button
+            type="button"
+            onClick={() => {
+              if (onChangeDates) {
+                onChangeDates();
+              } else {
+                setSelectedQuantities({});
+                setReserveMessage("");
+                onResetSearch?.();
+              }
+            }}
+            className="w-full sm:w-auto sm:ml-auto justify-center inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50 hover:text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
+          >
+            <Calendar className="h-3.5 w-3.5 text-slate-500" />
+            <span>Change dates & guests</span>
+          </button>
+        </div>
       )}
 
       {!bookingEnabled && (
@@ -1007,149 +1032,149 @@ function loadUnitDetailsList(propertyId: string): Promise<UnitDetailsCatalogueIt
       {/* Main Units Table & Sticky Summary Layout */}
       {isNativePlatform() ? (
         <div className="space-y-3">
-          {busy && units === null && liveRows && rows.length === 0 ? (
-            [1, 2].map((idx) => (
-              <div
-                key={`native-skel-${idx}`}
-                className="animate-pulse rounded-2xl border border-slate-200 bg-white p-3"
-              >
-                <div className="flex gap-3">
-                  <div className="h-20 w-20 shrink-0 rounded-xl bg-slate-200" />
-                  <div className="flex-1 space-y-2">
-                    <div className="h-4 w-36 rounded bg-slate-200" />
-                    <div className="h-3 w-24 rounded bg-slate-100" />
+          {busy && units === null && liveRows && rows.length === 0
+            ? [1, 2].map((idx) => (
+                <div
+                  key={`native-skel-${idx}`}
+                  className="animate-pulse rounded-2xl border border-slate-200 bg-white p-3"
+                >
+                  <div className="flex gap-3">
+                    <div className="h-20 w-20 shrink-0 rounded-xl bg-slate-200" />
+                    <div className="flex-1 space-y-2">
+                      <div className="h-4 w-36 rounded bg-slate-200" />
+                      <div className="h-3 w-24 rounded bg-slate-100" />
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))
-          ) : (
-            paginatedRows.map((unit, idx) => {
-              const qty = selectedQuantities[unit.selectionKey] ?? 0;
-              const isSelected = qty > 0;
-              const unitPolicy = formatUnitPolicy(cancellationPolicy, unit.terms);
+              ))
+            : paginatedRows.map((unit, idx) => {
+                const qty = selectedQuantities[unit.selectionKey] ?? 0;
+                const isSelected = qty > 0;
+                const unitPolicy = formatUnitPolicy(cancellationPolicy, unit.terms);
 
-              return (
-                <article
-                  key={unit.selectionKey}
-                  className={`overflow-hidden rounded-2xl border transition ${
-                    isSelected
-                      ? "border-[#1b2e4b] bg-blue-50/30 shadow-xs"
-                      : "border-slate-200/90 bg-white"
-                  }`}
-                >
-                  <div className="flex gap-3 p-3">
-                    <button
-                      type="button"
-                      aria-label={`View details for ${unit.name}`}
-                      onClick={() => openUnitModal(unit)}
-                      className="group/img relative h-20 w-20 shrink-0 overflow-hidden rounded-xl bg-slate-100"
-                    >
-                      <UnitThumbnail
-                        src={unit.images[0]}
-                        alt={`${unit.name} thumbnail`}
-                        priority={idx < 2}
-                        placeholderText="Photo"
-                      />
-                      <span className="absolute bottom-1 right-1 rounded bg-black/60 px-1.5 py-0.5 text-[9px] font-semibold text-white">
-                        Info
-                      </span>
-                    </button>
-
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-start justify-between gap-2">
-                        <button
-                          type="button"
-                          onClick={() => openUnitModal(unit)}
-                          className="line-clamp-1 text-left text-sm font-extrabold text-slate-900"
-                        >
-                          {unit.name}
-                        </button>
-                        {unit.quantity > 0 && unit.quantity <= 2 ? (
-                          <span className="shrink-0 rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700">
-                            {unit.quantity} left
-                          </span>
-                        ) : null}
-                      </div>
-
-                      <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] font-medium text-slate-500">
-                        {unit.bedrooms !== undefined ? <span>{unit.bedrooms} bed</span> : null}
-                        {unit.bathrooms !== undefined ? <span>· {unit.bathrooms} bath</span> : null}
-                        <span>· Sleeps {unit.capacity}</span>
-                      </div>
-
-                      <div className="mt-1.5 flex items-center gap-2">
-                        <span
-                          className={`inline-flex items-center gap-1 text-[10px] font-semibold ${
-                            unitPolicy.tone === "emerald" ? "text-emerald-700" : "text-slate-600"
-                          }`}
-                        >
-                          <ShieldCheck className="h-3 w-3 shrink-0" />
-                          {unitPolicy.label}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => openUnitModal(unit)}
-                          className="ml-auto text-[11px] font-bold text-[#1b2e4b] underline"
-                        >
-                          Details
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Sleek Compact Price + One-Tap Stepper Row */}
-                  <div className="flex items-center justify-between gap-3 border-t border-slate-100 bg-slate-50/70 px-3 py-2.5">
-                    <div>
-                      <div className="flex items-baseline gap-1">
-                        <span className="text-base font-extrabold text-[var(--color-navy)]">
-                          {formatINR(unit.price)}
-                        </span>
-                        <span className="text-[11px] text-slate-500">/ night</span>
-                      </div>
-                      <p className="text-[10px] text-slate-500">
-                        {unit.quantity} {unit.quantity === 1 ? "unit" : "units"} available
-                      </p>
-                    </div>
-
-                    {qty === 0 ? (
+                return (
+                  <article
+                    key={unit.selectionKey}
+                    className={`overflow-hidden rounded-2xl border transition ${
+                      isSelected
+                        ? "border-[#1b2e4b] bg-blue-50/30 shadow-xs"
+                        : "border-slate-200/90 bg-white"
+                    }`}
+                  >
+                    <div className="flex gap-3 p-3">
                       <button
                         type="button"
-                        disabled={(busy && !showLiveRows) || unit.quantity < 1}
-                        onClick={() => updateUnitQty(unit, 1)}
-                        className="inline-flex min-h-[38px] items-center gap-1 rounded-xl bg-[#1b2e4b] px-4 text-xs font-bold text-white shadow-xs transition active:scale-95 disabled:opacity-50"
+                        aria-label={`View details for ${unit.name}`}
+                        onClick={() => openUnitModal(unit)}
+                        className="group/img relative h-20 w-20 shrink-0 overflow-hidden rounded-xl bg-slate-100"
                       >
-                        <Plus className="h-3.5 w-3.5" />
-                        <span>Select</span>
-                      </button>
-                    ) : (
-                      <div className="inline-flex items-center gap-2 rounded-xl border border-[#1b2e4b]/20 bg-white px-1.5 py-1 shadow-2xs">
-                        <button
-                          type="button"
-                          aria-label={`Decrease ${unit.name}`}
-                          onClick={() => updateUnitQty(unit, qty - 1)}
-                          className="grid h-7 w-7 place-items-center rounded-lg bg-slate-100 text-slate-800 active:bg-slate-200"
-                        >
-                          <Minus className="h-3.5 w-3.5" />
-                        </button>
-                        <span className="min-w-[20px] text-center text-xs font-extrabold text-[#1b2e4b]">
-                          {qty}
+                        <UnitThumbnail
+                          src={unit.images[0]}
+                          alt={`${unit.name} thumbnail`}
+                          priority={idx < 2}
+                          placeholderText="Photo"
+                        />
+                        <span className="absolute bottom-1 right-1 rounded bg-black/60 px-1.5 py-0.5 text-[9px] font-semibold text-white">
+                          Info
                         </span>
+                      </button>
+
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-start justify-between gap-2">
+                          <button
+                            type="button"
+                            onClick={() => openUnitModal(unit)}
+                            className="line-clamp-1 text-left text-sm font-extrabold text-slate-900"
+                          >
+                            {unit.name}
+                          </button>
+                          {unit.quantity > 0 && unit.quantity <= 2 ? (
+                            <span className="shrink-0 rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700">
+                              {unit.quantity} left
+                            </span>
+                          ) : null}
+                        </div>
+
+                        <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] font-medium text-slate-500">
+                          {unit.bedrooms !== undefined ? <span>{unit.bedrooms} bed</span> : null}
+                          {unit.bathrooms !== undefined ? (
+                            <span>· {unit.bathrooms} bath</span>
+                          ) : null}
+                          <span>· Sleeps {unit.capacity}</span>
+                        </div>
+
+                        <div className="mt-1.5 flex items-center gap-2">
+                          <span
+                            className={`inline-flex items-center gap-1 text-[10px] font-semibold ${
+                              unitPolicy.tone === "emerald" ? "text-emerald-700" : "text-slate-600"
+                            }`}
+                          >
+                            <ShieldCheck className="h-3 w-3 shrink-0" />
+                            {unitPolicy.label}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => openUnitModal(unit)}
+                            className="ml-auto text-[11px] font-bold text-[#1b2e4b] underline"
+                          >
+                            Details
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Sleek Compact Price + One-Tap Stepper Row */}
+                    <div className="flex items-center justify-between gap-3 border-t border-slate-100 bg-slate-50/70 px-3 py-2.5">
+                      <div>
+                        <div className="flex items-baseline gap-1">
+                          <span className="text-base font-extrabold text-[var(--color-navy)]">
+                            {formatINR(unit.price)}
+                          </span>
+                          <span className="text-[11px] text-slate-500">/ night</span>
+                        </div>
+                        <p className="text-[10px] text-slate-500">
+                          {unit.quantity} {unit.quantity === 1 ? "unit" : "units"} available
+                        </p>
+                      </div>
+
+                      {qty === 0 ? (
                         <button
                           type="button"
-                          aria-label={`Increase ${unit.name}`}
-                          disabled={qty >= unit.quantity}
-                          onClick={() => updateUnitQty(unit, qty + 1)}
-                          className="grid h-7 w-7 place-items-center rounded-lg bg-[#1b2e4b] text-white active:opacity-90 disabled:opacity-35"
+                          disabled={(busy && !showLiveRows) || unit.quantity < 1}
+                          onClick={() => updateUnitQty(unit, 1)}
+                          className="inline-flex min-h-[38px] items-center gap-1 rounded-xl bg-[#1b2e4b] px-4 text-xs font-bold text-white shadow-xs transition active:scale-95 disabled:opacity-50"
                         >
                           <Plus className="h-3.5 w-3.5" />
+                          <span>Select</span>
                         </button>
-                      </div>
-                    )}
-                  </div>
-                </article>
-              );
-            })
-          )}
+                      ) : (
+                        <div className="inline-flex items-center gap-2 rounded-xl border border-[#1b2e4b]/20 bg-white px-1.5 py-1 shadow-2xs">
+                          <button
+                            type="button"
+                            aria-label={`Decrease ${unit.name}`}
+                            onClick={() => updateUnitQty(unit, qty - 1)}
+                            className="grid h-7 w-7 place-items-center rounded-lg bg-slate-100 text-slate-800 active:bg-slate-200"
+                          >
+                            <Minus className="h-3.5 w-3.5" />
+                          </button>
+                          <span className="min-w-[20px] text-center text-xs font-extrabold text-[#1b2e4b]">
+                            {qty}
+                          </span>
+                          <button
+                            type="button"
+                            aria-label={`Increase ${unit.name}`}
+                            disabled={qty >= unit.quantity}
+                            onClick={() => updateUnitQty(unit, qty + 1)}
+                            className="grid h-7 w-7 place-items-center rounded-lg bg-[#1b2e4b] text-white active:opacity-90 disabled:opacity-35"
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
 
           {totalPages > 1 && (
             <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
@@ -1164,550 +1189,578 @@ function loadUnitDetailsList(propertyId: string): Promise<UnitDetailsCatalogueIt
           )}
         </div>
       ) : (
-      <div className="grid items-start gap-6 lg:gap-8 lg:grid-cols-[minmax(0,1fr)_340px]">
-        {/* Left Column: Clean Aligned Unit Comparison Cards */}
-        <div className="min-w-0">
-          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/80 px-4 py-2.5">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-slate-600">
-              Unit Comparison ({totalUnitsAvailable}{" "}
-              {totalUnitsAvailable === 1 ? "unit" : "units"} available)
-            </h3>
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
-              {stayCheckIn !== "Not specified" || stayCheckOut !== "Not specified" ? (
-                <span className="inline-flex items-center gap-1.5 font-medium text-slate-600">
-                  <Clock className="h-3.5 w-3.5 text-slate-400" />
-                  <span>
-                    Check-in {stayCheckIn} · Check-out {stayCheckOut}
+        <div className="grid items-start gap-6 lg:gap-8 lg:grid-cols-[minmax(0,1fr)_340px]">
+          {/* Left Column: Clean Aligned Unit Comparison Cards */}
+          <div className="min-w-0">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/80 px-4 py-2.5">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-slate-600">
+                Unit Comparison ({totalUnitsAvailable}{" "}
+                {totalUnitsAvailable === 1 ? "unit" : "units"} available)
+              </h3>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
+                {stayCheckIn !== "Not specified" || stayCheckOut !== "Not specified" ? (
+                  <span className="inline-flex items-center gap-1.5 font-medium text-slate-600">
+                    <Clock className="h-3.5 w-3.5 text-slate-400" />
+                    <span>
+                      Check-in {stayCheckIn} · Check-out {stayCheckOut}
+                    </span>
                   </span>
-                </span>
-              ) : (
-                <span>Compare specs, policy & nightly rates</span>
-              )}
+                ) : (
+                  <span>Compare specs, policy & nightly rates</span>
+                )}
+              </div>
             </div>
-          </div>
 
-          <div className="space-y-4">
-            {busy && units === null && liveRows && rows.length === 0 ? (
-              [1, 2].map((idx) => (
-                <div
-                  key={`skeleton-${idx}`}
-                  className="animate-pulse rounded-2xl border border-slate-200 bg-white p-4 sm:p-5"
-                >
-                  <div className="flex flex-col md:flex-row gap-4 sm:gap-5">
-                    <div className="flex flex-1 flex-col sm:flex-row gap-4">
-                      <div className="h-40 sm:h-32 w-full sm:w-44 shrink-0 rounded-xl bg-slate-200" />
-                      <div className="flex-1 space-y-3 py-1">
-                        <div className="h-5 w-44 rounded bg-slate-200" />
-                        <div className="flex gap-2">
-                          <div className="h-6 w-24 rounded-lg bg-slate-100" />
-                          <div className="h-6 w-24 rounded-lg bg-slate-100" />
-                          <div className="h-6 w-28 rounded-lg bg-slate-100" />
+            <div className="space-y-4">
+              {busy && units === null && liveRows && rows.length === 0
+                ? [1, 2].map((idx) => (
+                    <div
+                      key={`skeleton-${idx}`}
+                      className="animate-pulse rounded-2xl border border-slate-200 bg-white p-4 sm:p-5"
+                    >
+                      <div className="flex flex-col md:flex-row gap-4 sm:gap-5">
+                        <div className="flex flex-1 flex-col sm:flex-row gap-4">
+                          <div className="h-40 sm:h-32 w-full sm:w-44 shrink-0 rounded-xl bg-slate-200" />
+                          <div className="flex-1 space-y-3 py-1">
+                            <div className="h-5 w-44 rounded bg-slate-200" />
+                            <div className="flex gap-2">
+                              <div className="h-6 w-24 rounded-lg bg-slate-100" />
+                              <div className="h-6 w-24 rounded-lg bg-slate-100" />
+                              <div className="h-6 w-28 rounded-lg bg-slate-100" />
+                            </div>
+                            <div className="h-4 w-48 rounded bg-slate-100" />
+                          </div>
                         </div>
-                        <div className="h-4 w-48 rounded bg-slate-100" />
+                        <div className="w-full md:w-[205px] shrink-0 space-y-3 md:border-l md:border-slate-100 md:pl-5">
+                          <div className="h-7 w-28 rounded bg-slate-200 md:ml-auto" />
+                          <div className="h-10 w-32 rounded-xl bg-slate-200 md:ml-auto" />
+                        </div>
                       </div>
                     </div>
-                    <div className="w-full md:w-[205px] shrink-0 space-y-3 md:border-l md:border-slate-100 md:pl-5">
-                      <div className="h-7 w-28 rounded bg-slate-200 md:ml-auto" />
-                      <div className="h-10 w-32 rounded-xl bg-slate-200 md:ml-auto" />
-                    </div>
-                  </div>
-                </div>
-              ))
-            ) : (
-              paginatedRows.map((unit, idx) => {
-                const qty = selectedQuantities[unit.selectionKey] ?? 0;
-                const isSelected = qty > 0;
-                const unitPolicy = formatUnitPolicy(cancellationPolicy, unit.terms);
+                  ))
+                : paginatedRows.map((unit, idx) => {
+                    const qty = selectedQuantities[unit.selectionKey] ?? 0;
+                    const isSelected = qty > 0;
+                    const unitPolicy = formatUnitPolicy(cancellationPolicy, unit.terms);
 
-                return (
-                  <article
-                    key={unit.selectionKey}
-                    className={`rounded-2xl border p-4 sm:p-5 transition-all duration-150 ${
-                      isSelected
-                        ? "border-[#1b2e4b] bg-[#1b2e4b]/[0.025] ring-1 ring-[#1b2e4b] shadow-sm"
-                        : "border-slate-200/90 bg-white hover:border-slate-300 shadow-2xs"
-                    }`}
-                  >
-                    <div className="flex flex-col md:flex-row md:items-stretch gap-4 sm:gap-5">
-                      {/* Left Media + Details Zone */}
-                      <div className="flex flex-1 min-w-0 flex-col sm:flex-row gap-4">
-                        <button
-                          type="button"
-                          aria-label={`View details for ${unit.name}`}
-                          onClick={() => openUnitModal(unit)}
-                          className="group/img relative h-44 sm:h-32 w-full sm:w-44 shrink-0 overflow-hidden rounded-xl border border-slate-200/80 bg-slate-100 outline-none transition focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
-                        >
-                          <UnitThumbnail
-                            src={unit.images[0]}
-                            alt={`${unit.name} thumbnail`}
-                            priority={idx < 2}
-                            placeholderText="Unit photo"
-                          />
-                          <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-lg bg-slate-900/75 px-2 py-0.5 text-[10px] font-semibold text-white backdrop-blur-xs">
-                            <Eye className="h-3 w-3" />
-                            <span>Photos</span>
-                          </span>
-                        </button>
+                    return (
+                      <article
+                        key={unit.selectionKey}
+                        className={`rounded-2xl border p-4 sm:p-5 transition-all duration-150 ${
+                          isSelected
+                            ? "border-[#1b2e4b] bg-[#1b2e4b]/[0.025] ring-1 ring-[#1b2e4b] shadow-sm"
+                            : "border-slate-200/90 bg-white hover:border-slate-300 shadow-2xs"
+                        }`}
+                      >
+                        <div className="flex flex-col md:flex-row md:items-stretch gap-4 sm:gap-5">
+                          {/* Left Media + Details Zone */}
+                          <div className="flex flex-1 min-w-0 flex-col sm:flex-row gap-4">
+                            <button
+                              type="button"
+                              aria-label={`View details for ${unit.name}`}
+                              onClick={() => openUnitModal(unit)}
+                              className="group/img relative h-44 sm:h-32 w-full sm:w-44 shrink-0 overflow-hidden rounded-xl border border-slate-200/80 bg-slate-100 outline-none transition focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
+                            >
+                              <UnitThumbnail
+                                src={unit.images[0]}
+                                alt={`${unit.name} thumbnail`}
+                                priority={idx < 2}
+                                placeholderText="Unit photo"
+                              />
+                              <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-lg bg-slate-900/75 px-2 py-0.5 text-[10px] font-semibold text-white backdrop-blur-xs">
+                                <Eye className="h-3 w-3" />
+                                <span>Photos</span>
+                              </span>
+                            </button>
 
-                        <div className="min-w-0 flex-1 flex flex-col justify-between gap-3">
-                          <div>
-                            <div className="flex flex-wrap items-center gap-2">
-                              <h3 className="min-w-0">
+                            <div className="min-w-0 flex-1 flex flex-col justify-between gap-3">
+                              <div>
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <h3 className="min-w-0">
+                                    <button
+                                      type="button"
+                                      onClick={() => openUnitModal(unit)}
+                                      className="text-left text-lg font-bold tracking-tight text-slate-900 transition hover:text-[#1b2e4b] outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded"
+                                    >
+                                      {unit.name}
+                                    </button>
+                                  </h3>
+                                  {unit.quantity > 0 && unit.quantity <= 2 && (
+                                    <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-200/80 bg-rose-50 px-2.5 py-0.5 text-[11px] font-bold text-rose-700">
+                                      <span className="h-1.5 w-1.5 rounded-full bg-rose-600 animate-pulse" />
+                                      <span>Only {unit.quantity} left</span>
+                                    </span>
+                                  )}
+                                </div>
+
+                                {/* Clean Single-Row Spec Pills */}
+                                <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                                  {unit.bedrooms !== undefined && (
+                                    <span className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/80 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700">
+                                      <Bed className="h-3.5 w-3.5 text-slate-500" />
+                                      <span>
+                                        {unit.bedrooms}{" "}
+                                        {unit.bedrooms === 1 ? "Bedroom" : "Bedrooms"}
+                                      </span>
+                                    </span>
+                                  )}
+                                  {unit.bathrooms !== undefined && (
+                                    <span className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/80 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700">
+                                      <Bath className="h-3.5 w-3.5 text-slate-500" />
+                                      <span>
+                                        {unit.bathrooms}{" "}
+                                        {unit.bathrooms === 1 ? "Bathroom" : "Bathrooms"}
+                                      </span>
+                                    </span>
+                                  )}
+                                  <span className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/80 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700">
+                                    <Users className="h-3.5 w-3.5 text-slate-500" />
+                                    <span>
+                                      Sleeps up to {unit.capacity}{" "}
+                                      {unit.capacity === 1 ? "guest" : "guests"}
+                                    </span>
+                                  </span>
+                                </div>
+                              </div>
+
+                              {/* Honest Policy + Non-Wrapping Details Link */}
+                              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-slate-100 pt-2.5">
+                                <span
+                                  className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-medium ${
+                                    unitPolicy.tone === "emerald"
+                                      ? "border-emerald-200/70 bg-emerald-50/90 text-emerald-800"
+                                      : "border-slate-200/80 bg-slate-50 text-slate-700"
+                                  }`}
+                                >
+                                  <ShieldCheck
+                                    className={`h-3.5 w-3.5 shrink-0 ${
+                                      unitPolicy.tone === "emerald"
+                                        ? "text-emerald-600"
+                                        : "text-slate-500"
+                                    }`}
+                                  />
+                                  <span>{unitPolicy.label}</span>
+                                </span>
+
                                 <button
                                   type="button"
                                   onClick={() => openUnitModal(unit)}
-                                  className="text-left text-lg font-bold tracking-tight text-slate-900 transition hover:text-[#1b2e4b] outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded"
+                                  className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-bold text-[#1b2e4b] hover:underline shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded"
                                 >
-                                  {unit.name}
+                                  <span>View room details</span>
+                                  <ArrowRight className="h-3.5 w-3.5" />
                                 </button>
-                              </h3>
-                              {unit.quantity > 0 && unit.quantity <= 2 && (
-                                <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-200/80 bg-rose-50 px-2.5 py-0.5 text-[11px] font-bold text-rose-700">
-                                  <span className="h-1.5 w-1.5 rounded-full bg-rose-600 animate-pulse" />
-                                  <span>Only {unit.quantity} left</span>
-                                </span>
-                              )}
-                            </div>
-
-                            {/* Clean Single-Row Spec Pills */}
-                            <div className="mt-2.5 flex flex-wrap items-center gap-2">
-                              {unit.bedrooms !== undefined && (
-                                <span className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/80 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700">
-                                  <Bed className="h-3.5 w-3.5 text-slate-500" />
-                                  <span>
-                                    {unit.bedrooms} {unit.bedrooms === 1 ? "Bedroom" : "Bedrooms"}
-                                  </span>
-                                </span>
-                              )}
-                              {unit.bathrooms !== undefined && (
-                                <span className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/80 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700">
-                                  <Bath className="h-3.5 w-3.5 text-slate-500" />
-                                  <span>
-                                    {unit.bathrooms}{" "}
-                                    {unit.bathrooms === 1 ? "Bathroom" : "Bathrooms"}
-                                  </span>
-                                </span>
-                              )}
-                              <span className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/80 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700">
-                                <Users className="h-3.5 w-3.5 text-slate-500" />
-                                <span>
-                                  Sleeps up to {unit.capacity}{" "}
-                                  {unit.capacity === 1 ? "guest" : "guests"}
-                                </span>
-                              </span>
+                              </div>
                             </div>
                           </div>
 
-                          {/* Honest Policy + Non-Wrapping Details Link */}
-                          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-slate-100 pt-2.5">
-                            <span
-                              className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-medium ${
-                                unitPolicy.tone === "emerald"
-                                  ? "border-emerald-200/70 bg-emerald-50/90 text-emerald-800"
-                                  : "border-slate-200/80 bg-slate-50 text-slate-700"
-                              }`}
-                            >
-                              <ShieldCheck
-                                className={`h-3.5 w-3.5 shrink-0 ${
-                                  unitPolicy.tone === "emerald"
-                                    ? "text-emerald-600"
-                                    : "text-slate-500"
+                          {/* Right Price & Quantity Action Panel */}
+                          <div className="flex w-full md:w-[205px] shrink-0 flex-row md:flex-col items-center md:items-end justify-between gap-3 border-t border-slate-100 pt-3.5 md:border-t-0 md:border-l md:border-slate-100 md:pt-0 md:pl-5">
+                            <div className="text-left md:text-right">
+                              <div className="flex items-baseline md:justify-end gap-1">
+                                <span className="text-2xl font-extrabold tracking-tight text-slate-900 tabular-nums">
+                                  {formatINR(unit.price)}
+                                </span>
+                                <span className="text-xs font-medium text-slate-500">/ night</span>
+                              </div>
+                              <p className="mt-0.5 text-[11px] text-slate-500">
+                                {validDates
+                                  ? `${formatINR(unit.stayTotal)} for ${previewNights} ${previewNights === 1 ? "night" : "nights"} · Excl. GST`
+                                  : "GST & taxes calculated at checkout"}
+                              </p>
+                            </div>
+
+                            <div className="flex flex-col items-end gap-1.5">
+                              <div
+                                className={`inline-flex items-center gap-1 rounded-xl border p-1 transition ${
+                                  isSelected
+                                    ? "border-[#1b2e4b] bg-[#1b2e4b]/5"
+                                    : "border-slate-200 bg-slate-50/80"
                                 }`}
-                              />
-                              <span>{unitPolicy.label}</span>
-                            </span>
+                              >
+                                <button
+                                  type="button"
+                                  aria-label={`Decrease ${unit.name}`}
+                                  disabled={qty <= 0 || (busy && !showLiveRows)}
+                                  onClick={() => updateUnitQty(unit, qty - 1)}
+                                  className="grid h-8 w-8 place-items-center rounded-lg border border-slate-200/80 bg-white text-slate-700 shadow-2xs transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
+                                >
+                                  <Minus className="h-3.5 w-3.5" />
+                                </button>
 
-                            <button
-                              type="button"
-                              onClick={() => openUnitModal(unit)}
-                              className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-bold text-[#1b2e4b] hover:underline shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded"
-                            >
-                              <span>View room details</span>
-                              <ArrowRight className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        </div>
-                      </div>
+                                <select
+                                  aria-label={`Quantity of ${unit.name}`}
+                                  value={qty}
+                                  disabled={busy && !showLiveRows}
+                                  onChange={(event) =>
+                                    updateUnitQty(unit, Number(event.target.value))
+                                  }
+                                  className={`h-8 min-w-[3.25rem] bg-transparent px-1.5 text-center text-sm font-bold text-slate-900 outline-none ${
+                                    busy && !showLiveRows
+                                      ? "cursor-not-allowed opacity-50"
+                                      : "cursor-pointer"
+                                  }`}
+                                >
+                                  <option value={0}>0</option>
+                                  {Array.from(
+                                    { length: Math.max(0, unit.quantity) },
+                                    (_, index) => {
+                                      const count = index + 1;
+                                      const perSelectionPrice = validDates
+                                        ? unit.stayTotal
+                                        : unit.price;
+                                      const priceText = perSelectionPrice
+                                        ? ` (${formatINR(perSelectionPrice * count)})`
+                                        : "";
+                                      return (
+                                        <option key={count} value={count}>
+                                          {count}
+                                          {priceText}
+                                        </option>
+                                      );
+                                    },
+                                  )}
+                                </select>
 
-                      {/* Right Price & Quantity Action Panel */}
-                      <div className="flex w-full md:w-[205px] shrink-0 flex-row md:flex-col items-center md:items-end justify-between gap-3 border-t border-slate-100 pt-3.5 md:border-t-0 md:border-l md:border-slate-100 md:pt-0 md:pl-5">
-                        <div className="text-left md:text-right">
-                          <div className="flex items-baseline md:justify-end gap-1">
-                            <span className="text-2xl font-extrabold tracking-tight text-slate-900 tabular-nums">
-                              {formatINR(unit.price)}
-                            </span>
-                            <span className="text-xs font-medium text-slate-500">/ night</span>
-                          </div>
-                          <p className="mt-0.5 text-[11px] text-slate-500">
-                            {validDates
-                              ? `${formatINR(unit.price * previewNights)} for ${previewNights} ${previewNights === 1 ? "night" : "nights"} · Excl. GST`
-                              : "GST & taxes calculated at checkout"}
-                          </p>
-                        </div>
+                                <button
+                                  type="button"
+                                  aria-label={`Increase ${unit.name}`}
+                                  disabled={qty >= unit.quantity || (busy && !showLiveRows)}
+                                  onClick={() => updateUnitQty(unit, qty + 1)}
+                                  className="grid h-8 w-8 place-items-center rounded-lg bg-[#1b2e4b] text-white shadow-2xs transition hover:bg-[#243d64] disabled:cursor-not-allowed disabled:opacity-40"
+                                >
+                                  <Plus className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
 
-                        <div className="flex flex-col items-end gap-1.5">
-                          <div
-                            className={`inline-flex items-center gap-1 rounded-xl border p-1 transition ${
-                              isSelected
-                                ? "border-[#1b2e4b] bg-[#1b2e4b]/5"
-                                : "border-slate-200 bg-slate-50/80"
-                            }`}
-                          >
-                            <button
-                              type="button"
-                              aria-label={`Decrease ${unit.name}`}
-                              disabled={qty <= 0 || (busy && !showLiveRows)}
-                              onClick={() => updateUnitQty(unit, qty - 1)}
-                              className="grid h-8 w-8 place-items-center rounded-lg border border-slate-200/80 bg-white text-slate-700 shadow-2xs transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
-                            >
-                              <Minus className="h-3.5 w-3.5" />
-                            </button>
-
-                            <select
-                              aria-label={`Quantity of ${unit.name}`}
-                              value={qty}
-                              disabled={busy && !showLiveRows}
-                              onChange={(event) => updateUnitQty(unit, Number(event.target.value))}
-                              className={`h-8 min-w-[3.25rem] bg-transparent px-1.5 text-center text-sm font-bold text-slate-900 outline-none ${
-                                busy && !showLiveRows
-                                  ? "cursor-not-allowed opacity-50"
-                                  : "cursor-pointer"
-                              }`}
-                            >
-                              <option value={0}>0</option>
-                              {Array.from({ length: Math.max(0, unit.quantity) }, (_, index) => {
-                                const count = index + 1;
-                                const priceText = unit.price
-                                  ? ` (${formatINR(unit.price * count)})`
-                                  : "";
-                                return (
-                                  <option key={count} value={count}>
-                                    {count}
-                                    {priceText}
-                                  </option>
-                                );
-                              })}
-                            </select>
-
-                            <button
-                              type="button"
-                              aria-label={`Increase ${unit.name}`}
-                              disabled={qty >= unit.quantity || (busy && !showLiveRows)}
-                              onClick={() => updateUnitQty(unit, qty + 1)}
-                              className="grid h-8 w-8 place-items-center rounded-lg bg-[#1b2e4b] text-white shadow-2xs transition hover:bg-[#243d64] disabled:cursor-not-allowed disabled:opacity-40"
-                            >
-                              <Plus className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-
-                          <div className="flex items-center gap-2 text-[11px]">
-                            {busy && !showLiveRows ? (
-                              <span className="inline-flex items-center gap-1 font-medium text-blue-600">
-                                <span className="h-2 w-2 rounded-full border border-blue-600 border-t-transparent animate-spin" />
-                                <span>verifying...</span>
-                              </span>
-                            ) : (
-                              <>
-                                <span className="text-slate-500">of {unit.quantity}</span>
-                                {isSelected && (
-                                  <span className="inline-flex items-center gap-0.5 rounded-md bg-[#1b2e4b] px-1.5 py-0.5 text-[10px] font-bold text-white">
-                                    <Check className="h-2.5 w-2.5" />
-                                    <span>{qty} selected</span>
+                              <div className="flex items-center gap-2 text-[11px]">
+                                {busy && !showLiveRows ? (
+                                  <span className="inline-flex items-center gap-1 font-medium text-blue-600">
+                                    <span className="h-2 w-2 rounded-full border border-blue-600 border-t-transparent animate-spin" />
+                                    <span>verifying...</span>
                                   </span>
+                                ) : (
+                                  <>
+                                    <span className="text-slate-500">of {unit.quantity}</span>
+                                    {isSelected && (
+                                      <span className="inline-flex items-center gap-0.5 rounded-md bg-[#1b2e4b] px-1.5 py-0.5 text-[10px] font-bold text-white">
+                                        <Check className="h-2.5 w-2.5" />
+                                        <span>{qty} selected</span>
+                                      </span>
+                                    )}
+                                  </>
                                 )}
-                              </>
-                            )}
+                              </div>
+                            </div>
                           </div>
                         </div>
-                      </div>
-                    </div>
-                  </article>
-                );
-              })
-            )}
-          </div>
-
-          {/* Pagination Controls */}
-          {totalPages > 1 && (
-            <div className="mt-4 overflow-hidden rounded-2xl border border-slate-200 bg-white">
-              <ReusablePagination
-                currentPage={currentPage}
-                pageSize={pageSize}
-                totalRecords={rows.length}
-                onPageChange={(p) => setPage(p)}
-                showPageSizeSelector={false}
-              />
-            </div>
-          )}
-        </div>
-
-        {/* Right Column: Sticky Reservation Summary */}
-        <aside
-          aria-label="Reservation summary"
-          className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-lg shadow-slate-900/5 lg:sticky lg:top-24"
-        >
-          <div className="space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-              <h3 className="text-lg font-bold text-slate-900">Your selection</h3>
-              {selectedPreviewRows.length > 0 && (
-                <span className="rounded-full bg-[#1b2e4b]/10 px-2.5 py-0.5 text-xs font-bold text-[#1b2e4b]">
-                  {selectedPreviewCount} {selectedPreviewCount === 1 ? "unit" : "units"}
-                </span>
-              )}
+                      </article>
+                    );
+                  })}
             </div>
 
-            {validDates && (
-              <div className="grid grid-cols-2 gap-2 rounded-xl border border-slate-100 bg-slate-50/80 p-3 text-xs">
-                <div>
-                  <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    Check-in
-                  </span>
-                  <span className="mt-0.5 block font-semibold text-slate-800">
-                    {formatStayDate(checkIn)}
-                  </span>
-                </div>
-                <div className="border-l border-slate-200/70 pl-3">
-                  <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                    Check-out
-                  </span>
-                  <span className="mt-0.5 block font-semibold text-slate-800">
-                    {formatStayDate(checkOut)}
-                  </span>
-                </div>
-                <div className="col-span-2 flex items-center justify-between border-t border-slate-200/70 pt-2 text-[11px] text-slate-600">
-                  <span>
-                    {previewNights} {previewNights === 1 ? "night" : "nights"}
-                  </span>
-                  <span className="font-semibold text-slate-800">
-                    {occupancyLabel || `${guests} ${guests === 1 ? "guest" : "guests"}`}
-                  </span>
-                </div>
+            {/* Pagination Controls */}
+            {totalPages > 1 && (
+              <div className="mt-4 overflow-hidden rounded-2xl border border-slate-200 bg-white">
+                <ReusablePagination
+                  currentPage={currentPage}
+                  pageSize={pageSize}
+                  totalRecords={rows.length}
+                  onPageChange={(p) => setPage(p)}
+                  showPageSizeSelector={false}
+                />
               </div>
             )}
-
-            {selectedLiveUnit && selectedPreviewRows.length <= 1 ? (
-              <>
-                {(() => {
-                  const q = selectedLiveUnit.quote;
-                  const liveTaxes = Math.max(0, Number(q?.taxes ?? 0));
-                  const liveCleaningFee = Math.max(0, Number(q?.cleaningFee ?? 0));
-                  const liveExtraGuestFee = Math.max(0, Number(q?.extraGuestFee ?? 0));
-                  const liveAccommodation =
-                    q?.accommodation !== undefined
-                      ? Math.max(0, Number(q.accommodation))
-                      : Math.max(
-                          0,
-                          selectedLiveUnit.totalAmount - liveTaxes - liveCleaningFee - liveExtraGuestFee,
-                        );
-                  const hasTaxes = liveTaxes > 0;
-                  const gstLabel =
-                    taxPercent > 0 ? `GST (${taxPercent}%)` : "GST & taxes";
-                  return (
-                    <div className="rounded-xl border border-slate-100 bg-slate-50/50 p-3.5 space-y-2">
-                      <p className="text-sm font-bold text-slate-900">{selectedLiveUnit.unitName}</p>
-                      <div className="space-y-1 border-t border-slate-200/70 pt-2 text-xs text-slate-600">
-                        <div className="flex items-center justify-between gap-2">
-                          <span>
-                            Stay ({previewNights} {previewNights === 1 ? "night" : "nights"})
-                          </span>
-                          <span className="font-semibold text-slate-800 tabular-nums">
-                            {formatINR(liveAccommodation)}
-                          </span>
-                        </div>
-                        {liveCleaningFee > 0 && (
-                          <div className="flex items-center justify-between gap-2">
-                            <span>Cleaning fee</span>
-                            <span className="font-semibold text-slate-800 tabular-nums">
-                              {formatINR(liveCleaningFee)}
-                            </span>
-                          </div>
-                        )}
-                        {liveExtraGuestFee > 0 && (
-                          <div className="flex items-center justify-between gap-2">
-                            <span>Extra guest charges</span>
-                            <span className="font-semibold text-slate-800 tabular-nums">
-                              {formatINR(liveExtraGuestFee)}
-                            </span>
-                          </div>
-                        )}
-                        <div className="flex items-center justify-between gap-2">
-                          <span>{gstLabel}</span>
-                          <span className="font-semibold text-slate-800 tabular-nums">
-                            {formatINR(liveTaxes)}
-                          </span>
-                        </div>
-                      </div>
-                      <div className="flex items-baseline justify-between gap-2 border-t border-slate-200/70 pt-2">
-                        <span className="text-xs font-semibold text-slate-700">
-                          {hasTaxes ? "Total (incl. GST)" : "Total price"}
-                        </span>
-                        <span className="text-2xl font-extrabold tracking-tight text-slate-900 tabular-nums">
-                          {formatINR(selectedLiveUnit.totalAmount)}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-slate-500">
-                        {hasTaxes
-                          ? `Includes ${formatINR(liveTaxes)} GST · Review optional add-ons before payment.`
-                          : "No GST added · Review optional add-ons before payment."}
-                      </p>
-                    </div>
-                  );
-                })()}
-
-                <button
-                  type="button"
-                  className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#1b2e4b] px-6 text-sm font-semibold text-white shadow-md shadow-slate-900/10 transition hover:bg-[#243d64] outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:shadow-none disabled:text-slate-500 active:scale-98"
-                  onClick={() => void requestReservation()}
-                  disabled={!canReserve || (busy && !showLiveRows) || reserveChecking}
-                  title={!canReserve ? reserveDisabledReason : undefined}
-                  aria-label="Reserve this unit"
-                >
-                  {reserveChecking || (busy && !showLiveRows) ? (
-                    <>
-                      <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
-                      <span>
-                        {busy && !showLiveRows ? "Checking availability..." : "Processing..."}
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <span>I&apos;ll Reserve</span>
-                      <ArrowRight className="h-4 w-4" />
-                    </>
-                  )}
-                </button>
-                <p className="text-center text-[11px] text-slate-500">You won&apos;t be charged yet.</p>
-                {!canReserve && reserveDisabledReason && (
-                  <p className="text-center text-[11px] font-medium text-amber-700">
-                    {reserveDisabledReason}
-                  </p>
-                )}
-              </>
-            ) : selectedPreviewRows.length ? (
-              <>
-                {(() => {
-                  const previewGst =
-                    taxPercent > 0 ? Math.round((selectedPreviewTotal * taxPercent) / 100) : 0;
-                  const previewGrandTotal = selectedPreviewTotal + previewGst;
-                  return (
-                    <div className="space-y-2 rounded-xl border border-slate-100 bg-slate-50/70 p-3 text-xs sm:text-sm">
-                      {selectedPreviewRows.map((unit) => (
-                        <div key={unit.selectionKey} className="flex justify-between gap-3">
-                          <span className="font-medium text-slate-800">
-                            {unit.name} × {selectedQuantities[unit.selectionKey]}
-                          </span>
-                          <span className="font-semibold text-slate-900 tabular-nums">
-                            {formatINR(
-                              unit.price * (selectedQuantities[unit.selectionKey] ?? 0) * previewNights,
-                            )}
-                          </span>
-                        </div>
-                      ))}
-                      {taxPercent > 0 && (
-                        <>
-                          <div className="flex justify-between gap-3 border-t border-slate-200/70 pt-2 text-xs text-slate-600">
-                            <span>Stay subtotal</span>
-                            <span className="font-semibold text-slate-800 tabular-nums">
-                              {formatINR(selectedPreviewTotal)}
-                            </span>
-                          </div>
-                          <div className="flex justify-between gap-3 text-xs text-slate-600">
-                            <span>Estimated GST ({taxPercent}%)</span>
-                            <span className="font-semibold text-slate-800 tabular-nums">
-                              {formatINR(previewGst)}
-                            </span>
-                          </div>
-                        </>
-                      )}
-                      <div className="border-t border-slate-200/70 pt-2 flex items-baseline justify-between">
-                        <span className="text-xs font-semibold text-slate-600">
-                          {taxPercent > 0 ? "Total (incl. est. GST)" : "Total"} ({selectedPreviewCount}{" "}
-                          {selectedPreviewCount === 1 ? "Cottage" : "Cottages"})
-                        </span>
-                        <span className="text-xl font-extrabold tracking-tight text-slate-900 tabular-nums">
-                          {formatINR(previewGrandTotal)}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-slate-500">
-                        {taxPercent > 0
-                          ? `Includes estimated ${formatINR(previewGst)} GST (${taxPercent}%) · Final amount shown at checkout.`
-                          : "Taxes & optional add-ons shown at checkout."}
-                      </p>
-                    </div>
-                  );
-                })()}
-
-                <p className="text-xs font-medium text-slate-700">
-                  Capacity {selectedPreviewCapacity} of {guests} guests · {selectedPreviewCount}{" "}
-                  {selectedPreviewCount === 1 ? "cottage" : "cottages"}
-                </p>
-
-                {!selectedPreviewCanAccommodate && (
-                  <p className="rounded-lg border border-amber-200/70 bg-amber-50 p-2.5 text-xs font-medium text-amber-800">
-                    Select capacity for {guests - selectedPreviewCapacity} more{" "}
-                    {guests - selectedPreviewCapacity === 1 ? "guest" : "guests"}.
-                  </p>
-                )}
-
-                <button
-                  type="button"
-                  onClick={() => void requestReservation()}
-                  disabled={!canReserve || (busy && !showLiveRows) || reserveChecking}
-                  title={!canReserve ? reserveDisabledReason : undefined}
-                  aria-label="Reserve this unit"
-                  className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#1b2e4b] px-6 text-sm font-semibold text-white shadow-md shadow-slate-900/10 transition hover:bg-[#243d64] outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:shadow-none disabled:text-slate-500 active:scale-98"
-                >
-                  {reserveChecking || (busy && !showLiveRows) ? (
-                    <>
-                      <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
-                      <span>
-                        {busy && !showLiveRows ? "Checking availability..." : "Processing..."}
-                      </span>
-                    </>
-                  ) : (
-                    <>
-                      <span>I&apos;ll Reserve</span>
-                      <ArrowRight className="h-4 w-4" />
-                    </>
-                  )}
-                </button>
-                <p className="text-center text-[11px] text-slate-500">You won&apos;t be charged yet.</p>
-                {!canReserve && reserveDisabledReason && (
-                  <p className="text-center text-[11px] font-medium text-amber-700">
-                    {reserveDisabledReason}
-                  </p>
-                )}
-              </>
-            ) : (
-              <>
-                <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/60 p-4 text-center">
-                  <p className="text-xs font-medium leading-relaxed text-slate-600">
-                    Choose 1 or more units from the comparison list to see your stay total and
-                    continue.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  disabled={!canReserve || busy || reserveChecking}
-                  onClick={() => void requestReservation()}
-                  title={!canReserve ? reserveDisabledReason : undefined}
-                  aria-label="Reserve this unit"
-                  className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#1b2e4b] px-6 text-sm font-semibold text-white shadow-md shadow-slate-900/10 transition hover:bg-[#243d64] outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:shadow-none disabled:text-slate-500 active:scale-98"
-                >
-                  <span>
-                    {busy || reserveChecking ? "Checking availability..." : "Select a unit to continue"}
-                  </span>
-                </button>
-                {hasSelectedUnits && !canReserve && reserveDisabledReason && (
-                  <p className="mt-1.5 text-center text-[11px] font-medium text-amber-700">
-                    {reserveDisabledReason}
-                  </p>
-                )}
-              </>
-            )}
           </div>
-        </aside>
-      </div>
+
+          {/* Right Column: Sticky Reservation Summary */}
+          <aside
+            aria-label="Reservation summary"
+            className="rounded-2xl border border-slate-200/90 bg-white p-5 shadow-lg shadow-slate-900/5 lg:sticky lg:top-24"
+          >
+            <div className="space-y-4">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <h3 className="text-lg font-bold text-slate-900">Your selection</h3>
+                {selectedPreviewRows.length > 0 && (
+                  <span className="rounded-full bg-[#1b2e4b]/10 px-2.5 py-0.5 text-xs font-bold text-[#1b2e4b]">
+                    {selectedPreviewCount} {selectedPreviewCount === 1 ? "unit" : "units"}
+                  </span>
+                )}
+              </div>
+
+              {validDates && (
+                <div className="grid grid-cols-2 gap-2 rounded-xl border border-slate-100 bg-slate-50/80 p-3 text-xs">
+                  <div>
+                    <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Check-in
+                    </span>
+                    <span className="mt-0.5 block font-semibold text-slate-800">
+                      {formatStayDate(checkIn)}
+                    </span>
+                  </div>
+                  <div className="border-l border-slate-200/70 pl-3">
+                    <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                      Check-out
+                    </span>
+                    <span className="mt-0.5 block font-semibold text-slate-800">
+                      {formatStayDate(checkOut)}
+                    </span>
+                  </div>
+                  <div className="col-span-2 flex items-center justify-between border-t border-slate-200/70 pt-2 text-[11px] text-slate-600">
+                    <span>
+                      {previewNights} {previewNights === 1 ? "night" : "nights"}
+                    </span>
+                    <span className="font-semibold text-slate-800">
+                      {occupancyLabel || `${guests} ${guests === 1 ? "guest" : "guests"}`}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {selectedLiveUnit && selectedPreviewRows.length <= 1 ? (
+                <>
+                  {(() => {
+                    const q = selectedLiveUnit.quote;
+                    const liveTaxes = Math.max(0, Number(q?.taxes ?? 0));
+                    const liveCleaningFee = Math.max(0, Number(q?.cleaningFee ?? 0));
+                    const liveExtraGuestFee = Math.max(0, Number(q?.extraGuestFee ?? 0));
+                    const liveAccommodation =
+                      q?.accommodation !== undefined
+                        ? Math.max(0, Number(q.accommodation))
+                        : Math.max(
+                            0,
+                            selectedLiveUnit.totalAmount -
+                              liveTaxes -
+                              liveCleaningFee -
+                              liveExtraGuestFee,
+                          );
+                    const hasTaxes = liveTaxes > 0;
+                    const liveSlab =
+                      q?.taxPercent ??
+                      resolveGstSlabPercent(
+                        (liveAccommodation + liveExtraGuestFee) / Math.max(1, previewNights),
+                      );
+                    const gstLabel = `GST (${liveSlab}%)`;
+                    return (
+                      <div className="rounded-xl border border-slate-100 bg-slate-50/50 p-3.5 space-y-2">
+                        <p className="text-sm font-bold text-slate-900">
+                          {selectedLiveUnit.unitName}
+                        </p>
+                        <div className="space-y-1 border-t border-slate-200/70 pt-2 text-xs text-slate-600">
+                          <div className="flex items-center justify-between gap-2">
+                            <span>
+                              Stay ({previewNights} {previewNights === 1 ? "night" : "nights"})
+                            </span>
+                            <span className="font-semibold text-slate-800 tabular-nums">
+                              {formatINR(liveAccommodation)}
+                            </span>
+                          </div>
+                          {liveCleaningFee > 0 && (
+                            <div className="flex items-center justify-between gap-2">
+                              <span>Cleaning fee</span>
+                              <span className="font-semibold text-slate-800 tabular-nums">
+                                {formatINR(liveCleaningFee)}
+                              </span>
+                            </div>
+                          )}
+                          {liveExtraGuestFee > 0 && (
+                            <div className="flex items-center justify-between gap-2">
+                              <span>Extra guest charges</span>
+                              <span className="font-semibold text-slate-800 tabular-nums">
+                                {formatINR(liveExtraGuestFee)}
+                              </span>
+                            </div>
+                          )}
+                          <div className="flex items-center justify-between gap-2">
+                            <span>{gstLabel}</span>
+                            <span className="font-semibold text-slate-800 tabular-nums">
+                              {formatINR(liveTaxes)}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-baseline justify-between gap-2 border-t border-slate-200/70 pt-2">
+                          <span className="text-xs font-semibold text-slate-700">
+                            {hasTaxes ? "Total (incl. GST)" : "Total price"}
+                          </span>
+                          <span className="text-2xl font-extrabold tracking-tight text-slate-900 tabular-nums">
+                            {formatINR(selectedLiveUnit.totalAmount)}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-500">
+                          {hasTaxes
+                            ? `Includes ${formatINR(liveTaxes)} GST · Review optional add-ons before payment.`
+                            : "No GST added · Review optional add-ons before payment."}
+                        </p>
+                      </div>
+                    );
+                  })()}
+
+                  <button
+                    type="button"
+                    className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#1b2e4b] px-6 text-sm font-semibold text-white shadow-md shadow-slate-900/10 transition hover:bg-[#243d64] outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:shadow-none disabled:text-slate-500 active:scale-98"
+                    onClick={() => void requestReservation()}
+                    disabled={!canReserve || (busy && !showLiveRows) || reserveChecking}
+                    title={!canReserve ? reserveDisabledReason : undefined}
+                    aria-label="Reserve this unit"
+                  >
+                    {reserveChecking || (busy && !showLiveRows) ? (
+                      <>
+                        <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                        <span>
+                          {busy && !showLiveRows ? "Checking availability..." : "Processing..."}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <span>I&apos;ll Reserve</span>
+                        <ArrowRight className="h-4 w-4" />
+                      </>
+                    )}
+                  </button>
+                  <p className="text-center text-[11px] text-slate-500">
+                    You won&apos;t be charged yet.
+                  </p>
+                  {!canReserve && reserveDisabledReason && (
+                    <p className="text-center text-[11px] font-medium text-amber-700">
+                      {reserveDisabledReason}
+                    </p>
+                  )}
+                </>
+              ) : selectedPreviewRows.length ? (
+                <>
+                  {(() => {
+                    const previewGstSummary = calculateSlabGstForUnits(
+                      selectedPreviewRows.flatMap((unit) => {
+                        const qty = selectedQuantities[unit.selectionKey] ?? 0;
+                        if (qty <= 0) return [];
+                        const unitTaxable = validDates ? unit.stayTotal : unit.price;
+                        return Array.from({ length: qty }, () => ({
+                          nightlyTariffPerUnit: unitTaxable / Math.max(1, previewNights),
+                          taxableAmount: unitTaxable,
+                        }));
+                      }),
+                    );
+                    const previewGst = previewGstSummary.taxes;
+                    const previewGrandTotal = selectedPreviewTotal + previewGst;
+                    return (
+                      <div className="space-y-2 rounded-xl border border-slate-100 bg-slate-50/70 p-3 text-xs sm:text-sm">
+                        {selectedPreviewRows.map((unit) => (
+                          <div key={unit.selectionKey} className="flex justify-between gap-3">
+                            <span className="font-medium text-slate-800">
+                              {unit.name} × {selectedQuantities[unit.selectionKey]}
+                            </span>
+                            <span className="font-semibold text-slate-900 tabular-nums">
+                              {formatINR(
+                                (validDates ? unit.stayTotal : unit.price) *
+                                  (selectedQuantities[unit.selectionKey] ?? 0),
+                              )}
+                            </span>
+                          </div>
+                        ))}
+                        <div className="flex justify-between gap-3 border-t border-slate-200/70 pt-2 text-xs text-slate-600">
+                          <span>Stay subtotal</span>
+                          <span className="font-semibold text-slate-800 tabular-nums">
+                            {formatINR(selectedPreviewTotal)}
+                          </span>
+                        </div>
+                        <div className="flex justify-between gap-3 text-xs text-slate-600">
+                          <span>Estimated GST ({previewGstSummary.slabLabel})</span>
+                          <span className="font-semibold text-slate-800 tabular-nums">
+                            {formatINR(previewGst)}
+                          </span>
+                        </div>
+                        <div className="border-t border-slate-200/70 pt-2 flex items-baseline justify-between">
+                          <span className="text-xs font-semibold text-slate-600">
+                            Total (incl. est. GST) ({selectedPreviewCount}{" "}
+                            {selectedPreviewCount === 1 ? "Cottage" : "Cottages"})
+                          </span>
+                          <span className="text-xl font-extrabold tracking-tight text-slate-900 tabular-nums">
+                            {formatINR(previewGrandTotal)}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-slate-500">
+                          {`Includes estimated ${formatINR(previewGst)} GST (${previewGstSummary.slabLabel}) · Final amount shown at checkout.`}
+                        </p>
+                      </div>
+                    );
+                  })()}
+
+                  <p className="text-xs font-medium text-slate-700">
+                    Capacity {selectedPreviewCapacity} of {guests} guests · {selectedPreviewCount}{" "}
+                    {selectedPreviewCount === 1 ? "cottage" : "cottages"}
+                  </p>
+
+                  {!selectedPreviewCanAccommodate && (
+                    <p className="rounded-lg border border-amber-200/70 bg-amber-50 p-2.5 text-xs font-medium text-amber-800">
+                      Select capacity for {guests - selectedPreviewCapacity} more{" "}
+                      {guests - selectedPreviewCapacity === 1 ? "guest" : "guests"}.
+                    </p>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => void requestReservation()}
+                    disabled={!canReserve || (busy && !showLiveRows) || reserveChecking}
+                    title={!canReserve ? reserveDisabledReason : undefined}
+                    aria-label="Reserve this unit"
+                    className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#1b2e4b] px-6 text-sm font-semibold text-white shadow-md shadow-slate-900/10 transition hover:bg-[#243d64] outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:shadow-none disabled:text-slate-500 active:scale-98"
+                  >
+                    {reserveChecking || (busy && !showLiveRows) ? (
+                      <>
+                        <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                        <span>
+                          {busy && !showLiveRows ? "Checking availability..." : "Processing..."}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <span>I&apos;ll Reserve</span>
+                        <ArrowRight className="h-4 w-4" />
+                      </>
+                    )}
+                  </button>
+                  <p className="text-center text-[11px] text-slate-500">
+                    You won&apos;t be charged yet.
+                  </p>
+                  {!canReserve && reserveDisabledReason && (
+                    <p className="text-center text-[11px] font-medium text-amber-700">
+                      {reserveDisabledReason}
+                    </p>
+                  )}
+                </>
+              ) : (
+                <>
+                  <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/60 p-4 text-center">
+                    <p className="text-xs font-medium leading-relaxed text-slate-600">
+                      Choose 1 or more units from the comparison list to see your stay total and
+                      continue.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!canReserve || busy || reserveChecking}
+                    onClick={() => void requestReservation()}
+                    title={!canReserve ? reserveDisabledReason : undefined}
+                    aria-label="Reserve this unit"
+                    className="flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-[#1b2e4b] px-6 text-sm font-semibold text-white shadow-md shadow-slate-900/10 transition hover:bg-[#243d64] outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] disabled:cursor-not-allowed disabled:bg-slate-200 disabled:shadow-none disabled:text-slate-500 active:scale-98"
+                  >
+                    <span>
+                      {busy || reserveChecking
+                        ? "Checking availability..."
+                        : "Select a unit to continue"}
+                    </span>
+                  </button>
+                  {hasSelectedUnits && !canReserve && reserveDisabledReason && (
+                    <p className="mt-1.5 text-center text-[11px] font-medium text-amber-700">
+                      {reserveDisabledReason}
+                    </p>
+                  )}
+                </>
+              )}
+            </div>
+          </aside>
+        </div>
       )}
 
       {(units?.length === 0 || (!bookingEnabled && matching.length === 0)) && (
@@ -1716,61 +1769,72 @@ function loadUnitDetailsList(propertyId: string): Promise<UnitDetailsCatalogueIt
         </div>
       )}
 
-      {/* Native Mobile Sticky "I'll Reserve" Bar when user selects unit(s) */}
-      {isNativePlatform() && (selectedLiveUnit || selectedPreviewRows.length > 0) && (
-        <>
-          <div className="h-24 lg:hidden" aria-hidden="true" />
-          <div className="fixed inset-x-0 bottom-0 z-40 flex items-center justify-between gap-3 border-t border-slate-200/90 bg-white/95 px-4 pt-3.5 pb-[calc(0.875rem+env(safe-area-inset-bottom,0px))] shadow-[0_-10px_28px_rgba(15,23,42,0.12)] backdrop-blur-md lg:hidden">
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-xs font-bold text-[var(--color-amber)]">
-                {selectedLiveUnit && selectedPreviewRows.length <= 1
-                  ? selectedLiveUnit.unitName
-                  : `${selectedPreviewCount} ${selectedPreviewCount === 1 ? "unit" : "units"} selected`}
-              </p>
-              <p className="text-lg font-extrabold leading-tight text-slate-900">
-                {formatINR(
-                  selectedLiveUnit && selectedPreviewRows.length <= 1
-                    ? selectedLiveUnit.totalAmount
-                    : selectedPreviewTotal +
-                        (taxPercent > 0 ? Math.round((selectedPreviewTotal * taxPercent) / 100) : 0),
-                )}
-              </p>
-              {!canReserve && reserveDisabledReason ? (
-                <p className="truncate text-[11px] font-medium text-amber-700">
-                  {reserveDisabledReason}
-                </p>
-              ) : (
-                <p className="text-[11px] text-slate-500">
-                  {selectedLiveUnit && (selectedLiveUnit.quote?.taxes ?? 0) > 0
-                    ? `Includes ${formatINR(selectedLiveUnit.quote?.taxes ?? 0)} GST`
-                    : taxPercent > 0
-                      ? `Includes est. ${taxPercent}% GST`
-                      : "Excl. taxes & add-ons"}
-                </p>
-              )}
-            </div>
-            <button
-              type="button"
-              onClick={() => void requestReservation()}
-              disabled={!canReserve || (busy && !showLiveRows) || reserveChecking}
-              aria-label="Reserve selected unit"
-              className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-xl bg-[#1b2e4b] px-5 text-sm font-bold text-white shadow-md transition active:scale-95 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-500"
-            >
-              {reserveChecking || (busy && !showLiveRows) ? (
-                <>
-                  <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
-                  <span>Wait...</span>
-                </>
-              ) : (
-                <>
-                  <span>I&apos;ll Reserve</span>
-                  <ArrowRight className="h-4 w-4" />
-                </>
-              )}
-            </button>
-          </div>
-        </>
-      )}
+      {/* Mobile Sticky "I'll Reserve" Bar when user selects unit(s) */}
+      {(selectedLiveUnit || selectedPreviewRows.length > 0) &&
+        (() => {
+          const stickyPreviewGst = calculateSlabGstForUnits(
+            selectedPreviewRows.flatMap((unit) => {
+              const qty = selectedQuantities[unit.selectionKey] ?? 0;
+              if (qty <= 0) return [];
+              const unitTaxable = validDates ? unit.stayTotal : unit.price;
+              return Array.from({ length: qty }, () => ({
+                nightlyTariffPerUnit: unitTaxable / Math.max(1, previewNights),
+                taxableAmount: unitTaxable,
+              }));
+            }),
+          );
+          return (
+            <>
+              <div className="h-24 lg:hidden" aria-hidden="true" />
+              <div className="fixed inset-x-0 bottom-0 z-40 flex items-center justify-between gap-3 border-t border-slate-200/90 bg-white/95 px-4 pt-3.5 pb-[calc(0.875rem+env(safe-area-inset-bottom,0px))] shadow-[0_-10px_28px_rgba(15,23,42,0.12)] backdrop-blur-md lg:hidden">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-xs font-bold text-[var(--color-amber)]">
+                    {selectedLiveUnit && selectedPreviewRows.length <= 1
+                      ? selectedLiveUnit.unitName
+                      : `${selectedPreviewCount} ${selectedPreviewCount === 1 ? "unit" : "units"} selected`}
+                  </p>
+                  <p className="text-lg font-extrabold leading-tight text-slate-900">
+                    {formatINR(
+                      selectedLiveUnit && selectedPreviewRows.length <= 1
+                        ? selectedLiveUnit.totalAmount
+                        : selectedPreviewTotal + stickyPreviewGst.taxes,
+                    )}
+                  </p>
+                  {!canReserve && reserveDisabledReason ? (
+                    <p className="truncate text-[11px] font-medium text-amber-700">
+                      {reserveDisabledReason}
+                    </p>
+                  ) : (
+                    <p className="text-[11px] text-slate-500">
+                      {selectedLiveUnit && selectedPreviewRows.length <= 1
+                        ? `Includes ${formatINR(selectedLiveUnit.quote?.taxes ?? 0)} GST`
+                        : `Includes est. ${stickyPreviewGst.slabLabel} GST`}
+                    </p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void requestReservation()}
+                  disabled={!canReserve || (busy && !showLiveRows) || reserveChecking}
+                  aria-label="Reserve selected unit"
+                  className="inline-flex min-h-[44px] shrink-0 items-center justify-center gap-2 rounded-xl bg-[#1b2e4b] px-5 text-sm font-bold text-white shadow-md transition active:scale-95 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-500"
+                >
+                  {reserveChecking || (busy && !showLiveRows) ? (
+                    <>
+                      <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                      <span>Wait...</span>
+                    </>
+                  ) : (
+                    <>
+                      <span>I&apos;ll Reserve</span>
+                      <ArrowRight className="h-4 w-4" />
+                    </>
+                  )}
+                </button>
+              </div>
+            </>
+          );
+        })()}
     </section>
   );
 }

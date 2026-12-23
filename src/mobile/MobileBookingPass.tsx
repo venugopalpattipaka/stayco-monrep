@@ -1,17 +1,20 @@
 import { formatINR } from "@/utils/format";
 import {
+  AlertCircle,
+  Building2,
   Calendar,
-  Check,
   Clock,
+  CreditCard,
   Download,
   ExternalLink,
+  Headphones,
+  Info,
   Mail,
   MapPin,
-  MessageSquare,
   Phone,
   Receipt,
   ShieldCheck,
-  Star,
+  Sparkles,
   Users,
 } from "lucide-react";
 import { useState } from "react";
@@ -24,9 +27,14 @@ type MobileBookingPassProps = {
   paymentStatusLabel: string;
   checkInCode?: string;
   propertyName: string;
+  propertyType?: string;
   propertySlug?: string;
   propertyImage?: string;
   location?: string;
+  fullAddress?: string;
+  amenities?: string[];
+  latitude?: number;
+  longitude?: number;
   propertyPhone?: string;
   propertyEmail?: string;
   checkInDateLabel: string;
@@ -36,13 +44,52 @@ type MobileBookingPassProps = {
   nights: number;
   guestSummary: string;
   guestFullName?: string;
+  guestPhone?: string;
+  guestEmail?: string;
+  guestBillingAddress?: string;
+  createdAtLabel?: string | null;
+  confirmedAtLabel?: string | null;
+  cancelledAtLabel?: string | null;
+  couponCode?: string;
   unitRows: Array<{ name: string; unitId: string; quantity: number }>;
   quoteRows: Array<[string, number]>;
+  baseChargeRows?: Array<[string, number]>;
+  gstQuoteRow?: [string, number] | null;
   totalBeforeDiscount: number;
   discountAmount: number;
   totalAmount: number;
+  amountPaid?: number;
+  amountPending?: number;
+  amountRefunded?: number;
+  paymentProvider?: string;
+  paymentMethod?: string;
+  paymentDateLabel?: string | null;
+  razorpayOrderId?: string;
+  razorpayPaymentId?: string;
+  refundStatusLabel?: string;
+  refundRefId?: string;
+  cancellationFee?: number;
+  cancellationReason?: string;
+  requiresRefundReconciliation?: boolean;
+  hasCancellationSnapshot?: boolean;
+  effectiveCancelRefund?: number;
+  checkInInstructions?: string;
+  checkOutInstructions?: string;
+  houseRules?: string[];
+  events?: Array<{ id: string; label: string; timestamp: string }>;
+  supportEmail?: string;
+  supportPhone?: string;
   cancellationDescription: string;
   cancellationCosts: Array<{ label: string; amount: number }>;
+  cancellationPolicyBadge?: string;
+  cancellationTone?: "free" | "partial" | "non_refundable";
+  cancellationHeadline?: string;
+  cancellationSummary?: string;
+  cancellationRules?: Array<{
+    title: string;
+    detail: string;
+    dot: "green" | "amber" | "red" | "slate";
+  }>;
   isInvoiceAvailable: boolean;
   hasReviewed: boolean;
   canReview?: boolean;
@@ -97,9 +144,14 @@ export function MobileBookingPass({
   paymentStatusLabel,
   checkInCode,
   propertyName,
+  propertyType,
   propertySlug,
   propertyImage,
   location,
+  fullAddress,
+  amenities,
+  latitude,
+  longitude,
   propertyPhone,
   propertyEmail,
   checkInDateLabel,
@@ -109,16 +161,51 @@ export function MobileBookingPass({
   nights,
   guestSummary,
   guestFullName,
+  guestPhone,
+  guestEmail,
+  guestBillingAddress,
+  createdAtLabel,
+  confirmedAtLabel,
+  cancelledAtLabel,
+  couponCode,
   unitRows,
   quoteRows,
+  baseChargeRows,
+  gstQuoteRow,
   totalBeforeDiscount,
   discountAmount,
   totalAmount,
+  amountPaid,
+  amountPending,
+  amountRefunded,
+  paymentProvider,
+  paymentMethod,
+  paymentDateLabel,
+  razorpayOrderId,
+  razorpayPaymentId,
+  refundStatusLabel,
+  refundRefId,
+  cancellationFee,
+  cancellationReason,
+  requiresRefundReconciliation,
+  hasCancellationSnapshot = true,
+  effectiveCancelRefund,
+  checkInInstructions,
+  checkOutInstructions,
+  houseRules,
+  events,
+  supportEmail,
+  supportPhone,
   cancellationDescription,
   cancellationCosts,
+  cancellationPolicyBadge,
+  cancellationTone,
+  cancellationHeadline,
+  cancellationSummary,
+  cancellationRules,
   isInvoiceAvailable,
-  hasReviewed,
-  canReview,
+  hasReviewed: _hasReviewed,
+  canReview: _canReview,
   checkedIn,
   estimatedArrivalTime,
   specialRequests,
@@ -126,12 +213,17 @@ export function MobileBookingPass({
   canPayNow = false,
   payingNow = false,
   onPayNow,
-  onOpenChat,
+  onOpenChat: _onOpenChat,
   onShare,
   onOpenCancel,
-  onOpenReview,
+  onOpenReview: _onOpenReview,
 }: MobileBookingPassProps) {
   const [activeTab, setActiveTab] = useState<PassTab>("trip");
+  const displayChargeRows = baseChargeRows ?? quoteRows;
+  const bookingRef = bookingReference || bookingId;
+  const isCancelledOrRefunded =
+    ["cancelled", "cancelled_by_guest", "refund_pending", "refunded"].includes(status) ||
+    Boolean(refundRefId);
 
   return (
     <div className="space-y-3 px-4 pt-3 pb-8">
@@ -199,23 +291,22 @@ export function MobileBookingPass({
           </div>
         </div>
 
-        {/* Quick Actions Bar */}
-        <div className="flex items-center gap-2 border-t border-white/10 bg-[#15253d] px-3 py-2.5">
-          <button
-            type="button"
-            onClick={onOpenChat}
-            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-white px-3 py-2 text-xs font-bold text-[#1b2e4b] active:scale-95"
-          >
-            <MessageSquare className="h-3.5 w-3.5" />
-            <span>Message Host</span>
-          </button>
+        {/* Quick Actions Bar (no Message Host, single Share action) */}
+        <div className="flex items-center justify-between gap-2 border-t border-white/10 bg-[#15253d] px-3 py-2.5">
+          <div className="text-[11px] text-slate-300 truncate">
+            {confirmedAtLabel
+              ? `Confirmed: ${confirmedAtLabel}`
+              : createdAtLabel
+                ? `Booked: ${createdAtLabel}`
+                : "Timezone: Asia/Kolkata (IST)"}
+          </div>
           <button
             type="button"
             onClick={onShare}
-            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3.5 py-2 text-xs font-bold text-white active:scale-95"
+            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-xl bg-white px-3.5 py-2 text-xs font-bold text-[#1b2e4b] active:scale-95"
           >
             <Download className="h-3.5 w-3.5" />
-            <span>Share</span>
+            <span>Share Reservation</span>
           </button>
         </div>
       </section>
@@ -337,9 +428,35 @@ export function MobileBookingPass({
               </div>
             ))}
 
+            {propertyType ? (
+              <div className="flex items-center gap-1.5">
+                <span className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700 capitalize">
+                  <Building2 className="h-3 w-3 text-amber-600" aria-hidden="true" />
+                  <span>{propertyType}</span>
+                </span>
+              </div>
+            ) : null}
+            {fullAddress || location ? (
+              <p className="text-xs text-slate-600">{fullAddress || location}</p>
+            ) : null}
             {guestFullName ? (
               <p className="border-t border-slate-100 pt-2.5 text-xs text-slate-600">
-                Guest: <strong className="text-slate-900">{guestFullName}</strong>
+                Primary guest: <strong className="text-slate-900">{guestFullName}</strong>
+              </p>
+            ) : null}
+            {guestPhone ? (
+              <p className="text-xs text-slate-600">
+                Guest mobile: <strong className="text-slate-900">{guestPhone}</strong>
+              </p>
+            ) : null}
+            {guestEmail ? (
+              <p className="text-xs text-slate-600 break-all">
+                Guest email: <strong className="text-slate-900">{guestEmail}</strong>
+              </p>
+            ) : null}
+            {guestBillingAddress ? (
+              <p className="text-xs text-slate-600">
+                Billing address: <strong className="text-slate-900">{guestBillingAddress}</strong>
               </p>
             ) : null}
             {checkedIn ? (
@@ -350,6 +467,11 @@ export function MobileBookingPass({
             {bookingMode ? (
               <p className="text-xs text-slate-600">
                 Booking mode: <strong className="capitalize text-slate-900">{bookingMode}</strong>
+              </p>
+            ) : null}
+            {couponCode ? (
+              <p className="text-xs text-slate-600">
+                Promo code: <strong className="font-mono text-emerald-700">{couponCode}</strong>
               </p>
             ) : null}
             {estimatedArrivalTime ? (
@@ -363,37 +485,60 @@ export function MobileBookingPass({
                 Special requests: <span className="italic text-slate-800">{specialRequests}</span>
               </p>
             ) : null}
+            {amenities && amenities.length > 0 ? (
+              <div className="border-t border-slate-100 pt-2.5">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                  Property amenities
+                </p>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  {amenities.slice(0, 10).map((item) => (
+                    <span
+                      key={item}
+                      className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-700"
+                    >
+                      {item}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            ) : null}
           </section>
 
           <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs space-y-2.5">
             <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
               Property Contact
             </h3>
-            {propertyPhone ? (
-              <a
-                href={`tel:${propertyPhone}`}
-                className="flex items-center gap-2.5 text-xs font-semibold text-[#1b2e4b]"
-              >
-                <Phone className="h-4 w-4 text-[var(--color-amber)]" />
-                <span>{propertyPhone}</span>
-              </a>
-            ) : null}
+            <p className="flex items-center gap-2.5 text-xs font-semibold text-[#1b2e4b]">
+              <Phone className="h-4 w-4 shrink-0 text-[var(--color-amber)]" aria-hidden="true" />
+              <span>
+                <strong className="font-semibold text-slate-800">Property mobile:</strong>{" "}
+                <span>{propertyPhone || "Request via StayCo Support"}</span>
+              </span>
+            </p>
             {propertyEmail ? (
               <a
                 href={`mailto:${propertyEmail}`}
                 className="flex items-center gap-2.5 text-xs font-semibold text-[#1b2e4b]"
               >
-                <Mail className="h-4 w-4 text-[var(--color-amber)]" />
+                <Mail className="h-4 w-4 shrink-0 text-[var(--color-amber)]" aria-hidden="true" />
                 <span className="truncate">{propertyEmail}</span>
               </a>
-            ) : !propertyPhone ? (
-              <Link
-                to="/contact"
-                className="inline-flex items-center gap-2 text-xs font-semibold text-[#1b2e4b] underline"
+            ) : null}
+            {typeof latitude === "number" &&
+            Number.isFinite(latitude) &&
+            typeof longitude === "number" &&
+            Number.isFinite(longitude) ? (
+              <a
+                href={`https://www.google.com/maps?q=${latitude},${longitude}`}
+                target="_blank"
+                rel="noreferrer"
+                className="flex items-center gap-2.5 text-xs font-semibold text-[#1b2e4b] hover:underline"
               >
-                <Mail className="h-4 w-4 text-[var(--color-amber)]" />
-                <span>Contact StayCo Support</span>
-              </Link>
+                <MapPin className="h-4 w-4 shrink-0 text-[var(--color-amber)]" aria-hidden="true" />
+                <span>
+                  <strong>GPS Coordinates:</strong> N {latitude}, E {longitude}
+                </span>
+              </a>
             ) : null}
             {propertySlug ? (
               <Link
@@ -405,105 +550,329 @@ export function MobileBookingPass({
               </Link>
             ) : null}
           </section>
-
-          {/* Review Prompt Card */}
-          {(canReview ?? (status === "confirmed" || status === "completed")) ? (
-            <section className="flex items-center justify-between gap-3 rounded-2xl border border-amber-200 bg-amber-50/70 p-3.5">
-              <div className="min-w-0">
-                <p className="text-xs font-bold text-slate-900">
-                  {hasReviewed ? "Thank you for your review!" : "How was your stay?"}
-                </p>
-                <p className="text-[11px] text-slate-600">
-                  {hasReviewed ? "Your review is live." : "Share feedback with the host"}
-                </p>
-              </div>
-              {!hasReviewed ? (
-                <button
-                  type="button"
-                  onClick={onOpenReview}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-[#1b2e4b] px-3 py-2 text-xs font-bold text-white"
-                >
-                  <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
-                  <span>Rate</span>
-                </button>
-              ) : (
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2.5 py-1 text-[11px] font-bold text-emerald-800">
-                  <Check className="h-3 w-3" />
-                  Reviewed
-                </span>
-              )}
-            </section>
-          ) : null}
         </div>
       ) : null}
 
       {/* TAB 2: PRICE & INVOICE */}
       {activeTab === "price" ? (
-        <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs space-y-3">
-          <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-            <h3 className="text-sm font-extrabold text-slate-900">Payment Summary</h3>
-            <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-bold text-slate-700">
-              {paymentStatusLabel}
-            </span>
-          </div>
-
-          <dl className="space-y-2 text-xs text-slate-600">
-            {quoteRows.map(([label, val]) => (
-              <div key={label} className="flex justify-between gap-2">
-                <dt>{label}</dt>
-                <dd className="font-semibold text-slate-900">{formatINR(val)}</dd>
-              </div>
-            ))}
-            {discountAmount > 0 ? (
-              <div className="flex justify-between gap-2 text-emerald-700">
-                <dt>Discount ({formatINR(totalBeforeDiscount)} before discount)</dt>
-                <dd className="font-bold">−{formatINR(discountAmount)}</dd>
-              </div>
-            ) : null}
-            <div className="flex justify-between border-t border-slate-200 pt-2.5 text-sm font-extrabold text-[var(--color-navy)]">
-              <dt>Final Price</dt>
-              <dd>{formatINR(totalAmount)}</dd>
+        <div className="space-y-3">
+          <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs space-y-3">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
+              <h3 className="text-sm font-extrabold text-slate-900">Price &amp; Payment Summary</h3>
+              <span className="rounded-full bg-slate-100 px-2.5 py-0.5 text-[11px] font-bold text-slate-700">
+                {paymentStatusLabel}
+              </span>
             </div>
-          </dl>
 
-          {isInvoiceAvailable ? (
-            <Link
-              to={`/booking-invoice?bookingId=${bookingId}`}
-              className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 py-2.5 text-xs font-bold text-[#1b2e4b]"
-            >
-              <Receipt className="h-4 w-4 text-[var(--color-amber)]" />
-              <span>View GST Tax Invoice</span>
-            </Link>
-          ) : null}
-        </section>
+            <dl className="space-y-2 text-xs text-slate-600">
+              {displayChargeRows.map(([label, val]) => (
+                <div key={label} className="flex justify-between gap-2">
+                  <dt>{label}</dt>
+                  <dd className="font-semibold text-slate-900">{formatINR(val)}</dd>
+                </div>
+              ))}
+              {discountAmount > 0 ? (
+                <div className="flex justify-between gap-2 text-emerald-700">
+                  <dt>Discount ({formatINR(totalBeforeDiscount)} before discount)</dt>
+                  <dd className="font-bold">−{formatINR(discountAmount)}</dd>
+                </div>
+              ) : null}
+              {gstQuoteRow ? (
+                <div key={gstQuoteRow[0]} className="flex justify-between gap-2">
+                  <dt>{gstQuoteRow[0]}</dt>
+                  <dd className="font-semibold text-slate-900">{formatINR(gstQuoteRow[1])}</dd>
+                </div>
+              ) : null}
+              <div className="flex justify-between border-t border-slate-200 pt-2.5 text-sm font-extrabold text-[var(--color-navy)]">
+                <dt>Total Amount</dt>
+                <dd>{formatINR(totalAmount)}</dd>
+              </div>
+            </dl>
+
+            {(typeof amountPaid === "number" || typeof amountPending === "number") && (
+              <div className="space-y-1 rounded-xl border border-slate-100 bg-slate-50 p-3 text-xs">
+                {typeof amountPaid === "number" ? (
+                  <div className="flex justify-between">
+                    <span className="text-slate-600">Amount paid</span>
+                    <span className="font-semibold text-emerald-700">{formatINR(amountPaid)}</span>
+                  </div>
+                ) : null}
+                {typeof amountPending === "number" ? (
+                  <div className="flex justify-between">
+                    <span className="text-slate-600">Amount pending</span>
+                    <span className="font-semibold text-slate-900">{formatINR(amountPending)}</span>
+                  </div>
+                ) : null}
+                {typeof amountRefunded === "number" && amountRefunded > 0 ? (
+                  <div className="flex justify-between">
+                    <span className="text-slate-600">Amount refunded</span>
+                    <span className="font-semibold text-slate-900">
+                      {formatINR(amountRefunded)}
+                    </span>
+                  </div>
+                ) : null}
+              </div>
+            )}
+
+            {isInvoiceAvailable ? (
+              <Link
+                to={`/booking-invoice?bookingId=${bookingId}`}
+                className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 py-2.5 text-xs font-bold text-[#1b2e4b]"
+              >
+                <Receipt className="h-4 w-4 text-[var(--color-amber)]" />
+                <span>View GST Tax Invoice</span>
+              </Link>
+            ) : null}
+          </section>
+
+          <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs space-y-2.5">
+            <h3 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-500">
+              <CreditCard className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Backend Payment Verification</span>
+            </h3>
+            <dl className="space-y-1.5 text-xs">
+              <div className="flex justify-between gap-2">
+                <dt className="text-slate-500">Provider &amp; method</dt>
+                <dd className="font-semibold text-slate-900 capitalize">
+                  {paymentProvider || "Razorpay"}
+                  {paymentMethod ? ` · ${paymentMethod}` : ""}
+                </dd>
+              </div>
+              {paymentDateLabel ? (
+                <div className="flex justify-between gap-2">
+                  <dt className="text-slate-500">Payment date</dt>
+                  <dd className="font-medium text-slate-800">{paymentDateLabel}</dd>
+                </div>
+              ) : null}
+              {razorpayPaymentId ? (
+                <div className="flex justify-between gap-2">
+                  <dt className="text-slate-500">Payment ID</dt>
+                  <dd className="font-mono font-medium text-slate-800">{razorpayPaymentId}</dd>
+                </div>
+              ) : null}
+              {razorpayOrderId ? (
+                <div className="flex justify-between gap-2">
+                  <dt className="text-slate-500">Order ID</dt>
+                  <dd className="font-mono font-medium text-slate-800">{razorpayOrderId}</dd>
+                </div>
+              ) : null}
+            </dl>
+            {paymentStatusLabel === "Payment pending" ||
+            paymentStatusLabel === "Payment processing" ? (
+              <p className="flex items-start gap-1.5 rounded-xl border border-amber-200 bg-amber-50 p-2.5 text-[11px] text-amber-900">
+                <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Status reflects StayCo backend payment verification records.</span>
+              </p>
+            ) : null}
+          </section>
+        </div>
       ) : null}
 
       {/* TAB 3: RULES & HELP */}
       {activeTab === "help" ? (
         <div className="space-y-3">
           <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs space-y-2.5">
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="h-4 w-4 text-emerald-600" />
-              <h3 className="text-sm font-extrabold text-slate-900">Cancellation & Refund</h3>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <ShieldCheck
+                  className={`h-4 w-4 ${
+                    cancellationTone === "partial"
+                      ? "text-amber-600"
+                      : cancellationTone === "non_refundable"
+                        ? "text-rose-600"
+                        : "text-emerald-600"
+                  }`}
+                />
+                <h3 className="text-sm font-extrabold text-slate-900">Cancellation Policy</h3>
+              </div>
+              {cancellationPolicyBadge ? (
+                <span
+                  className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${
+                    cancellationTone === "free"
+                      ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                      : cancellationTone === "partial"
+                        ? "border-amber-200 bg-amber-50 text-amber-900"
+                        : "border-slate-200 bg-slate-100 text-slate-800"
+                  }`}
+                >
+                  {cancellationPolicyBadge}
+                </span>
+              ) : null}
             </div>
-            <p className="text-xs leading-relaxed text-slate-600">{cancellationDescription}</p>
-            <ul className="space-y-1.5 border-t border-slate-100 pt-2.5 text-xs text-slate-700">
-              {cancellationCosts.map((item) => (
-                <li key={item.label} className="flex justify-between">
-                  <span>{item.label}</span>
-                  <strong>{formatINR(item.amount)}</strong>
-                </li>
-              ))}
-            </ul>
+            {!hasCancellationSnapshot ? (
+              <p className="flex items-start gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] text-slate-600">
+                <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-slate-400" aria-hidden="true" />
+                <span>
+                  Booking-time policy snapshot unavailable for this legacy reservation; showing
+                  standard reference rules.
+                </span>
+              </p>
+            ) : null}
+            {cancellationHeadline ? (
+              <div
+                className={`rounded-xl border px-3 py-2 text-xs ${
+                  cancellationTone === "free"
+                    ? "border-emerald-200/80 bg-emerald-50/70 text-emerald-950"
+                    : cancellationTone === "partial"
+                      ? "border-amber-200/80 bg-amber-50/70 text-amber-950"
+                      : "border-rose-200/80 bg-rose-50/60 text-rose-950"
+                }`}
+              >
+                <p className="font-semibold">{cancellationHeadline}</p>
+                {cancellationSummary ? (
+                  <p className="mt-0.5 leading-relaxed opacity-90">{cancellationSummary}</p>
+                ) : null}
+              </div>
+            ) : (
+              <p className="text-xs leading-relaxed text-slate-600">{cancellationDescription}</p>
+            )}
+            {status === "confirmed" && typeof effectiveCancelRefund === "number" ? (
+              <div className="grid grid-cols-2 gap-2 rounded-xl border border-slate-100 bg-slate-50 p-2.5 text-xs">
+                <div>
+                  <span className="text-[11px] text-slate-500">Refund if cancelled now</span>
+                  <p className="font-bold text-emerald-700">{formatINR(effectiveCancelRefund)}</p>
+                </div>
+                <div>
+                  <span className="text-[11px] text-slate-500">Cancellation fee</span>
+                  <p className="font-bold text-slate-900">
+                    {formatINR(Math.max(0, totalAmount - effectiveCancelRefund))}
+                  </p>
+                </div>
+              </div>
+            ) : null}
+            {isCancelledOrRefunded ? (
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs space-y-1">
+                <p className="font-bold text-slate-900">Cancellation &amp; Refund Status</p>
+                <p className="text-slate-600">
+                  Refund status:{" "}
+                  <strong className="text-slate-900">
+                    {requiresRefundReconciliation
+                      ? "Requires reconciliation"
+                      : refundStatusLabel || paymentStatusLabel}
+                  </strong>
+                </p>
+                {cancelledAtLabel ? (
+                  <p className="text-slate-600">
+                    Cancelled at: <strong className="text-slate-900">{cancelledAtLabel}</strong>
+                  </p>
+                ) : null}
+                {typeof cancellationFee === "number" ? (
+                  <p className="text-slate-600">
+                    Cancellation fee:{" "}
+                    <strong className="text-slate-900">{formatINR(cancellationFee)}</strong>
+                  </p>
+                ) : null}
+                {refundRefId ? (
+                  <p className="text-slate-600">
+                    Refund reference:{" "}
+                    <strong className="font-mono text-slate-900">{refundRefId}</strong>
+                  </p>
+                ) : null}
+                {cancellationReason ? (
+                  <p className="text-slate-600">Reason: {cancellationReason}</p>
+                ) : null}
+              </div>
+            ) : null}
+            {cancellationRules && cancellationRules.length > 0 ? (
+              <ul className="space-y-2 text-xs text-slate-600">
+                {cancellationRules.map((rule) => (
+                  <li key={rule.title} className="flex items-start gap-2">
+                    <span
+                      aria-hidden="true"
+                      className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${
+                        rule.dot === "green"
+                          ? "bg-emerald-500"
+                          : rule.dot === "amber"
+                            ? "bg-amber-500"
+                            : rule.dot === "red"
+                              ? "bg-rose-500"
+                              : "bg-slate-400"
+                      }`}
+                    />
+                    <p className="leading-relaxed">
+                      <span className="font-semibold text-slate-900">{rule.title}:</span>{" "}
+                      <span>{rule.detail}</span>
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <ul className="space-y-1.5 border-t border-slate-100 pt-2.5 text-xs text-slate-700">
+                {cancellationCosts.map((item) => (
+                  <li key={item.label} className="flex justify-between">
+                    <span>{item.label}</span>
+                    <strong>{formatINR(item.amount)}</strong>
+                  </li>
+                ))}
+              </ul>
+            )}
             {status === "confirmed" ? (
               <button
                 type="button"
                 onClick={onOpenCancel}
                 className="mt-2 w-full rounded-xl border border-rose-200 bg-rose-50 py-2.5 text-xs font-bold text-rose-700"
               >
-                Check Refund &amp; Cancel Booking
+                Cancel Booking
               </button>
             ) : null}
+          </section>
+
+          <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs space-y-2 text-xs text-slate-600">
+            <h3 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-500">
+              <Sparkles className="h-3.5 w-3.5 text-amber-600" aria-hidden="true" />
+              <span>Arrival &amp; House Rules</span>
+            </h3>
+            <p className="leading-relaxed">
+              {checkInInstructions ||
+                `Check-in starts at ${checkInTime} (Asia/Kolkata). Present reference ${bookingRef} with photo ID.`}
+            </p>
+            <p className="leading-relaxed">
+              {checkOutInstructions || `Check-out is until ${checkOutTime} (Asia/Kolkata).`}
+            </p>
+            {houseRules && houseRules.length > 0 ? (
+              <ul className="list-disc pl-4 space-y-1 text-slate-600 pt-1">
+                {houseRules.map((rule) => (
+                  <li key={rule}>{rule}</li>
+                ))}
+              </ul>
+            ) : null}
+          </section>
+
+          {events && events.length > 0 ? (
+            <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs space-y-2">
+              <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-500">
+                Activity Timeline
+              </h3>
+              <ol className="space-y-2 border-l border-slate-200 pl-3 text-xs">
+                {events.map((ev) => (
+                  <li key={ev.id}>
+                    <p className="font-semibold text-slate-900">{ev.label}</p>
+                    <p className="text-[11px] text-slate-500">{ev.timestamp}</p>
+                  </li>
+                ))}
+              </ol>
+            </section>
+          ) : null}
+
+          <section className="rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs space-y-1.5 text-xs text-slate-600">
+            <h3 className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-slate-500">
+              <Headphones className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>StayCo Support</span>
+            </h3>
+            {supportEmail ? (
+              <p>
+                <a
+                  href={`mailto:${supportEmail}`}
+                  className="font-semibold text-[#1b2e4b] underline"
+                >
+                  {supportEmail}
+                </a>
+              </p>
+            ) : null}
+            {supportPhone ? <p className="font-semibold text-slate-800">{supportPhone}</p> : null}
+            <Link to="/contact" className="inline-block font-bold text-[#1b2e4b] underline pt-0.5">
+              Open Help &amp; Support Center
+            </Link>
           </section>
         </div>
       ) : null}

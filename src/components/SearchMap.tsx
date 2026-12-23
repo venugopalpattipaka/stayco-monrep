@@ -132,7 +132,7 @@ export default function SearchMap({
           ) : (
             <p className="p-5 text-sm">Choose a destination to explore its area.</p>
           )}
-          <div className="pointer-events-none absolute left-3 right-3 top-3 rounded-lg bg-white/95 p-3 shadow-sm md:right-auto md:max-w-sm">
+          <div className="pointer-events-none absolute bottom-3 left-3 right-3 z-[400] rounded-lg bg-white/95 p-3 shadow-sm md:bottom-auto md:left-14 md:right-auto md:top-3 md:max-w-sm">
             <p className="text-sm font-semibold">
               {selected?.title || destination || "Explore stays"}
             </p>

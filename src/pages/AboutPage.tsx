@@ -1,3 +1,5 @@
+import { business } from "@/data/business";
+
 const principles = [
   [
     "Transparent booking",
@@ -65,13 +67,21 @@ export function AboutPage() {
               More than a booking platform
             </p>
             <p className="mt-4 leading-8 text-[var(--color-muted-text)]">
-              StayCo is developed by{" "}
-              <strong className="font-semibold text-[var(--color-navy)]">
-                Staycation Infra Solutions LLP
-              </strong>
-              , a company focused on staycation consulting, property development, operations, and
-              hospitality solutions. Our practical understanding of properties and Guest
-              expectations helps us build for both travellers and Property Owners.
+              StayCo{" "}
+              {business.legalEntity ? (
+                <>
+                  is operated by{" "}
+                  <strong className="font-semibold text-[var(--color-navy)]">
+                    {business.legalEntity}
+                  </strong>
+                  , a company{" "}
+                </>
+              ) : (
+                "is a platform "
+              )}
+              focused on staycation consulting, property development, operations, and hospitality
+              solutions. Our practical understanding of properties and Guest expectations helps us
+              build for both travellers and Property Owners.
             </p>
           </article>
         </div>
@@ -150,7 +160,9 @@ export function AboutPage() {
               A StayCo booking is not only about finding a place to sleep. It is about family time,
               celebrations, nature, relaxation, and experiences that people remember.
             </p>
-            <p className="mt-5 font-semibold text-[var(--color-navy)]">StayCo: Creating Memories.</p>
+            <p className="mt-5 font-semibold text-[var(--color-navy)]">
+              StayCo: Creating Memories.
+            </p>
           </div>
         </div>
       </div>

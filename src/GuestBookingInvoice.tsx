@@ -1,41 +1,105 @@
-import React, { useEffect, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import React, { useCallback, useEffect, useState } from "react";
+import { Link, Navigate, useLocation, useSearchParams } from "react-router-dom";
 import { firestore } from "@/lib/firebase";
 import { doc, getDoc } from "firebase/firestore";
 import { useAuth } from "@/features/auth/AuthProvider";
+import { business } from "@/data/business";
 import { getPublicSiteOrigin, printOrShareSummary } from "@/platform";
 import { getCurrentAppKey } from "@/lib/domainConfig";
+import { isStaffRole } from "@/lib/roles";
+import { fetchAuthoritativeBookingInvoice } from "@/services/individualBookingService";
+import { calculateSlabGstForUnits, resolveGstSlabPercent } from "../functions/src/domain/gst";
+import { canonicalAddOnTitle } from "../functions/src/domain/addOns";
 import { toast } from "sonner";
 import {
+  AlertCircle,
   ArrowLeft,
   CheckCircle2,
+  Clock,
   Download,
+  HelpCircle,
   Loader2,
+  Lock,
   Printer,
-  Receipt,
-  AlertCircle,
+  RefreshCw,
+  XCircle,
 } from "lucide-react";
 
-type InvoiceLine = {
+export type InvoiceLine = {
   description: string;
   quantity: number;
   rate: number;
   amount: number;
 };
 
-type LiveBookingData = {
+type TimestampLike =
+  | { toDate?: () => Date; seconds?: number }
+  | string
+  | number
+  | Date
+  | null
+  | undefined;
+
+export type LiveQuoteItem = {
+  accommodation?: number;
+  base?: number;
+  cleaningFee?: number;
+  cleaning?: number;
+  serviceFee?: number;
+  service?: number;
+  extraGuestFee?: number;
+  extraGuests?: number;
+  taxPercent?: number;
+  taxes?: number;
+  discount?: number;
+};
+
+export type CancellationTierSnapshot = {
+  hoursBeforeCheckIn: number;
+  refundPercent: number;
+};
+
+export type CancellationPolicySnapshotData = {
+  name?: string;
+  version?: string;
+  tiers?: CancellationTierSnapshot[];
+  checkInTime?: string;
+  checkOutTime?: string;
+  timezone?: string;
+};
+
+export type LiveBookingData = {
   id: string;
   bookingReference?: string;
+  guestId?: string;
+  ownerId?: string;
   status: string;
   paymentStatus?: string;
   checkIn: string;
   checkOut: string;
-  guestCount?: number | { adults?: number; children?: number };
+  checkOutTime?: string;
+  createdAt?: TimestampLike;
+  confirmedAt?: TimestampLike;
+  cancelledAt?: TimestampLike;
+  invoiceNumber?: string | null;
+  invoiceIssuedAt?: TimestampLike;
+  currency?: string;
+  bookingMode?: string;
+  couponCode?: string;
+  refundAmount?: number;
+  razorpayOrderId?: string;
+  razorpayPaymentId?: string;
+  guestCount?:
+    | number
+    | { adults?: number; children?: number; infants?: number; childAges?: number[] };
   adults?: number;
   children?: number;
+  infants?: number;
+  childAges?: number[];
+  guestBreakdown?: { adults?: number; children?: number; infants?: number };
   totalAmount: number;
   propertyId: string;
-  createdAt?: { toDate?: () => Date } | string;
+  propertyName?: string;
   unitSelections?: Array<{
     unitId?: string;
     unitTypeId?: string;
@@ -44,23 +108,14 @@ type LiveBookingData = {
     pricePerNight?: number;
   }>;
   unitName?: string;
+  quantity?: number;
   guestDetails?: {
     fullName?: string;
     email?: string;
     phone?: string;
+    billingAddress?: string;
   };
-  quote?: {
-    accommodation?: number;
-    base?: number;
-    cleaningFee?: number;
-    cleaning?: number;
-    serviceFee?: number;
-    service?: number;
-    extraGuestFee?: number;
-    extraGuests?: number;
-    taxes?: number;
-    discount?: number;
-  };
+  quote?: LiveQuoteItem | LiveQuoteItem[];
   selectedAddOns?: Array<{
     id?: string;
     title: string;
@@ -68,80 +123,216 @@ type LiveBookingData = {
     quantity: number;
     amount: number;
   }>;
+  cancellationPolicySnapshot?: CancellationPolicySnapshotData;
 };
 
-type LivePropertyData = {
+export type LivePropertyData = {
+  id?: string;
+  propertyRecordId?: string;
   title?: string;
   name?: string;
   address?: string;
+  addressDetails?: {
+    addressLine1?: string;
+    city?: string;
+    state?: string;
+    country?: string;
+    postalCode?: string;
+  };
   city?: string;
   state?: string;
+  postcode?: string;
+  postalCode?: string;
+  country?: string;
   location?: string;
+  checkIn?: string;
+  checkOut?: string;
 };
 
-type LivePaymentData = {
+export type LivePaymentData = {
+  razorpayOrderId?: string;
   razorpayPaymentId?: string;
   paymentId?: string;
+  refundId?: string;
   amount?: number;
+  amountRupees?: number;
+  currency?: string;
   method?: string;
+  provider?: string;
   status?: string;
-  createdAt?: { toDate?: () => Date } | string;
+  createdAt?: TimestampLike;
+  updatedAt?: TimestampLike;
 };
 
-const sampleBooking = {
-  invoiceNumber: "STAYCO-INV-2026-0107",
-  bookingId: "STO-84A92K",
-  issueDate: "07 Oct 2026",
-  checkIn: "18 Oct 2026",
-  checkOut: "21 Oct 2026",
-  nights: 3,
-  guest: "Aarav Mehta",
-  email: "aarav.mehta@example.com",
-  phone: "+91 98765 43210",
-  property: "The Fern Residency, Goa",
-  address: "Candolim, North Goa, Goa 403515",
-  paymentMethod: "UPI (Razorpay)",
-  paymentRef: "pay_sample123456",
-  paymentStatus: "Paid in full",
-  subtotal: 16361,
-  cgst: 1472.5,
-  sgst: 1472.5,
-  total: 19306,
-  lines: [
-    { description: "Deluxe Cottage — 3 nights", quantity: 1, rate: 15600, amount: 15600 },
-    { description: "Cleaning & Hospitality Fee", quantity: 1, rate: 761, amount: 761 },
-  ],
+export type LiveRefundData = {
+  status?: string;
+  amountPaise?: number;
+  amount?: number;
+  refundId?: string;
+  providerStatus?: string;
+  requiresReconciliation?: boolean;
+  createdAt?: TimestampLike;
+  updatedAt?: TimestampLike;
 };
 
-const money = (value: number) =>
+const money = (value: number, currency = "INR") =>
   new Intl.NumberFormat("en-IN", {
     style: "currency",
-    currency: "INR",
+    currency: currency || "INR",
     maximumFractionDigits: 0,
   }).format(Math.round(value));
 
-function calculateNights(checkIn: string, checkOut: string): number {
-  if (!checkIn || !checkOut) return 1;
-  const start = new Date(checkIn).getTime();
-  const end = new Date(checkOut).getTime();
-  const diffDays = Math.round((end - start) / (1000 * 60 * 60 * 24));
-  return Math.max(1, diffDays);
-}
-
-function formatDate(dateValue?: string | number | Date | { toDate?: () => Date } | null): string {
-  if (!dateValue) return new Date().toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
-  if (typeof dateValue === "object") {
-    if ("toDate" in dateValue && typeof dateValue.toDate === "function") {
-      return dateValue.toDate().toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+function parseTimestamp(value: TimestampLike): Date | null {
+  if (!value) return null;
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
+  if (typeof value === "object") {
+    if ("toDate" in value && typeof value.toDate === "function") {
+      const d = value.toDate();
+      return Number.isNaN(d.getTime()) ? null : d;
     }
-    if (dateValue instanceof Date) {
-      return dateValue.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+    if ("seconds" in value && typeof value.seconds === "number") {
+      const d = new Date(value.seconds * 1000);
+      return Number.isNaN(d.getTime()) ? null : d;
     }
   }
-  const parsed = new Date(String(dateValue));
-  return isNaN(parsed.getTime())
-    ? String(dateValue)
-    : parsed.toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" });
+  const d = new Date(String(value));
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+function formatDateOnly(value: TimestampLike, fallback = "—"): string {
+  const date = parseTimestamp(value);
+  if (!date) return typeof value === "string" && value.trim() ? value : fallback;
+  return new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  }).format(date);
+}
+
+function formatDateTimeIst(value: TimestampLike, fallback = "—"): string {
+  const date = parseTimestamp(value);
+  if (!date) return fallback;
+  return `${new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(date)} IST`;
+}
+
+function formatClock(value?: string): string | null {
+  if (!value) return null;
+  const match = value.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b/i);
+  if (!match) return value.trim() || null;
+  let hour = Number(match[1]);
+  const minute = Number(match[2] ?? "00");
+  const meridiem = match[3]?.toLowerCase();
+  if (meridiem === "pm" && hour < 12) hour += 12;
+  if (meridiem === "am" && hour === 12) hour = 0;
+  const suffix = hour >= 12 ? "PM" : "AM";
+  const displayHour = hour % 12 || 12;
+  return `${displayHour}:${String(minute).padStart(2, "0")} ${suffix}`;
+}
+
+function calculateNights(checkIn: string, checkOut: string): number {
+  if (!checkIn || !checkOut) return 1;
+  const start = Date.parse(`${checkIn}T00:00:00Z`);
+  const end = Date.parse(`${checkOut}T00:00:00Z`);
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return 1;
+  return Math.max(1, Math.round((end - start) / 86_400_000));
+}
+
+function formatGuestBreakdown(booking: LiveBookingData): {
+  totalLabel: string;
+  detailLabel: string;
+} {
+  const obj =
+    typeof booking.guestCount === "object" && booking.guestCount ? booking.guestCount : null;
+  const bd = booking.guestBreakdown;
+  const adults = obj?.adults ?? bd?.adults ?? booking.adults;
+  const children = obj?.children ?? bd?.children ?? booking.children ?? 0;
+  const infants = obj?.infants ?? bd?.infants ?? booking.infants ?? 0;
+  const childAges = obj?.childAges ?? booking.childAges ?? [];
+
+  if (typeof adults === "number" && adults >= 0) {
+    const parts = [`${adults} adult${adults === 1 ? "" : "s"}`];
+    if (children > 0) {
+      const ageLabel = childAges.length ? ` (ages ${childAges.join(", ")})` : "";
+      parts.push(`${children} child${children === 1 ? "" : "ren"}${ageLabel}`);
+    }
+    if (infants > 0) {
+      parts.push(`${infants} infant${infants === 1 ? "" : "s"}`);
+    }
+    const totalCount = adults + children + infants;
+    return {
+      totalLabel: `${totalCount} guest${totalCount === 1 ? "" : "s"}`,
+      detailLabel: parts.join(", "),
+    };
+  }
+
+  const scalar = typeof booking.guestCount === "number" ? booking.guestCount : 0;
+  if (scalar > 0) {
+    return {
+      totalLabel: `${scalar} guest${scalar === 1 ? "" : "s"}`,
+      detailLabel: `${scalar} guest${scalar === 1 ? "" : "s"}`,
+    };
+  }
+  return { totalLabel: "Unavailable", detailLabel: "Guest count not recorded" };
+}
+
+function aggregateQuoteItems(quote: LiveBookingData["quote"]): {
+  normalized: LiveQuoteItem | null;
+  explicitTaxPercents: number[];
+} {
+  if (!quote) {
+    return { normalized: null, explicitTaxPercents: [] };
+  }
+  const items = Array.isArray(quote) ? quote : [quote];
+  if (items.length === 0) {
+    return { normalized: null, explicitTaxPercents: [] };
+  }
+  const sumOptional = (pick: (item: LiveQuoteItem) => number | undefined) => {
+    let found = false;
+    let total = 0;
+    for (const item of items) {
+      const value = pick(item);
+      if (value !== undefined && value !== null && Number.isFinite(Number(value))) {
+        found = true;
+        total += Number(value);
+      }
+    }
+    return found ? total : undefined;
+  };
+  const explicitTaxPercents = Array.from(
+    new Set(
+      items
+        .map((item) => item.taxPercent)
+        .filter(
+          (value): value is number =>
+            typeof value === "number" && Number.isFinite(value) && value > 0,
+        ),
+    ),
+  ).sort((left, right) => left - right);
+
+  return {
+    normalized: {
+      accommodation: sumOptional((item) => item.accommodation),
+      base: sumOptional((item) => item.base),
+      cleaningFee: sumOptional((item) => item.cleaningFee),
+      cleaning: sumOptional((item) => item.cleaning),
+      serviceFee: sumOptional((item) => item.serviceFee),
+      service: sumOptional((item) => item.service),
+      extraGuestFee: sumOptional((item) => item.extraGuestFee),
+      extraGuests: sumOptional((item) => item.extraGuests),
+      taxes: sumOptional((item) => item.taxes),
+      discount: sumOptional((item) => item.discount),
+      taxPercent: explicitTaxPercents.length === 1 ? explicitTaxPercents[0] : undefined,
+    },
+    explicitTaxPercents,
+  };
 }
 
 export function computeLiveInvoiceBreakdown(
@@ -149,8 +340,8 @@ export function computeLiveInvoiceBreakdown(
   nights: number,
   fallbackPropertyName = "StayCo Stay",
 ) {
-  const q = liveBooking.quote;
-  const totalAmount = liveBooking.totalAmount;
+  const { normalized: q, explicitTaxPercents } = aggregateQuoteItems(liveBooking.quote);
+  const totalAmount = Number(liveBooking.totalAmount ?? 0);
   const cleaningFee = Number(q?.cleaningFee ?? q?.cleaning ?? 0) || 0;
   const extraGuestFee = Number(q?.extraGuestFee ?? q?.extraGuests ?? 0) || 0;
   const serviceFee = Number(q?.serviceFee ?? q?.service ?? 0) || 0;
@@ -219,7 +410,7 @@ export function computeLiveInvoiceBreakdown(
   } else {
     invoiceLines.push({
       description: `${liveBooking.unitName || fallbackPropertyName} — ${nights} night${nights > 1 ? "s" : ""}`,
-      quantity: 1,
+      quantity: Math.max(1, liveBooking.quantity || 1),
       rate: inferredBase,
       amount: inferredBase,
     });
@@ -245,8 +436,9 @@ export function computeLiveInvoiceBreakdown(
 
   if (liveBooking.selectedAddOns && liveBooking.selectedAddOns.length > 0) {
     for (const addon of liveBooking.selectedAddOns) {
+      if ((Number(addon.amount) || 0) <= 0) continue;
       invoiceLines.push({
-        description: `Add-on: ${addon.title}`,
+        description: `Add-on: ${canonicalAddOnTitle(addon.title, addon.id)}`,
         quantity: addon.quantity || 1,
         rate: addon.unitPrice ?? Math.round(addon.amount / Math.max(1, addon.quantity || 1)),
         amount: addon.amount,
@@ -272,93 +464,435 @@ export function computeLiveInvoiceBreakdown(
   }
 
   const subtotal = invoiceLines.reduce((sum, l) => sum + l.amount, 0);
-  const taxes = explicitTaxes !== null ? explicitTaxes : Math.max(0, totalAmount + discount - subtotal);
-  return { invoiceLines, subtotal, taxes, discount, totalAmount };
+  const taxes =
+    explicitTaxes !== null ? explicitTaxes : Math.max(0, totalAmount + discount - subtotal);
+
+  const taxableAmount = Math.max(0, inferredBase + extraGuestFee + addOnsTotal);
+  let gstPercent = 0;
+  let cgstPercent = 0;
+  let sgstPercent = 0;
+  let gstSlabLabel = "0%";
+
+  if (taxes > 0) {
+    if (explicitTaxPercents.length > 1) {
+      gstPercent =
+        taxableAmount > 0
+          ? Number(((taxes / taxableAmount) * 100).toFixed(2))
+          : explicitTaxPercents[explicitTaxPercents.length - 1];
+      cgstPercent = Number((gstPercent / 2).toFixed(2));
+      sgstPercent = Number((gstPercent / 2).toFixed(2));
+      gstSlabLabel = explicitTaxPercents.map((rate) => `${rate}%`).join(" / ");
+    } else if (explicitTaxPercents.length === 1) {
+      gstPercent = explicitTaxPercents[0];
+      cgstPercent = Number((gstPercent / 2).toFixed(2));
+      sgstPercent = Number((gstPercent / 2).toFixed(2));
+      gstSlabLabel = `${gstPercent}%`;
+    } else {
+      const matchedHistoricalSlab =
+        taxableAmount > 0
+          ? [5, 8, 12, 18].find(
+              (candidate) => Math.abs(Math.round((taxableAmount * candidate) / 100) - taxes) <= 2,
+            )
+          : undefined;
+      if (matchedHistoricalSlab !== undefined) {
+        gstPercent = matchedHistoricalSlab;
+        cgstPercent = Number((gstPercent / 2).toFixed(2));
+        sgstPercent = Number((gstPercent / 2).toFixed(2));
+        gstSlabLabel = `${gstPercent}%`;
+      } else if (
+        liveBooking.unitSelections &&
+        liveBooking.unitSelections.length > 0 &&
+        liveBooking.unitSelections.every(
+          (sel) => typeof sel.pricePerNight === "number" && sel.pricePerNight > 0,
+        )
+      ) {
+        const unitGst = calculateSlabGstForUnits(
+          liveBooking.unitSelections.flatMap((sel) =>
+            Array.from({ length: Math.max(1, sel.quantity || 1) }, () => ({
+              nightlyTariffPerUnit: Number(sel.pricePerNight),
+              taxableAmount: Number(sel.pricePerNight) * Math.max(1, nights),
+            })),
+          ),
+          extraGuestFee + addOnsTotal,
+        );
+        gstPercent = unitGst.taxPercent;
+        cgstPercent = unitGst.cgstPercent;
+        sgstPercent = unitGst.sgstPercent;
+        gstSlabLabel = unitGst.slabLabel;
+      } else {
+        const unitCount = Math.max(
+          1,
+          (liveBooking.unitSelections ?? []).reduce(
+            (sum, sel) => sum + Math.max(1, sel.quantity || 1),
+            0,
+          ),
+        );
+        const slab = resolveGstSlabPercent(inferredBase / Math.max(1, nights * unitCount));
+        gstPercent = slab;
+        cgstPercent = slab / 2;
+        sgstPercent = slab / 2;
+        gstSlabLabel = `${slab}%`;
+      }
+    }
+  }
+
+  return {
+    invoiceLines,
+    subtotal,
+    taxableAmount,
+    cleaningFee,
+    taxes,
+    discount,
+    totalAmount,
+    gstPercent,
+    cgstPercent,
+    sgstPercent,
+    gstSlabLabel,
+    hasCompleteSnapshot: Boolean(q && explicitTaxes !== null),
+  };
+}
+
+function getInvoiceAndPaymentMeta(
+  booking: LiveBookingData,
+  payment: LivePaymentData | null,
+  refund: LiveRefundData | null,
+) {
+  const bStatus = booking.status;
+  const pStatus = payment?.status || booking.paymentStatus || "pending";
+
+  const isCaptured =
+    ["paid", "partially_refunded", "refunded"].includes(pStatus) ||
+    ["confirmed", "completed", "refund_pending", "refunded"].includes(bStatus);
+
+  let invoiceBadge: { label: string; tone: "emerald" | "amber" | "rose" | "slate" };
+  let invoiceTitle = "TAX INVOICE";
+  if (bStatus === "refunded" || pStatus === "refunded" || pStatus === "partially_refunded") {
+    invoiceBadge = { label: "Credit Adjusted — Refunded", tone: "slate" };
+  } else if (bStatus === "refund_pending") {
+    invoiceBadge = { label: "Paid — Refund Pending", tone: "amber" };
+  } else if (isCaptured) {
+    invoiceBadge = { label: "Tax Invoice Issued", tone: "emerald" };
+  } else if (bStatus === "payment_failed" || pStatus === "failed") {
+    invoiceTitle = "PROFORMA SUMMARY";
+    invoiceBadge = { label: "Unpaid — Payment Failed", tone: "rose" };
+  } else if (bStatus === "expired") {
+    invoiceTitle = "PROFORMA SUMMARY";
+    invoiceBadge = { label: "Expired — Unpaid Hold", tone: "slate" };
+  } else if (
+    bStatus === "cancelled" ||
+    bStatus === "cancelled_by_guest" ||
+    bStatus === "cancelled_by_owner"
+  ) {
+    invoiceTitle = "CANCELLED SUMMARY";
+    invoiceBadge = { label: "Cancelled (Unpaid)", tone: "slate" };
+  } else {
+    invoiceTitle = "PROFORMA INVOICE";
+    invoiceBadge = { label: "Pending Payment Verification", tone: "amber" };
+  }
+
+  const bookingBadgeMap: Record<
+    string,
+    { label: string; tone: "emerald" | "amber" | "rose" | "slate" }
+  > = {
+    confirmed: { label: "Confirmed", tone: "emerald" },
+    completed: { label: "Completed", tone: "emerald" },
+    payment_pending: { label: "Payment Pending", tone: "amber" },
+    payment_processing: { label: "Payment Processing", tone: "amber" },
+    requested: { label: "Request Sent", tone: "amber" },
+    owner_accepted: { label: "Accepted — Payment Due", tone: "amber" },
+    payment_failed: { label: "Payment Failed", tone: "rose" },
+    cancelled: { label: "Cancelled", tone: "rose" },
+    cancelled_by_guest: { label: "Cancelled by Guest", tone: "rose" },
+    cancelled_by_owner: { label: "Cancelled by Host", tone: "rose" },
+    refund_pending: { label: "Refund Pending", tone: "amber" },
+    refunded: { label: "Refunded", tone: "slate" },
+    expired: { label: "Hold Expired", tone: "slate" },
+  };
+  const bookingBadge = bookingBadgeMap[bStatus] ?? {
+    label: bStatus.replace(/_/g, " "),
+    tone: "slate" as const,
+  };
+
+  let paymentBadge: { label: string; tone: "emerald" | "amber" | "rose" | "slate" };
+  if (pStatus === "paid") {
+    paymentBadge = { label: "Paid & Verified", tone: "emerald" };
+  } else if (pStatus === "partially_refunded") {
+    paymentBadge = { label: "Partially Refunded", tone: "slate" };
+  } else if (pStatus === "refunded") {
+    paymentBadge = { label: "Refunded", tone: "slate" };
+  } else if (pStatus === "processing") {
+    paymentBadge = { label: "Verification Processing", tone: "amber" };
+  } else if (pStatus === "failed") {
+    paymentBadge = { label: "Payment Failed", tone: "rose" };
+  } else if (pStatus === "refund_pending") {
+    paymentBadge = { label: "Refund Pending", tone: "amber" };
+  } else {
+    paymentBadge = { label: "Pending Payment", tone: "amber" };
+  }
+
+  const paidRupees = isCaptured
+    ? Number(
+        payment?.amountRupees ??
+          (typeof payment?.amount === "number" ? Math.round(payment.amount / 100) : undefined) ??
+          booking.totalAmount ??
+          0,
+      )
+    : 0;
+  const pendingRupees =
+    !isCaptured && !["cancelled", "expired"].includes(bStatus) ? booking.totalAmount : 0;
+
+  const refundedPaise =
+    typeof refund?.amountPaise === "number"
+      ? refund.amountPaise
+      : typeof refund?.amount === "number"
+        ? refund.amount
+        : typeof booking.refundAmount === "number"
+          ? booking.refundAmount
+          : 0;
+  const refundedRupees =
+    refundedPaise > 0
+      ? Math.round(refundedPaise / 100)
+      : bStatus === "refunded" || pStatus === "refunded"
+        ? paidRupees
+        : 0;
+
+  return {
+    isCaptured,
+    invoiceTitle,
+    invoiceBadge,
+    bookingBadge,
+    paymentBadge,
+    paidRupees,
+    pendingRupees,
+    refundedRupees,
+  };
+}
+
+function pillClasses(tone: "emerald" | "amber" | "rose" | "slate"): string {
+  switch (tone) {
+    case "emerald":
+      return "border-emerald-200 bg-emerald-50 text-emerald-800";
+    case "amber":
+      return "border-amber-200 bg-amber-50 text-amber-900";
+    case "rose":
+      return "border-rose-200 bg-rose-50 text-rose-800";
+    case "slate":
+    default:
+      return "border-slate-200 bg-slate-100 text-slate-800";
+  }
 }
 
 export default function GuestBookingInvoice() {
   const [params] = useSearchParams();
-  const bookingId = params.get("bookingId") || params.get("id");
-  const { user } = useAuth();
+  const pageLocation = useLocation();
+  const bookingId = params.get("bookingId")?.trim() || params.get("id")?.trim() || "";
+  const { user, isLoading: authLoading, roles } = useAuth();
 
   const [loading, setLoading] = useState(Boolean(bookingId));
-  const [error, setError] = useState<string | null>(null);
+  const [errorType, setErrorType] = useState<
+    "not_found" | "unauthorized" | "network" | "missing_id" | null
+  >(bookingId ? null : "missing_id");
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [retryToken, setRetryToken] = useState(0);
+
   const [liveBooking, setLiveBooking] = useState<LiveBookingData | null>(null);
   const [liveProperty, setLiveProperty] = useState<LivePropertyData | null>(null);
   const [livePayment, setLivePayment] = useState<LivePaymentData | null>(null);
+  const [liveRefund, setLiveRefund] = useState<LiveRefundData | null>(null);
 
-  useEffect(() => {
-    if (!bookingId || !firestore) {
+  const isHostPortal = getCurrentAppKey() === "host";
+  const bookingsFallbackRoute = isHostPortal ? "/host/bookings" : "/account/bookings";
+
+  const loadInvoice = useCallback(async () => {
+    if (!bookingId) {
+      setErrorType("missing_id");
+      setErrorMessage("A valid booking reference is required to view its invoice.");
+      setLoading(false);
+      return;
+    }
+    if (authLoading) return;
+    if (!user?.uid) {
       setLoading(false);
       return;
     }
 
-    let active = true;
     setLoading(true);
-    setError(null);
+    setErrorType(null);
+    setErrorMessage(null);
 
-    async function fetchInvoiceData() {
+    let resolvedViaBackend = false;
+
+    try {
+      const payload = await fetchAuthoritativeBookingInvoice(bookingId);
+      if (payload?.booking) {
+        setLiveBooking(payload.booking as unknown as LiveBookingData);
+        setLiveProperty((payload.property as LivePropertyData | null) ?? null);
+        setLivePayment((payload.payment as LivePaymentData | null) ?? null);
+        setLiveRefund((payload.refund as LiveRefundData | null) ?? null);
+        resolvedViaBackend = true;
+      }
+    } catch (backendErr: unknown) {
+      const code =
+        typeof backendErr === "object" && backendErr !== null && "code" in backendErr
+          ? String((backendErr as { code?: unknown }).code)
+          : "";
+      if (code.includes("permission-denied") || code.includes("unauthenticated")) {
+        setErrorType("unauthorized");
+        setErrorMessage("You are not authorized to view the invoice for this booking.");
+        setLoading(false);
+        return;
+      }
+      if (code.includes("not-found")) {
+        setErrorType("not_found");
+        setErrorMessage(`Booking "${bookingId}" could not be found.`);
+        setLoading(false);
+        return;
+      }
+      // Fallback safely to authorized direct Firestore reads when callable is unconfigured / offline-test.
+    }
+
+    if (!resolvedViaBackend) {
+      if (!firestore) {
+        setErrorType("network");
+        setErrorMessage("Booking service is unavailable. Please retry shortly.");
+        setLoading(false);
+        return;
+      }
       try {
-        const bookingSnap = await getDoc(doc(firestore!, "bookings", bookingId!));
+        const bookingSnap = await getDoc(doc(firestore, "bookings", bookingId));
         if (!bookingSnap.exists()) {
-          if (active) setError(`Booking reference "${bookingId}" was not found.`);
+          setErrorType("not_found");
+          setErrorMessage(`Booking "${bookingId}" could not be found.`);
+          setLoading(false);
           return;
         }
-
         const bData = { id: bookingSnap.id, ...bookingSnap.data() } as LiveBookingData;
-        if (active) setLiveBooking(bData);
+        const staffAllowed = roles?.some((r) => isStaffRole(r));
+        if (
+          !staffAllowed &&
+          bData.guestId &&
+          bData.guestId !== user.uid &&
+          bData.ownerId !== user.uid
+        ) {
+          setErrorType("unauthorized");
+          setErrorMessage("You are not authorized to access another guest's booking invoice.");
+          setLoading(false);
+          return;
+        }
+        setLiveBooking(bData);
 
         const [propSnap, paymentSnap] = await Promise.all([
           bData.propertyId
-            ? getDoc(doc(firestore!, "properties", bData.propertyId)).catch(() => null)
+            ? getDoc(doc(firestore, "properties", bData.propertyId)).catch(() => null)
             : Promise.resolve(null),
-          getDoc(doc(firestore!, "payments", bookingId!)).catch(() => null),
+          getDoc(doc(firestore, "payments", bookingId)).catch(() => null),
         ]);
-        if (propSnap?.exists() && active) {
-          setLiveProperty(propSnap.data() as LivePropertyData);
+        setLiveProperty(propSnap?.exists() ? (propSnap.data() as LivePropertyData) : null);
+        setLivePayment(paymentSnap?.exists() ? (paymentSnap.data() as LivePaymentData) : null);
+        setLiveRefund(null);
+      } catch (err: unknown) {
+        const code =
+          typeof err === "object" && err !== null && "code" in err
+            ? String((err as { code?: unknown }).code)
+            : "";
+        if (code.includes("permission-denied")) {
+          setErrorType("unauthorized");
+          setErrorMessage("You are not authorized to view this booking invoice.");
+        } else {
+          setErrorType("network");
+          setErrorMessage(
+            err instanceof Error ? err.message : "Could not load booking invoice. Please retry.",
+          );
         }
-        if (paymentSnap?.exists() && active) {
-          setLivePayment(paymentSnap.data() as LivePaymentData);
-        }
-      } catch (err) {
-        if (active) {
-          setError(err instanceof Error ? err.message : "Failed to load booking invoice.");
-        }
-      } finally {
-        if (active) setLoading(false);
+        setLoading(false);
+        return;
       }
     }
 
-    void fetchInvoiceData();
-    return () => {
-      active = false;
-    };
-  }, [bookingId]);
+    setLoading(false);
+  }, [authLoading, bookingId, roles, user?.uid]);
 
-  if (loading) {
+  useEffect(() => {
+    void loadInvoice();
+  }, [loadInvoice, retryToken]);
+
+  if (authLoading || loading) {
     return (
-      <main className="min-h-screen bg-[#f7f8fa] px-4 py-16 text-[#182230] sm:px-8">
-        <div className="mx-auto flex max-w-4xl flex-col items-center justify-center rounded-3xl bg-white p-12 shadow-sm">
-          <Loader2 className="h-10 w-10 animate-spin text-[#1b2e4b]" />
-          <p className="mt-4 text-sm font-semibold text-slate-600">Generating tax invoice...</p>
+      <main className="min-h-screen bg-[#f7f8fa] px-4 py-12 text-[#182230] sm:px-8">
+        <div
+          className="mx-auto max-w-4xl rounded-3xl border border-slate-200/80 bg-white p-8 shadow-sm sm:p-12"
+          aria-busy="true"
+          aria-label="Loading booking invoice"
+        >
+          <div className="flex flex-col items-center justify-center py-8 text-center">
+            <Loader2 className="h-9 w-9 animate-spin text-[#1b2e4b]" aria-hidden="true" />
+            <p className="mt-4 text-sm font-semibold text-slate-700">
+              Loading authoritative booking invoice...
+            </p>
+            <p className="mt-1 text-xs text-slate-500">
+              Retrieving verified payment, tax, and cancellation policy snapshots.
+            </p>
+          </div>
+          <div className="mt-6 space-y-3 border-t border-slate-100 pt-6">
+            <div className="h-5 w-1/3 animate-pulse rounded bg-slate-200/70" />
+            <div className="h-4 w-2/3 animate-pulse rounded bg-slate-100" />
+            <div className="h-24 w-full animate-pulse rounded-2xl bg-slate-100" />
+          </div>
         </div>
       </main>
     );
   }
 
-  if (error) {
+  if (!user) {
+    const returnTo = `${pageLocation.pathname}${pageLocation.search}${pageLocation.hash}`;
+    return <Navigate to={`/login?redirect=${encodeURIComponent(returnTo)}`} replace />;
+  }
+
+  if (errorType || !liveBooking) {
     return (
       <main className="min-h-screen bg-[#f7f8fa] px-4 py-16 text-[#182230] sm:px-8">
-        <div className="mx-auto max-w-lg rounded-3xl bg-white p-8 text-center shadow-sm">
-          <AlertCircle className="mx-auto h-12 w-12 text-rose-500" />
-          <h2 className="mt-4 text-xl font-bold text-slate-900">Invoice Unavailable</h2>
-          <p className="mt-2 text-sm text-slate-600">{error}</p>
-          <div className="mt-6 flex justify-center gap-3">
+        <div className="mx-auto max-w-lg rounded-3xl border border-slate-200/80 bg-white p-8 text-center shadow-sm">
+          {errorType === "unauthorized" ? (
+            <Lock className="mx-auto h-11 w-11 text-rose-500" aria-hidden="true" />
+          ) : (
+            <AlertCircle className="mx-auto h-11 w-11 text-rose-500" aria-hidden="true" />
+          )}
+          <h1 className="mt-4 text-xl font-bold text-slate-900">
+            {errorType === "unauthorized"
+              ? "Access Restricted"
+              : errorType === "not_found"
+                ? "Booking Not Found"
+                : errorType === "missing_id"
+                  ? "Booking Reference Missing"
+                  : "Invoice Unavailable"}
+          </h1>
+          <p className="mt-2 text-sm leading-relaxed text-slate-600">
+            {errorMessage || "Unable to load invoice details for this reservation."}
+          </p>
+          <div className="mt-6 flex flex-wrap justify-center gap-3">
+            {errorType === "network" ? (
+              <button
+                type="button"
+                onClick={() => setRetryToken((prev) => prev + 1)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-4 py-2.5 text-xs font-semibold text-white shadow hover:bg-[#243d64] cursor-pointer"
+              >
+                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Retry</span>
+              </button>
+            ) : null}
             <Link
-              to={getCurrentAppKey() === "host" ? "/host/bookings" : "/account/bookings"}
-              className="rounded-xl bg-[#1b2e4b] px-4 py-2.5 text-xs font-semibold text-white shadow hover:bg-[#243d64]"
+              to={bookingsFallbackRoute}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
             >
-              Back to Bookings
+              <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Back to Bookings</span>
+            </Link>
+            <Link
+              to="/contact"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Contact Support</span>
             </Link>
           </div>
         </div>
@@ -366,319 +900,595 @@ export default function GuestBookingInvoice() {
     );
   }
 
-  // Determine computed fields from live or sample
-  const isLive = Boolean(liveBooking);
-  const nights = isLive
-    ? calculateNights(liveBooking!.checkIn, liveBooking!.checkOut)
-    : sampleBooking.nights;
+  const currency = liveBooking.currency || "INR";
+  const nights = calculateNights(liveBooking.checkIn, liveBooking.checkOut);
+  const bookingRef = liveBooking.bookingReference || liveBooking.id;
+  const statusMeta = getInvoiceAndPaymentMeta(liveBooking, livePayment, liveRefund);
 
-  const invoiceNumber = isLive
-    ? `STAYCO-INV-${(liveBooking!.bookingReference || liveBooking!.id.slice(0, 8)).toUpperCase()}`
-    : sampleBooking.invoiceNumber;
+  const invoiceNumber = liveBooking.invoiceNumber
+    ? liveBooking.invoiceNumber
+    : statusMeta.isCaptured
+      ? `PROVISIONAL-${String(bookingRef)
+          .replace(/[^A-Za-z0-9]/g, "")
+          .slice(-8)
+          .toUpperCase()}`
+      : "Not issued (Pending payment)";
 
-  const bookingRef = isLive
-    ? liveBooking!.bookingReference || liveBooking!.id
-    : sampleBooking.bookingId;
+  const issueDate = statusMeta.isCaptured
+    ? formatDateOnly(
+        liveBooking.invoiceIssuedAt || liveBooking.confirmedAt || liveBooking.createdAt,
+      )
+    : "Pending capture";
+  const bookingCreatedDate = liveBooking.createdAt ? formatDateOnly(liveBooking.createdAt) : null;
+  const paymentDate = statusMeta.isCaptured
+    ? formatDateTimeIst(livePayment?.updatedAt || liveBooking.confirmedAt || livePayment?.createdAt)
+    : null;
 
-  const issueDate = isLive
-    ? formatDate(liveBooking!.createdAt || liveBooking!.checkIn)
-    : sampleBooking.issueDate;
+  const guestName = liveBooking.guestDetails?.fullName || user.displayName || "Authorized Guest";
+  const guestEmail = liveBooking.guestDetails?.email || user.email || "";
+  const guestPhone = liveBooking.guestDetails?.phone || "";
+  const guestBillingAddress = liveBooking.guestDetails?.billingAddress || "";
+  const guestBreakdown = formatGuestBreakdown(liveBooking);
 
-  const checkInDate = isLive ? formatDate(liveBooking!.checkIn) : sampleBooking.checkIn;
-  const checkOutDate = isLive ? formatDate(liveBooking!.checkOut) : sampleBooking.checkOut;
+  const propertyName =
+    liveBooking.propertyName || liveProperty?.title || liveProperty?.name || "Property Stay";
+  const propertyReference = liveProperty?.propertyRecordId || liveBooking.propertyId;
 
-  const guestName = isLive
-    ? liveBooking!.guestDetails?.fullName || user?.displayName || "Valued Guest"
-    : sampleBooking.guest;
+  const bookedUnitsSummary = liveBooking.unitSelections?.length
+    ? liveBooking.unitSelections
+        .map(
+          (sel, idx) =>
+            `${(sel.quantity ?? 1) > 1 ? `${sel.quantity} × ` : ""}${sel.unitName || `Unit ${idx + 1}`}`,
+        )
+        .join(", ")
+    : liveBooking.unitName || "";
 
-  const guestEmail = isLive
-    ? liveBooking!.guestDetails?.email || user?.email || ""
-    : sampleBooking.email;
+  const addressSegments = [
+    liveProperty?.addressDetails?.addressLine1 || liveProperty?.address,
+    liveProperty?.addressDetails?.city || liveProperty?.city,
+    liveProperty?.addressDetails?.state || liveProperty?.state,
+    liveProperty?.addressDetails?.postalCode || liveProperty?.postcode || liveProperty?.postalCode,
+    liveProperty?.addressDetails?.country || liveProperty?.country,
+  ].filter(Boolean);
+  const propertyAddress =
+    addressSegments.length > 0
+      ? addressSegments.join(", ")
+      : liveProperty?.location || "Address unavailable";
 
-  const propertyName = isLive
-    ? liveProperty?.title || liveProperty?.name || "StayCo Partner Stay"
-    : sampleBooking.property;
+  const checkInClock = formatClock(
+    liveBooking.cancellationPolicySnapshot?.checkInTime || liveProperty?.checkIn,
+  );
+  const checkOutClock = formatClock(
+    liveBooking.checkOutTime ||
+      liveBooking.cancellationPolicySnapshot?.checkOutTime ||
+      liveProperty?.checkOut,
+  );
 
-  const propertyAddress = isLive
-    ? [liveProperty?.address, liveProperty?.city, liveProperty?.state].filter(Boolean).join(", ") ||
-      liveProperty?.location ||
-      "India"
-    : sampleBooking.address;
+  const breakdown = computeLiveInvoiceBreakdown(liveBooking, nights, propertyName);
+  const cgst = breakdown.taxes / 2;
+  const sgst = breakdown.taxes / 2;
 
-  // Compute item lines
-  let invoiceLines: InvoiceLine[] = [];
-  let subtotal = 0;
-  let taxes = 0;
-  let discount = 0;
-  let totalAmount = isLive ? liveBooking!.totalAmount : sampleBooking.total;
+  const razorpayOrderId = livePayment?.razorpayOrderId || liveBooking.razorpayOrderId || "";
+  const razorpayPaymentId =
+    livePayment?.razorpayPaymentId || livePayment?.paymentId || liveBooking.razorpayPaymentId || "";
+  const paymentMethod = livePayment?.method
+    ? livePayment.method.toUpperCase()
+    : razorpayPaymentId || statusMeta.isCaptured
+      ? "Razorpay Online"
+      : "Not completed";
+  const refundTransactionId = liveRefund?.refundId || livePayment?.refundId || "";
+  const isCancelledOrRefunded = [
+    "cancelled",
+    "cancelled_by_guest",
+    "cancelled_by_owner",
+    "refund_pending",
+    "refunded",
+  ].includes(liveBooking.status);
 
-  if (isLive && liveBooking) {
-    const breakdown = computeLiveInvoiceBreakdown(liveBooking, nights, propertyName);
-    invoiceLines = breakdown.invoiceLines;
-    subtotal = breakdown.subtotal;
-    taxes = breakdown.taxes;
-    discount = breakdown.discount;
-    totalAmount = breakdown.totalAmount;
-  } else {
-    invoiceLines = sampleBooking.lines;
-    subtotal = sampleBooking.subtotal;
-    taxes = sampleBooking.cgst + sampleBooking.sgst;
-    totalAmount = sampleBooking.total;
-  }
-
-  const cgst = taxes / 2;
-  const sgst = taxes / 2;
-
-  const paymentRef = isLive
-    ? livePayment?.razorpayPaymentId || livePayment?.paymentId || "Online Authorized"
-    : sampleBooking.paymentRef;
-
-  const paymentMethod = isLive
-    ? livePayment?.method ? livePayment.method.toUpperCase() : "Razorpay Online"
-    : sampleBooking.paymentMethod;
-
-  const paymentStatus = isLive
-    ? liveBooking?.paymentStatus === "paid" || liveBooking?.status === "confirmed"
-      ? "Paid in full"
-      : liveBooking?.paymentStatus?.toUpperCase() || "Pending"
-    : sampleBooking.paymentStatus;
+  const shareOrPrint = (mode: "print" | "download") => {
+    void printOrShareSummary({
+      title: `StayCo ${statusMeta.invoiceTitle} - ${invoiceNumber}`,
+      text: `${statusMeta.invoiceTitle} ${invoiceNumber} for ${propertyName} · Total ${money(breakdown.totalAmount, currency)}`,
+      url: `${getPublicSiteOrigin()}/booking-invoice?bookingId=${encodeURIComponent(liveBooking.id)}`,
+    }).catch(() =>
+      toast.error(
+        mode === "print"
+          ? "Could not open print dialog."
+          : "Could not export or share invoice PDF.",
+      ),
+    );
+  };
 
   return (
-    <main className="min-h-screen bg-[#f7f8fa] px-4 py-8 text-[#182230] sm:px-8 print:bg-white print:p-0">
+    <main className="invoice-print-shell min-h-screen bg-[#f7f8fa] px-3 py-6 text-[#182230] sm:px-8 sm:py-8">
       <div className="mx-auto max-w-4xl">
-        {/* Navigation & Action Header (Hidden in Print) */}
-        <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between print:hidden">
-          <div className="flex items-center gap-3">
-            {bookingId ? (
-              <Link
-                to={`/booking/${bookingId}`}
-                className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 transition active:scale-95 shrink-0"
-              >
-                <ArrowLeft className="h-4 w-4 text-slate-600" />
-                <span>Back to Booking</span>
-              </Link>
-            ) : (
-              <Link
-                to={getCurrentAppKey() === "host" ? "/host/bookings" : "/account/bookings"}
-                className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs hover:bg-slate-50 transition active:scale-95 shrink-0"
-              >
-                <ArrowLeft className="h-4 w-4 text-slate-600" />
-                <span>All Bookings</span>
-              </Link>
-            )}
-            <div className="border-l border-slate-200 pl-3">
-              <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">
-                Official Document
-              </p>
-              <h1 className="text-base sm:text-xl font-bold tracking-tight text-slate-900 leading-tight">
-                Tax Invoice
-              </h1>
-            </div>
+        {/* Top Action Bar (Hidden in Print / PDF) */}
+        <div className="booking-print-hide mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+            <Link
+              to={`/booking/${encodeURIComponent(liveBooking.id)}`}
+              className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50 active:scale-95"
+            >
+              <ArrowLeft className="h-3.5 w-3.5 text-slate-600" aria-hidden="true" />
+              <span>Return to Booking Details</span>
+            </Link>
+            <Link
+              to={bookingsFallbackRoute}
+              className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50"
+            >
+              <span>All Bookings</span>
+            </Link>
+            <Link
+              to="/contact"
+              className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-50"
+            >
+              <HelpCircle className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Contact Support</span>
+            </Link>
           </div>
+
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={() =>
-                void printOrShareSummary({
-                  title: `StayCo Tax Invoice - ${invoiceNumber}`,
-                  text: `Tax Invoice ${invoiceNumber} for ${propertyName} · Total ${money(totalAmount)}`,
-                  url: `${getPublicSiteOrigin()}/booking-invoice${bookingId ? `?bookingId=${bookingId}` : ""}`,
-                }).catch(() => toast.error("Could not print or share invoice."))
-              }
-              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50 active:scale-95 cursor-pointer"
+              onClick={() => shareOrPrint("print")}
+              className="flex-1 sm:flex-initial inline-flex min-h-[38px] items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 shadow-2xs transition hover:bg-slate-50 active:scale-95 cursor-pointer"
             >
-              <Printer className="h-4 w-4 text-slate-500" />
-              <span>Print</span>
+              <Printer className="h-4 w-4 text-slate-500" aria-hidden="true" />
+              <span>Print Invoice</span>
             </button>
             <button
               type="button"
-              onClick={() =>
-                void printOrShareSummary({
-                  title: `StayCo Tax Invoice - ${invoiceNumber}`,
-                  text: `Tax Invoice ${invoiceNumber} for ${propertyName} · Total ${money(totalAmount)}`,
-                  url: `${getPublicSiteOrigin()}/booking-invoice${bookingId ? `?bookingId=${bookingId}` : ""}`,
-                }).catch(() => toast.error("Could not export or share invoice."))
-              }
-              className="flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 rounded-xl bg-[#1b2e4b] px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-[#243d64] active:scale-95 cursor-pointer"
+              onClick={() => shareOrPrint("download")}
+              className="flex-1 sm:flex-initial inline-flex min-h-[38px] items-center justify-center gap-2 rounded-xl bg-[#1b2e4b] px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-[#243d64] active:scale-95 cursor-pointer"
             >
-              <Download className="h-4 w-4" />
+              <Download className="h-4 w-4" aria-hidden="true" />
               <span>Download PDF</span>
             </button>
           </div>
         </div>
 
-        {/* Invoice Card */}
-        <section className="overflow-hidden rounded-3xl bg-white shadow-[0_12px_45px_rgba(27,39,56,0.08)] print:rounded-none print:shadow-none border border-slate-200/80 print:border-none">
-          {/* Header & Company Details */}
-          <div className="border-b border-[#e8ebef] p-5 sm:p-8 lg:p-10">
+        {/* Authoritative Invoice Card */}
+        <article className="invoice-print-sheet overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-[0_12px_45px_rgba(27,39,56,0.08)]">
+          {/* Status Strip */}
+          <div className="invoice-avoid-break flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/90 px-4 py-3 sm:px-8">
+            <div className="flex flex-wrap items-center gap-2">
+              <span
+                className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${pillClasses(
+                  statusMeta.invoiceBadge.tone,
+                )}`}
+              >
+                Invoice: {statusMeta.invoiceBadge.label}
+              </span>
+              <span
+                className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${pillClasses(
+                  statusMeta.bookingBadge.tone,
+                )}`}
+              >
+                Booking: {statusMeta.bookingBadge.label}
+              </span>
+              <span
+                className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${pillClasses(
+                  statusMeta.paymentBadge.tone,
+                )}`}
+              >
+                Payment: {statusMeta.paymentBadge.label}
+              </span>
+            </div>
+            <span className="font-mono text-[11px] font-semibold text-slate-500">
+              Currency: {currency}
+            </span>
+          </div>
+
+          {/* Header: Official Company Configuration & Invoice Metadata */}
+          <div
+            data-testid="invoice-header"
+            className="invoice-avoid-break border-b border-[#e8ebef] p-4 sm:p-8 lg:p-10"
+          >
             <div className="flex flex-col gap-6 sm:flex-row sm:items-start sm:justify-between">
-              {/* Left Column: Brand Logo & Corporate Credentials */}
-              <div className="space-y-4 max-w-lg">
+              {/* Company Brand & Legal Configuration */}
+              <div className="space-y-3 max-w-lg">
                 <div className="flex items-center gap-3">
                   <img
                     src="/brand/StayCo-no-tagline.svg"
                     alt="StayCo"
-                    className="h-9 sm:h-11 w-auto max-w-[170px] sm:max-w-[210px] object-contain shrink-0"
+                    className="h-9 sm:h-11 w-auto max-w-[170px] object-contain shrink-0"
                   />
                   <div className="border-l border-slate-200 pl-3">
-                    <p className="text-xs font-bold text-[#1b2e4b] tracking-tight">StayCo</p>
                     <p className="text-[11px] text-[#7b8798] font-medium leading-tight">
-                      Boutique Stays & Holiday Villas
+                      Boutique Stays &amp; Holiday Villas
                     </p>
                   </div>
                 </div>
 
-                <div className="rounded-2xl border border-slate-200/80 bg-slate-50/80 p-3.5 sm:border-none sm:bg-transparent sm:p-0">
-                  <h2 className="text-xs sm:text-sm font-bold text-slate-900 leading-snug">
-                    StayCo Technologies Private Limited
-                  </h2>
-                  <p className="mt-1 text-xs leading-relaxed text-slate-600">
-                    18 Residency Road, Ashok Nagar<br className="hidden sm:inline" />
-                    {" "}Bengaluru, Karnataka 560025, India
-                  </p>
-                  <div className="mt-2.5 flex flex-wrap items-center gap-2 text-[11px] sm:text-xs">
-                    <span className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 font-medium text-slate-700 shadow-2xs">
-                      <span className="font-bold text-slate-900">GSTIN:</span> 29AABCS1234F1ZQ
-                    </span>
-                    <span className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 font-medium text-slate-700 shadow-2xs">
-                      <span className="font-bold text-slate-900">SAC Code:</span> 996311 (Accommodation)
+                <div className="rounded-2xl border border-slate-200/80 bg-slate-50/70 p-3.5 sm:border-none sm:bg-transparent sm:p-0 text-xs text-slate-600 space-y-1">
+                  {business.legalEntity &&
+                  business.legalEntity.trim().toLowerCase() !==
+                    business.name.trim().toLowerCase() ? (
+                    <h1 className="text-sm font-bold text-slate-900">{business.legalEntity}</h1>
+                  ) : null}
+                  {business.address ? <p className="leading-relaxed">{business.address}</p> : null}
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-600">
+                    {business.supportEmail ? <span>Support: {business.supportEmail}</span> : null}
+                    {business.supportPhone ? <span>Phone: {business.supportPhone}</span> : null}
+                    {business.siteUrl ? (
+                      <span>{business.siteUrl.replace(/^https?:\/\//, "")}</span>
+                    ) : null}
+                  </div>
+                  <div className="pt-1 flex flex-wrap items-center gap-2 text-[11px]">
+                    {business.gstin ? (
+                      <span className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 font-medium text-slate-700">
+                        <strong className="text-slate-900">GSTIN:</strong> {business.gstin}
+                      </span>
+                    ) : null}
+                    {business.cin ? (
+                      <span className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 font-medium text-slate-700">
+                        <strong className="text-slate-900">CIN:</strong> {business.cin}
+                      </span>
+                    ) : null}
+                    <span className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 font-medium text-slate-700">
+                      <strong className="text-slate-900">SAC Code:</strong> 996311 (Accommodation)
                     </span>
                   </div>
                 </div>
               </div>
 
-              {/* Right Column: Invoice Details Badge & Metadata */}
-              <div className="rounded-2xl border border-blue-100 bg-blue-50/50 p-4 sm:border-none sm:bg-transparent sm:p-0 sm:text-right shrink-0">
-                <div className="flex items-center justify-between sm:justify-end gap-2">
-                  <span className="rounded-md bg-[#1b2e4b] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white shadow-2xs sm:hidden">
-                    Official Document
-                  </span>
-                  <p className="text-xl sm:text-2xl font-black tracking-tight text-[#1b2e4b]">
-                    TAX INVOICE
-                  </p>
-                </div>
-                <dl className="mt-3 space-y-1.5 sm:space-y-2 text-xs sm:text-sm">
+              {/* Invoice Identification Metadata */}
+              <div className="rounded-2xl border border-blue-100 bg-blue-50/40 p-4 sm:border-none sm:bg-transparent sm:p-0 sm:text-right shrink-0">
+                <p className="text-xl sm:text-2xl font-black tracking-tight text-[#1b2e4b]">
+                  {statusMeta.invoiceTitle}
+                </p>
+                <dl className="mt-3 space-y-1.5 text-xs">
                   <div className="flex items-center justify-between gap-4 sm:justify-end">
                     <dt className="text-slate-500 font-medium">Invoice No.</dt>
-                    <dd className="font-mono font-bold text-slate-900 text-xs sm:text-sm">{invoiceNumber}</dd>
+                    <dd className="font-mono font-bold text-slate-900 break-all">
+                      {invoiceNumber}
+                    </dd>
                   </div>
                   <div className="flex items-center justify-between gap-4 sm:justify-end">
                     <dt className="text-slate-500 font-medium">Issue Date</dt>
-                    <dd className="font-semibold text-slate-800 text-xs sm:text-sm">{issueDate}</dd>
+                    <dd className="font-semibold text-slate-800">{issueDate}</dd>
                   </div>
                   <div className="flex items-center justify-between gap-4 sm:justify-end">
-                    <dt className="text-slate-500 font-medium">Booking ID</dt>
-                    <dd className="font-mono font-bold text-slate-900 text-xs sm:text-sm truncate max-w-[170px] sm:max-w-none">{bookingRef}</dd>
+                    <dt className="text-slate-500 font-medium">Booking Ref</dt>
+                    <dd className="font-mono font-bold text-slate-900 break-all">{bookingRef}</dd>
                   </div>
+                  {bookingCreatedDate ? (
+                    <div className="flex items-center justify-between gap-4 sm:justify-end">
+                      <dt className="text-slate-500 font-medium">Booked On</dt>
+                      <dd className="font-medium text-slate-700">{bookingCreatedDate}</dd>
+                    </div>
+                  ) : null}
+                  {paymentDate ? (
+                    <div className="flex items-center justify-between gap-4 sm:justify-end">
+                      <dt className="text-slate-500 font-medium">Paid On</dt>
+                      <dd className="font-medium text-slate-700">{paymentDate}</dd>
+                    </div>
+                  ) : null}
                 </dl>
               </div>
             </div>
           </div>
 
-          {/* Billed To & Stay Details */}
-          <div className="grid gap-6 border-b border-[#e8ebef] px-4 py-5 sm:px-10 sm:py-7 sm:grid-cols-2">
-            <div>
-              <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#8a95a3]">Billed to</p>
-              <p className="mt-2 text-sm sm:text-base font-bold text-slate-900">{guestName}</p>
-              {guestEmail ? <p className="mt-0.5 text-xs text-[#6e7b8c]">{guestEmail}</p> : null}
-              <p className="mt-2 text-xs text-emerald-700 font-semibold inline-flex items-center gap-1">
-                <CheckCircle2 className="h-3.5 w-3.5" />
-                <span>Verified Guest Reservation</span>
+          {/* Guest & Property Stay Snapshot */}
+          <section className="invoice-avoid-break grid gap-6 border-b border-[#e8ebef] px-4 py-5 sm:grid-cols-2 sm:px-10 sm:py-7">
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#8a95a3]">
+                Billed To (Guest)
+              </p>
+              <p className="text-sm sm:text-base font-bold text-slate-900">{guestName}</p>
+              {guestEmail ? <p className="text-xs text-[#6e7b8c] break-all">{guestEmail}</p> : null}
+              {guestPhone ? <p className="text-xs text-[#6e7b8c]">Mobile: {guestPhone}</p> : null}
+              {guestBillingAddress ? (
+                <p className="text-xs text-[#6e7b8c]">{guestBillingAddress}</p>
+              ) : null}
+              <p className="pt-1 text-xs font-medium text-slate-700">
+                Occupancy: {guestBreakdown.detailLabel}
               </p>
             </div>
-            <div className="sm:text-right">
-              <p className="text-xs font-bold uppercase tracking-[0.14em] text-[#8a95a3]">Stay details</p>
-              <p className="mt-2 text-sm sm:text-base font-bold text-slate-900">{propertyName}</p>
-              <p className="mt-0.5 text-xs text-[#6e7b8c] max-w-sm sm:ml-auto">{propertyAddress}</p>
-              <p className="mt-1.5 text-xs font-semibold text-slate-700">
-                {checkInDate} — {checkOutDate} · {nights} night{nights > 1 ? "s" : ""}
-              </p>
-            </div>
-          </div>
 
-          {/* Line Items Table */}
-          <div className="overflow-x-auto px-4 py-5 sm:px-10 sm:py-7">
-            <table className="w-full min-w-[520px] sm:min-w-[560px] border-collapse text-left text-sm">
-              <thead>
-                <tr className="border-b border-[#dfe4ea] text-xs uppercase tracking-[0.12em] text-[#8a95a3]">
-                  <th className="pb-3.5 font-bold">Description</th>
-                  <th className="pb-3.5 text-center font-bold">Qty</th>
-                  <th className="pb-3.5 text-right font-bold">Rate</th>
-                  <th className="pb-3.5 text-right font-bold">Amount</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {invoiceLines.map((line, idx) => (
-                  <tr key={`${line.description}-${idx}`} className="text-slate-800">
-                    <td className="py-3.5 font-medium">{line.description}</td>
-                    <td className="py-3.5 text-center text-[#6e7b8c] font-medium">{line.quantity}</td>
-                    <td className="py-3.5 text-right text-[#6e7b8c]">{money(line.rate)}</td>
-                    <td className="py-3.5 text-right font-semibold text-slate-900">{money(line.amount)}</td>
+            <div className="space-y-1.5 sm:text-right">
+              <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#8a95a3]">
+                Stay &amp; Property Details
+              </p>
+              <p className="text-sm sm:text-base font-bold text-slate-900">{propertyName}</p>
+              {bookedUnitsSummary ? (
+                <p className="text-xs font-semibold text-[#1b2e4b]">Unit: {bookedUnitsSummary}</p>
+              ) : null}
+              <p className="text-xs text-[#6e7b8c] sm:ml-auto sm:max-w-sm">{propertyAddress}</p>
+              <p className="text-[11px] font-mono text-slate-500">
+                Property Ref: {propertyReference}
+              </p>
+              <div className="pt-1 text-xs text-slate-700 space-y-0.5">
+                <p>
+                  <span className="font-semibold">Check-in:</span>{" "}
+                  {formatDateOnly(liveBooking.checkIn)}
+                  {checkInClock ? ` (${checkInClock})` : ""}
+                </p>
+                <p>
+                  <span className="font-semibold">Check-out:</span>{" "}
+                  {formatDateOnly(liveBooking.checkOut)}
+                  {checkOutClock ? ` (${checkOutClock})` : ""}
+                </p>
+                <p className="font-semibold text-slate-900">
+                  Duration: {nights} night{nights === 1 ? "" : "s"} · {guestBreakdown.totalLabel}
+                </p>
+              </div>
+            </div>
+          </section>
+
+          {/* Authoritative Pricing & GST Breakdown */}
+          <section className="px-4 py-5 sm:px-10 sm:py-7">
+            <h2 className="mb-3 text-xs font-bold uppercase tracking-[0.14em] text-[#8a95a3]">
+              Charges &amp; Tax Breakdown
+            </h2>
+
+            {/* Mobile Card Rows (Zero Horizontal Overflow at 360px) */}
+            <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200/80 sm:hidden print:hidden">
+              {breakdown.invoiceLines.map((line, idx) => (
+                <div key={`${line.description}-${idx}`} className="p-3.5 text-xs">
+                  <div className="flex items-start justify-between gap-3">
+                    <p className="font-semibold text-slate-900">{line.description}</p>
+                    <p className="font-bold text-slate-900 shrink-0 tabular-nums">
+                      {money(line.amount, currency)}
+                    </p>
+                  </div>
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    Qty {line.quantity} × {money(line.rate, currency)}
+                  </p>
+                </div>
+              ))}
+            </div>
+
+            {/* Desktop & Print Table */}
+            <div className="hidden sm:block print:block">
+              <table className="w-full border-collapse text-left text-sm">
+                <thead>
+                  <tr className="border-b border-[#dfe4ea] text-xs uppercase tracking-[0.12em] text-[#8a95a3]">
+                    <th className="pb-3 font-bold">Description</th>
+                    <th className="pb-3 text-center font-bold">Qty</th>
+                    <th className="pb-3 text-right font-bold">Rate</th>
+                    <th className="pb-3 text-right font-bold">Amount</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {breakdown.invoiceLines.map((line, idx) => (
+                    <tr key={`${line.description}-${idx}`} className="text-slate-800">
+                      <td className="py-3 font-medium">{line.description}</td>
+                      <td className="py-3 text-center text-[#6e7b8c] font-medium">
+                        {line.quantity}
+                      </td>
+                      <td className="py-3 text-right text-[#6e7b8c] tabular-nums">
+                        {money(line.rate, currency)}
+                      </td>
+                      <td className="py-3 text-right font-semibold text-slate-900 tabular-nums">
+                        {money(line.amount, currency)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
 
-            {/* Price Breakdown */}
-            <div className="mt-6 flex justify-end">
-              <dl className="w-full max-w-sm space-y-2.5 text-sm">
+            {/* Totals Summary */}
+            <div className="invoice-avoid-break mt-5 flex justify-end">
+              <dl className="w-full max-w-sm space-y-2 text-xs sm:text-sm">
                 <div className="flex justify-between text-[#6e7b8c]">
-                  <dt>Taxable Subtotal</dt>
-                  <dd className="font-medium text-slate-800">{money(subtotal)}</dd>
+                  <dt>Charges Subtotal</dt>
+                  <dd className="font-medium text-slate-800 tabular-nums">
+                    {money(breakdown.subtotal, currency)}
+                  </dd>
                 </div>
-                <div className="flex justify-between text-[#6e7b8c]">
-                  <dt>CGST <span className="text-xs">(Central Tax)</span></dt>
-                  <dd className="font-medium text-slate-800">{money(cgst)}</dd>
-                </div>
-                <div className="flex justify-between text-[#6e7b8c]">
-                  <dt>SGST <span className="text-xs">(State Tax)</span></dt>
-                  <dd className="font-medium text-slate-800">{money(sgst)}</dd>
-                </div>
-                {discount > 0 && (
-                  <div className="flex justify-between text-emerald-700">
-                    <dt>Promotional Discount</dt>
-                    <dd className="font-medium">−{money(discount)}</dd>
+                {breakdown.cleaningFee > 0 && breakdown.taxes > 0 ? (
+                  <div className="flex justify-between text-[#6e7b8c]">
+                    <dt>Taxable Accommodation &amp; Extras</dt>
+                    <dd className="font-medium text-slate-800 tabular-nums">
+                      {money(breakdown.taxableAmount, currency)}
+                    </dd>
+                  </div>
+                ) : null}
+                {breakdown.taxes > 0 ? (
+                  <>
+                    <div className="flex justify-between text-[#6e7b8c]">
+                      <dt>
+                        CGST{breakdown.cgstPercent > 0 ? ` (${breakdown.cgstPercent}%)` : ""}{" "}
+                        <span className="text-[11px]">(Central Tax)</span>
+                      </dt>
+                      <dd className="font-medium text-slate-800 tabular-nums">
+                        {money(cgst, currency)}
+                      </dd>
+                    </div>
+                    <div className="flex justify-between text-[#6e7b8c]">
+                      <dt>
+                        SGST{breakdown.sgstPercent > 0 ? ` (${breakdown.sgstPercent}%)` : ""}{" "}
+                        <span className="text-[11px]">(State Tax)</span>
+                      </dt>
+                      <dd className="font-medium text-slate-800 tabular-nums">
+                        {money(sgst, currency)}
+                      </dd>
+                    </div>
+                  </>
+                ) : (
+                  <div className="flex justify-between text-[#6e7b8c]">
+                    <dt>GST (0%)</dt>
+                    <dd className="font-medium text-slate-800 tabular-nums">
+                      {money(0, currency)}
+                    </dd>
                   </div>
                 )}
-                <div className="flex justify-between border-t-2 border-[#1b2e4b] pt-3 text-lg font-bold text-[#1b2e4b]">
-                  <dt>Total Amount</dt>
-                  <dd>{money(totalAmount)}</dd>
+                {breakdown.discount > 0 ? (
+                  <div className="flex justify-between text-emerald-700">
+                    <dt>
+                      {liveBooking.couponCode
+                        ? `Coupon Discount (${liveBooking.couponCode})`
+                        : "Discount Applied"}
+                    </dt>
+                    <dd className="font-semibold tabular-nums">
+                      −{money(breakdown.discount, currency)}
+                    </dd>
+                  </div>
+                ) : null}
+                <div className="flex justify-between border-t-2 border-[#1b2e4b] pt-3 text-base sm:text-lg font-bold text-[#1b2e4b]">
+                  <dt>Total Booking Amount</dt>
+                  <dd className="tabular-nums">{money(breakdown.totalAmount, currency)}</dd>
                 </div>
               </dl>
             </div>
-          </div>
+          </section>
 
-          {/* Payment & Tax Summary Footer */}
-          <div className="grid gap-6 border-t border-[#e8ebef] bg-[#fbfcfd] px-4 py-5 text-xs sm:text-sm sm:grid-cols-2 sm:px-10 sm:py-7">
-            <div>
-              <p className="font-bold text-slate-800">Payment status</p>
-              <div className="mt-2 flex items-center gap-2">
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700 border border-emerald-200">
-                  <CheckCircle2 className="h-3 w-3" />
-                  {paymentStatus}
+          {isCancelledOrRefunded || liveRefund ? (
+            <section className="invoice-avoid-break border-t border-[#e8ebef] px-4 py-5 sm:px-10 sm:py-6">
+              <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-xs">
+                <p className="font-bold text-slate-900">Cancellation &amp; Refund Ledger</p>
+                <dl className="mt-2 grid gap-2 sm:grid-cols-2">
+                  <div>
+                    <dt className="text-slate-500">Cancellation Status</dt>
+                    <dd className="font-semibold text-slate-900">
+                      {statusMeta.bookingBadge.label}
+                    </dd>
+                  </div>
+                  {liveBooking.cancelledAt ? (
+                    <div>
+                      <dt className="text-slate-500">Cancelled On</dt>
+                      <dd className="font-medium text-slate-800">
+                        {formatDateTimeIst(liveBooking.cancelledAt)}
+                      </dd>
+                    </div>
+                  ) : null}
+                  <div>
+                    <dt className="text-slate-500">Refund Amount</dt>
+                    <dd className="font-bold text-slate-900">
+                      {money(statusMeta.refundedRupees, currency)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-slate-500">Cancellation Fee Retained</dt>
+                    <dd className="font-medium text-slate-800">
+                      {money(
+                        statusMeta.isCaptured
+                          ? Math.max(0, statusMeta.paidRupees - statusMeta.refundedRupees)
+                          : 0,
+                        currency,
+                      )}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt className="text-slate-500">Refund Processing Status</dt>
+                    <dd className="font-semibold text-slate-900">
+                      {liveRefund?.requiresReconciliation
+                        ? "Under Reconciliation"
+                        : liveRefund?.status === "processed" || liveBooking.status === "refunded"
+                          ? "Processed to Original Payment Method"
+                          : liveRefund?.status === "submitted"
+                            ? "Submitted to Payment Gateway"
+                            : statusMeta.refundedRupees > 0 ||
+                                liveBooking.status === "refund_pending"
+                              ? "Refund Pending"
+                              : "No Refund Applicable"}
+                    </dd>
+                  </div>
+                  {refundTransactionId ? (
+                    <div>
+                      <dt className="text-slate-500">Refund Reference ID</dt>
+                      <dd className="font-mono font-semibold text-slate-900 break-all">
+                        {refundTransactionId}
+                      </dd>
+                    </div>
+                  ) : null}
+                </dl>
+              </div>
+            </section>
+          ) : null}
+
+          {/* Payment Ledger & Compliance Footer */}
+          <div
+            data-testid="invoice-payment-footer"
+            className="invoice-avoid-break grid gap-6 border-t border-[#e8ebef] bg-[#fbfcfd] px-4 py-5 text-xs sm:grid-cols-2 sm:px-10 sm:py-7"
+          >
+            <div className="space-y-1.5">
+              <p className="font-bold text-slate-800">Payment Details (Authoritative)</p>
+              <div>
+                <span
+                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${pillClasses(
+                    statusMeta.paymentBadge.tone,
+                  )}`}
+                >
+                  {statusMeta.paymentBadge.tone === "emerald" ? (
+                    <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
+                  ) : statusMeta.paymentBadge.tone === "rose" ? (
+                    <XCircle className="h-3 w-3" aria-hidden="true" />
+                  ) : (
+                    <Clock className="h-3 w-3" aria-hidden="true" />
+                  )}
+                  <span>{statusMeta.paymentBadge.label}</span>
                 </span>
               </div>
-              <p className="mt-2.5 text-xs text-[#6e7b8c]">
-                Method: <span className="font-medium text-slate-700">{paymentMethod}</span>
+              <p className="text-[#6e7b8c]">
+                Provider:{" "}
+                <span className="font-medium text-slate-800">
+                  {livePayment?.provider || "Razorpay"}
+                </span>{" "}
+                · Method: <span className="font-medium text-slate-800">{paymentMethod}</span>
               </p>
-              <p className="mt-0.5 font-mono text-[11px] text-slate-500">
-                Payment Ref: {paymentRef}
+              {razorpayPaymentId ? (
+                <p className="font-mono text-[11px] text-slate-600 break-all">
+                  Payment ID: {razorpayPaymentId}
+                </p>
+              ) : null}
+              {razorpayOrderId ? (
+                <p className="font-mono text-[11px] text-slate-600 break-all">
+                  Order ID: {razorpayOrderId}
+                </p>
+              ) : null}
+              <p className="text-[#6e7b8c]">
+                Amount Paid:{" "}
+                <strong className="text-slate-900">{money(statusMeta.paidRupees, currency)}</strong>
+                {statusMeta.pendingRupees > 0 ? (
+                  <>
+                    {" "}
+                    · Pending:{" "}
+                    <strong className="text-amber-800">
+                      {money(statusMeta.pendingRupees, currency)}
+                    </strong>
+                  </>
+                ) : null}
+                {statusMeta.refundedRupees > 0 ? (
+                  <>
+                    {" "}
+                    · Refunded:{" "}
+                    <strong className="text-slate-900">
+                      {money(statusMeta.refundedRupees, currency)}
+                    </strong>
+                  </>
+                ) : null}
               </p>
             </div>
-            <div className="sm:text-right">
-              <p className="font-bold text-slate-800">GST Compliance Summary</p>
-              <p className="mt-2 text-xs text-[#6e7b8c]">
-                Net Taxable Value: <span className="font-medium text-slate-700">{money(subtotal)}</span>
+
+            <div className="space-y-1.5 sm:text-right">
+              <p className="font-bold text-slate-800">GST &amp; Document Compliance</p>
+              <p className="text-[#6e7b8c]">
+                Charges Subtotal:{" "}
+                <span className="font-medium text-slate-800">
+                  {money(breakdown.subtotal, currency)}
+                </span>{" "}
+                · Total GST ({breakdown.gstSlabLabel}):{" "}
+                <span className="font-medium text-slate-800">
+                  {money(breakdown.taxes, currency)}
+                </span>
               </p>
-              <p className="mt-0.5 text-xs text-[#6e7b8c]">
-                Total GST Collected: <span className="font-medium text-slate-700">{money(taxes)}</span>
-              </p>
-              <p className="mt-3 text-[11px] text-[#8a95a3]">
-                This is a digitally generated tax invoice issued by StayCo under Section 31 of the CGST Act, 2017.
+              {!breakdown.hasCompleteSnapshot ? (
+                <p className="text-[11px] text-amber-800">
+                  Historical reservation record: derived from stored booking total without modern
+                  itemized tax snapshot.
+                </p>
+              ) : null}
+              <p className="text-[11px] text-[#8a95a3]">
+                Digitally generated {statusMeta.invoiceTitle.toLowerCase()} for booking {bookingRef}
+                {business.legalEntity ? ` by ${business.legalEntity}` : ""}. Access codes and
+                gateway secrets are intentionally omitted.
               </p>
             </div>
           </div>
-        </section>
+        </article>
       </div>
     </main>
   );

@@ -2,6 +2,7 @@ import { formatINR } from "@/utils/format";
 import { Check, Clock, Flame, Minus, Plus, Sparkles, UtensilsCrossed } from "lucide-react";
 import {
   calculateAddOnUnitTotal,
+  canonicalAddOnTitle,
   formatAddOnPricingLabel,
   type AddOnCategory,
   type PropertyAddOn,
@@ -116,7 +117,9 @@ export function GuestAddOnsSelector({
                   <CategoryIcon category={item.category} />
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs sm:text-sm font-bold text-slate-900">{item.title}</p>
+                  <p className="text-xs sm:text-sm font-bold text-slate-900">
+                    {canonicalAddOnTitle(item.title, item.id)}
+                  </p>
                   {item.description ? (
                     <p className="mt-0.5 line-clamp-2 text-[11px] text-slate-500">
                       {item.description}
@@ -126,7 +129,9 @@ export function GuestAddOnsSelector({
                     <span className="font-extrabold text-[var(--color-navy)]">
                       {formatINR(item.price)}
                     </span>
-                    <span className="text-slate-500">{formatAddOnPricingLabel(item.pricingType)}</span>
+                    <span className="text-slate-500">
+                      {formatAddOnPricingLabel(item.pricingType)}
+                    </span>
                     {isSelected && lineAmount !== item.price ? (
                       <span className="font-bold text-emerald-700">
                         · Total {formatINR(lineAmount)}

@@ -16,6 +16,7 @@ import {
   calculateCommissionSplit,
   resolveCommissionPercent,
 } from "./domain/commission.js";
+import { resolveGstSlabPercent } from "./domain/gst.js";
 import { submittedUnitFields } from "./domain/submittedUnits.js";
 import {
   calculateSelectedAddOns,
@@ -567,9 +568,10 @@ export const quoteStay = onCall({ region: "asia-south1" }, async (request) => {
   const nightlyRates = baseNightlyRates;
   const accommodation = nightlyRates.reduce((sum, rate) => sum + rate, 0);
   const discount = asNumber(property.discountAmount);
-  const taxes = Math.round(
-    (Math.max(0, accommodation + extraGuestFee - discount) * asNumber(property.taxPercent)) / 100,
-  );
+  const nightsCount = Math.max(1, dates.length);
+  const taxableStayAmount = Math.max(0, accommodation + extraGuestFee - discount);
+  const taxPercent = resolveGstSlabPercent(taxableStayAmount / nightsCount);
+  const taxes = Math.round((taxableStayAmount * taxPercent) / 100);
   return {
     checkIn: input.checkIn,
     checkOut: input.checkOut,
@@ -579,6 +581,7 @@ export const quoteStay = onCall({ region: "asia-south1" }, async (request) => {
     cleaningFee,
     extraGuestFee,
     serviceFee,
+    taxPercent,
     taxes,
     discount,
     total: accommodation + cleaningFee + extraGuestFee + taxes - discount,
@@ -742,9 +745,13 @@ async function calculateBookingQuote(
     nights: dates.length,
     guests: input.guests,
   });
+  const nightsCount = Math.max(1, dates.length);
+  const nightlyTariffPerUnit =
+    Math.max(0, accommodation + extraGuestFee - propertyDiscount) / nightsCount;
+  const taxPercent = resolveGstSlabPercent(nightlyTariffPerUnit);
   const taxes = Math.round(
     (Math.max(0, accommodation + extraGuestFee + addOnResult.addOnsTotal - propertyDiscount) *
-      asNumber(property.taxPercent)) /
+      taxPercent) /
       100,
   );
   const preCouponSubtotal = Math.max(
@@ -790,6 +797,7 @@ async function calculateBookingQuote(
       serviceFee,
       addOnsTotal: addOnResult.addOnsTotal,
       selectedAddOns: addOnResult.lines,
+      taxPercent,
       taxes,
       discount,
       nights: dates.length,
@@ -1297,7 +1305,11 @@ async function confirmPayment(
 
     const split = calculateCommissionSplit(
       booking.totalAmount,
-      resolveCommissionPercent(booking.commissionPercent, null, DEFAULT_PLATFORM_COMMISSION_PERCENT),
+      resolveCommissionPercent(
+        booking.commissionPercent,
+        null,
+        DEFAULT_PLATFORM_COMMISSION_PERCENT,
+      ),
     );
     transaction.update(bookingRef, {
       status: "confirmed",

@@ -25,11 +25,7 @@ export function PricingPage() {
   const navigate = useNavigate();
   const [billingCycle, setBillingCycle] = useState<BillingCycle>("monthly");
 
-  const plans = [
-    SUBSCRIPTION_PLANS.starter,
-    SUBSCRIPTION_PLANS.growth,
-    SUBSCRIPTION_PLANS.premium,
-  ];
+  const plans = [SUBSCRIPTION_PLANS.starter, SUBSCRIPTION_PLANS.growth, SUBSCRIPTION_PLANS.premium];
 
   const handleSelectPlan = (planId: SubscriptionPlanId) => {
     const onboardingUrl = `/host/onboarding?plan=${planId}&cycle=${billingCycle}`;
@@ -61,7 +57,8 @@ export function PricingPage() {
           </h1>
 
           <p className="mx-auto mt-1.5 max-w-xl text-xs sm:text-sm text-slate-300">
-            Keep 100% of your guest booking revenue. No payment needed upfront during your 60-Day Free Trial.
+            Keep 100% of your guest booking revenue. No payment needed upfront during your 60-Day
+            Free Trial.
           </p>
 
           {/* Billing Cycle Toggle */}
@@ -123,7 +120,9 @@ export function PricingPage() {
                   <div className="flex items-center justify-between">
                     <div>
                       <h3 className="text-xl font-bold text-slate-900">{plan.name}</h3>
-                      <p className="mt-0.5 text-xs font-medium text-slate-500">{plan.description}</p>
+                      <p className="mt-0.5 text-xs font-medium text-slate-500">
+                        {plan.description}
+                      </p>
                     </div>
                     <span className="inline-flex items-center rounded-xl bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-700">
                       Up to {plan.maximumUnits} {plan.maximumUnits === 1 ? "Unit" : "Units"}
@@ -148,7 +147,8 @@ export function PricingPage() {
                     </p>
                     {billingCycle === "annual" && (
                       <p className="mt-1.5 text-xs font-semibold text-emerald-600">
-                        Effective ₹{Math.round(pricing.totalAmount / 12).toLocaleString("en-IN")}/month (~16% discount)
+                        Effective ₹{Math.round(pricing.totalAmount / 12).toLocaleString("en-IN")}
+                        /month (~16% discount)
                       </p>
                     )}
                   </div>
@@ -166,7 +166,8 @@ export function PricingPage() {
                         <Check className="h-3.5 w-3.5" />
                       </div>
                       <span>
-                        Max <strong>{plan.maximumUnits}</strong> bookable {plan.maximumUnits === 1 ? "unit" : "units"}
+                        Max <strong>{plan.maximumUnits}</strong> bookable{" "}
+                        {plan.maximumUnits === 1 ? "unit" : "units"}
                       </span>
                     </li>
                     <li className="flex items-center gap-3 text-slate-700">
@@ -279,88 +280,142 @@ export function PricingPage() {
             </thead>
             <tbody className="divide-y divide-slate-100 text-sm">
               <tr>
-                <td className="py-4 px-6 font-semibold text-slate-900">StayCo Booking Commission</td>
+                <td className="py-4 px-6 font-semibold text-slate-900">
+                  StayCo Booking Commission
+                </td>
                 <td className="py-4 px-6 text-center font-bold text-emerald-800">0%</td>
-                <td className="py-4 px-6 text-center font-bold text-emerald-800 bg-emerald-50/30">0%</td>
+                <td className="py-4 px-6 text-center font-bold text-emerald-800 bg-emerald-50/30">
+                  0%
+                </td>
                 <td className="py-4 px-6 text-center font-bold text-emerald-800">0%</td>
               </tr>
               <tr>
                 <td className="py-4 px-6 font-semibold text-slate-900">Bookable Units Included</td>
                 <td className="py-4 px-6 text-center font-bold text-slate-800">1 Unit</td>
-                <td className="py-4 px-6 text-center font-bold text-emerald-800 bg-emerald-50/30">Up to 5 Units</td>
+                <td className="py-4 px-6 text-center font-bold text-emerald-800 bg-emerald-50/30">
+                  Up to 5 Units
+                </td>
                 <td className="py-4 px-6 text-center font-bold text-slate-800">Up to 10 Units</td>
               </tr>
               <tr>
-                <td className="py-4 px-6 font-semibold text-slate-900">Unlimited Confirmed Bookings</td>
-                <td className="py-4 px-6 text-center text-emerald-600"><Check className="mx-auto h-5 w-5" /></td>
-                <td className="py-4 px-6 text-center text-emerald-600 bg-emerald-50/30"><Check className="mx-auto h-5 w-5" /></td>
-                <td className="py-4 px-6 text-center text-emerald-600"><Check className="mx-auto h-5 w-5" /></td>
+                <td className="py-4 px-6 font-semibold text-slate-900">
+                  Unlimited Confirmed Bookings
+                </td>
+                <td className="py-4 px-6 text-center text-emerald-600">
+                  <Check className="mx-auto h-5 w-5" />
+                </td>
+                <td className="py-4 px-6 text-center text-emerald-600 bg-emerald-50/30">
+                  <Check className="mx-auto h-5 w-5" />
+                </td>
+                <td className="py-4 px-6 text-center text-emerald-600">
+                  <Check className="mx-auto h-5 w-5" />
+                </td>
               </tr>
               <tr>
-                <td className="py-4 px-6 font-semibold text-slate-900">Availability & Rate Calendar</td>
-                <td className="py-4 px-6 text-center text-emerald-600"><Check className="mx-auto h-5 w-5" /></td>
-                <td className="py-4 px-6 text-center text-emerald-600 bg-emerald-50/30"><Check className="mx-auto h-5 w-5" /></td>
-                <td className="py-4 px-6 text-center text-emerald-600"><Check className="mx-auto h-5 w-5" /></td>
+                <td className="py-4 px-6 font-semibold text-slate-900">
+                  Availability & Rate Calendar
+                </td>
+                <td className="py-4 px-6 text-center text-emerald-600">
+                  <Check className="mx-auto h-5 w-5" />
+                </td>
+                <td className="py-4 px-6 text-center text-emerald-600 bg-emerald-50/30">
+                  <Check className="mx-auto h-5 w-5" />
+                </td>
+                <td className="py-4 px-6 text-center text-emerald-600">
+                  <Check className="mx-auto h-5 w-5" />
+                </td>
               </tr>
               <tr>
-                <td className="py-4 px-6 font-semibold text-slate-900">Pricing Overrides & Minimum Stay Rules</td>
+                <td className="py-4 px-6 font-semibold text-slate-900">
+                  Pricing Overrides & Minimum Stay Rules
+                </td>
                 <td className="py-4 px-6 text-center text-slate-600">Basic</td>
-                <td className="py-4 px-6 text-center font-semibold text-emerald-800 bg-emerald-50/30">Advanced</td>
+                <td className="py-4 px-6 text-center font-semibold text-emerald-800 bg-emerald-50/30">
+                  Advanced
+                </td>
                 <td className="py-4 px-6 text-center font-semibold text-slate-800">Advanced</td>
               </tr>
               <tr>
                 <td className="py-4 px-6 font-semibold text-slate-900">Booking Notifications</td>
                 <td className="py-4 px-6 text-center text-slate-600">Basic</td>
-                <td className="py-4 px-6 text-center font-semibold text-emerald-800 bg-emerald-50/30">Advanced</td>
+                <td className="py-4 px-6 text-center font-semibold text-emerald-800 bg-emerald-50/30">
+                  Advanced
+                </td>
                 <td className="py-4 px-6 text-center font-semibold text-slate-800">Advanced</td>
               </tr>
               <tr>
                 <td className="py-4 px-6 font-semibold text-slate-900">WhatsApp Automation</td>
                 <td className="py-4 px-6 text-center text-slate-600">Add-on</td>
-                <td className="py-4 px-6 text-center font-semibold text-emerald-800 bg-emerald-50/30">Limited</td>
+                <td className="py-4 px-6 text-center font-semibold text-emerald-800 bg-emerald-50/30">
+                  Limited
+                </td>
                 <td className="py-4 px-6 text-center font-semibold text-slate-800">Extended</td>
               </tr>
               <tr>
                 <td className="py-4 px-6 font-semibold text-slate-900">Revenue Analytics</td>
                 <td className="py-4 px-6 text-center text-slate-600">Basic</td>
-                <td className="py-4 px-6 text-center font-semibold text-emerald-800 bg-emerald-50/30">Advanced</td>
+                <td className="py-4 px-6 text-center font-semibold text-emerald-800 bg-emerald-50/30">
+                  Advanced
+                </td>
                 <td className="py-4 px-6 text-center font-semibold text-slate-800">Advanced</td>
               </tr>
               <tr>
                 <td className="py-4 px-6 font-semibold text-slate-900">Guest CRM & History</td>
                 <td className="py-4 px-6 text-center text-slate-300">—</td>
-                <td className="py-4 px-6 text-center font-semibold text-emerald-800 bg-emerald-50/30">Basic</td>
+                <td className="py-4 px-6 text-center font-semibold text-emerald-800 bg-emerald-50/30">
+                  Basic
+                </td>
                 <td className="py-4 px-6 text-center font-semibold text-slate-800">Advanced</td>
               </tr>
               <tr>
                 <td className="py-4 px-6 font-semibold text-slate-900">Marketing & Coupon Tools</td>
                 <td className="py-4 px-6 text-center text-slate-300">—</td>
-                <td className="py-4 px-6 text-center text-emerald-600 bg-emerald-50/30"><Check className="mx-auto h-5 w-5" /></td>
-                <td className="py-4 px-6 text-center text-emerald-600"><Check className="mx-auto h-5 w-5" /></td>
+                <td className="py-4 px-6 text-center text-emerald-600 bg-emerald-50/30">
+                  <Check className="mx-auto h-5 w-5" />
+                </td>
+                <td className="py-4 px-6 text-center text-emerald-600">
+                  <Check className="mx-auto h-5 w-5" />
+                </td>
               </tr>
               <tr>
                 <td className="py-4 px-6 font-semibold text-slate-900">Promotional Placement</td>
                 <td className="py-4 px-6 text-center text-slate-600">Standard</td>
-                <td className="py-4 px-6 text-center font-semibold text-emerald-800 bg-emerald-50/30">Eligible</td>
-                <td className="py-4 px-6 text-center font-semibold text-amber-800">Priority Eligible</td>
+                <td className="py-4 px-6 text-center font-semibold text-emerald-800 bg-emerald-50/30">
+                  Eligible
+                </td>
+                <td className="py-4 px-6 text-center font-semibold text-amber-800">
+                  Priority Eligible
+                </td>
               </tr>
               <tr>
-                <td className="py-4 px-6 font-semibold text-slate-900">Multi-Property Management</td>
+                <td className="py-4 px-6 font-semibold text-slate-900">
+                  Multi-Property Management
+                </td>
                 <td className="py-4 px-6 text-center text-slate-300">—</td>
                 <td className="py-4 px-6 text-center text-slate-500 bg-emerald-50/30">Add-on</td>
-                <td className="py-4 px-6 text-center text-emerald-600"><Check className="mx-auto h-5 w-5" /></td>
+                <td className="py-4 px-6 text-center text-emerald-600">
+                  <Check className="mx-auto h-5 w-5" />
+                </td>
               </tr>
               <tr>
-                <td className="py-4 px-6 font-semibold text-slate-900">Dedicated Account Manager</td>
+                <td className="py-4 px-6 font-semibold text-slate-900">
+                  Dedicated Account Manager
+                </td>
                 <td className="py-4 px-6 text-center text-slate-300">—</td>
                 <td className="py-4 px-6 text-center text-slate-300 bg-emerald-50/30">—</td>
-                <td className="py-4 px-6 text-center text-emerald-600"><Check className="mx-auto h-5 w-5" /></td>
+                <td className="py-4 px-6 text-center text-emerald-600">
+                  <Check className="mx-auto h-5 w-5" />
+                </td>
               </tr>
               <tr>
-                <td className="py-4 px-6 font-semibold text-slate-900">Monthly Performance Review</td>
+                <td className="py-4 px-6 font-semibold text-slate-900">
+                  Monthly Performance Review
+                </td>
                 <td className="py-4 px-6 text-center text-slate-300">—</td>
                 <td className="py-4 px-6 text-center text-slate-300 bg-emerald-50/30">—</td>
-                <td className="py-4 px-6 text-center text-emerald-600"><Check className="mx-auto h-5 w-5" /></td>
+                <td className="py-4 px-6 text-center text-emerald-600">
+                  <Check className="mx-auto h-5 w-5" />
+                </td>
               </tr>
             </tbody>
           </table>
@@ -372,13 +427,21 @@ export function PricingPage() {
         <div className="mx-auto max-w-4xl space-y-4 text-xs text-slate-600">
           <h4 className="text-sm font-bold text-slate-900">Commercial & Tax Policies</h4>
           <p>
-            1. <strong>Taxes:</strong> All subscription plan prices are quoted in Indian Rupees (INR) and exclude applicable 18% Goods and Services Tax (GST). Appropriate GST invoices are issued upon successful transaction completion.
+            1. <strong>Taxes:</strong> Displayed subscription plan totals are in Indian Rupees (INR)
+            and include applicable 18% Goods and Services Tax (GST), with pre-tax base prices shown
+            alongside. Appropriate GST invoices are issued upon successful transaction completion.
           </p>
           <p>
-            2. <strong>0% Commission Policy:</strong> StayCo charges zero percent (0%) booking commission on room revenue for hosts active under an active trial or paid subscription plan. Third-party payment gateway transaction charges and optional messaging add-ons are processed separately.
+            2. <strong>0% Commission Policy:</strong> StayCo charges zero percent (0%) booking
+            commission on room revenue for hosts active under an active trial or paid subscription
+            plan. Third-party payment gateway transaction charges and optional messaging add-ons are
+            processed separately.
           </p>
           <p>
-            3. <strong>60-Day Trial Policy:</strong> New property registrations receive a complimentary 60-day trial period with full operational capabilities. Upon trial expiry without renewal, existing confirmed bookings remain fully honored and manageable, while new reservations and search visibility are paused.
+            3. <strong>60-Day Trial Policy:</strong> New property registrations receive a
+            complimentary 60-day trial period with full operational capabilities. Upon trial expiry
+            without renewal, existing confirmed bookings remain fully honored and manageable, while
+            new reservations and search visibility are paused.
           </p>
         </div>
       </section>

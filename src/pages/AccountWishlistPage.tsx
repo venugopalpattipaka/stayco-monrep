@@ -48,7 +48,10 @@ export function AccountWishlistPage() {
               try {
                 const snap = await getDoc(doc(firestore!, "properties", propId));
                 if (snap.exists()) {
-                  return toProperty(snap.id, snap.data() as OwnerPropertyDraft & Record<string, unknown>);
+                  return toProperty(
+                    snap.id,
+                    snap.data() as OwnerPropertyDraft & Record<string, unknown>,
+                  );
                 }
               } catch {
                 // Ignore individual fetch failure
@@ -107,6 +110,7 @@ export function AccountWishlistPage() {
         <EmptyState
           title="No saved stays yet"
           description="Save a stay from its property page and it will appear here."
+          ctaLabel="Explore stays"
         />
       )}
     </AccountShell>

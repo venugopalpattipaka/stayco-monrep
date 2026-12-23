@@ -129,10 +129,9 @@ export function LoginPage() {
     navigationStartedRef.current = true;
     const effectiveRoles = hintRoles && hintRoles.length ? hintRoles : roles;
     if (isNativePlatform()) {
-      navigate(
-        getNativeDestination(effectiveRoles, hintRoles ? undefined : authorizedApps),
-        { replace: true },
-      );
+      navigate(getNativeDestination(effectiveRoles, hintRoles ? undefined : authorizedApps), {
+        replace: true,
+      });
       return;
     }
     if (isMultiDomainRoutingEnabled()) {
@@ -414,19 +413,25 @@ export function LoginPage() {
           {/* Subtle top brand hairline accent */}
           <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-amber-400 via-[#1b2e4b] to-amber-400 opacity-90" />
 
-          {/* Header with Logo and Stays Link */}
+          {/* Header with Logo (Native) and Stays Link */}
           <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3 pt-0.5">
-            <Link
-              to="/"
-              className="inline-block rounded-lg outline-none transition-transform hover:opacity-90 focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
-              aria-label="StayCo Home"
-            >
-              <img
-                src="/brand/StayCo-no-tagline.svg"
-                alt="StayCo"
-                className="h-8 w-auto object-contain"
-              />
-            </Link>
+            {isNative ? (
+              <Link
+                to="/"
+                className="inline-block rounded-lg outline-none transition-transform hover:opacity-90 focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
+                aria-label="StayCo Home"
+              >
+                <img
+                  src="/brand/StayCo-no-tagline.svg"
+                  alt="StayCo"
+                  className="h-8 w-auto object-contain"
+                />
+              </Link>
+            ) : (
+              <span className="text-xs font-bold uppercase tracking-wider text-[#1b2e4b]">
+                StayCo Account
+              </span>
+            )}
             {!isNative ? (
               <Link
                 to="/search"
@@ -819,17 +824,23 @@ export function AuthShell({
           <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-amber-400 via-[#1b2e4b] to-amber-400 opacity-90" />
 
           <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3 pt-0.5">
-            <Link
-              to="/"
-              className="inline-block rounded-lg outline-none transition-transform hover:opacity-90 focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
-              aria-label="StayCo Home"
-            >
-              <img
-                src="/brand/StayCo-no-tagline.svg"
-                alt="StayCo"
-                className="h-8 w-auto object-contain"
-              />
-            </Link>
+            {isNativePlatform() ? (
+              <Link
+                to="/"
+                className="inline-block rounded-lg outline-none transition-transform hover:opacity-90 focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
+                aria-label="StayCo Home"
+              >
+                <img
+                  src="/brand/StayCo-no-tagline.svg"
+                  alt="StayCo"
+                  className="h-8 w-auto object-contain"
+                />
+              </Link>
+            ) : (
+              <span className="text-xs font-bold uppercase tracking-wider text-[#1b2e4b]">
+                StayCo Account
+              </span>
+            )}
             <Link
               to="/login"
               className="inline-flex items-center gap-1 text-xs font-semibold text-slate-500 transition hover:text-[#1b2e4b]"

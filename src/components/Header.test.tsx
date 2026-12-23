@@ -68,7 +68,7 @@ describe("Header role-scoped navigation", () => {
     expect(screen.getByRole("menuitem", { name: /bookings/i })).toBeDefined();
   });
 
-  it("shows Supervisor Operations to verified supervisors", () => {
+  it("shows exact Supervisor sidebar items in the public Header dropdown for verified supervisors and navigates links properly", () => {
     mocks.authState.roles = ["supervisor", "guest"];
     mocks.authState.role = "supervisor";
     mocks.authState.authorizedApps = ["host", "guest"];
@@ -76,8 +76,35 @@ describe("Header role-scoped navigation", () => {
     render(createElement(MemoryRouter, null, createElement(Header)));
     fireEvent.click(screen.getByRole("button", { name: /test user/i }));
 
-    expect(screen.getByRole("menuitem", { name: /supervisor operations/i })).toBeDefined();
+    const menuItems = screen.getAllByRole("menuitem").map((el) => el.textContent?.trim());
+    expect(menuItems).toEqual([
+      "Dashboard",
+      "My Properties",
+      "Bookings",
+      "Calendar",
+      "Approval Requests",
+      "My Profile",
+      "Wishlist",
+      "Personal Bookings",
+      "Sign out",
+    ]);
     expect(screen.queryByRole("menuitem", { name: /earnings/i })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: /supervisor operations/i })).toBeNull();
+
+    fireEvent.click(screen.getByRole("menuitem", { name: "Bookings" }));
+    expect(mocks.navigateToApplication).toHaveBeenCalledWith(
+      "host",
+      "/host/bookings",
+      expect.any(Function),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /test user/i }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Personal Bookings" }));
+    expect(mocks.navigateToApplication).toHaveBeenCalledWith(
+      "guest",
+      "/account/bookings",
+      expect.any(Function),
+    );
   });
 
   it("shows Support navigation to support_agent without Admin escalation", () => {
@@ -90,5 +117,17 @@ describe("Header role-scoped navigation", () => {
 
     expect(screen.getByRole("button", { name: /^support$/i })).toBeDefined();
     expect(screen.queryByRole("button", { name: /^admin$/i })).toBeNull();
+  });
+
+  it("renders Home, Profile, Wishlist, Bookings, and Sign out in the guest mobile menu", () => {
+    render(createElement(MemoryRouter, null, createElement(Header)));
+
+    fireEvent.click(screen.getByRole("button", { name: /open menu/i }));
+
+    expect(screen.getByRole("link", { name: "Home" })).toBeDefined();
+    expect(screen.getByRole("link", { name: "Profile" })).toBeDefined();
+    expect(screen.getByRole("link", { name: "Wishlist" })).toBeDefined();
+    expect(screen.getByRole("link", { name: "Bookings" })).toBeDefined();
+    expect(screen.getByRole("button", { name: "Sign out" })).toBeDefined();
   });
 });

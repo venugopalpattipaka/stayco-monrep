@@ -89,7 +89,14 @@ export function ProtectedRoute({
     }
     return <Navigate to={`/login?redirect=${encodeURIComponent(returnTo)}`} replace />;
   }
-  if (!profileComplete && !roles.some(isStaffRole) && location.pathname !== "/account/profile")
+  const requiresCompletedProfile =
+    /^\/(checkout|booking|booking-result|booking-invoice|tickets)(\/|$)/.test(location.pathname);
+  if (
+    !profileComplete &&
+    !roles.some(isStaffRole) &&
+    requiresCompletedProfile &&
+    location.pathname !== "/account/profile"
+  )
     return (
       <Navigate
         to={`/account/profile?onboarding=1&redirect=${encodeURIComponent(`${location.pathname}${location.search}${location.hash}`)}`}

@@ -41,6 +41,7 @@ export type AvailableUnit = {
     extraGuestFee?: number;
     serviceFee?: number;
     addOnsTotal?: number;
+    taxPercent?: number;
     taxes?: number;
     discount?: number;
     nights?: number;
@@ -86,7 +87,8 @@ export async function startIndividualBooking(
   if (input.couponCode?.trim()) payload.couponCode = input.couponCode.trim().toUpperCase();
   if (input.selectedAddOns?.length) payload.selectedAddOns = input.selectedAddOns;
   if (input.specialRequests?.trim()) payload.specialRequests = input.specialRequests.trim();
-  if (input.estimatedArrivalTime?.trim()) payload.estimatedArrivalTime = input.estimatedArrivalTime.trim();
+  if (input.estimatedArrivalTime?.trim())
+    payload.estimatedArrivalTime = input.estimatedArrivalTime.trim();
 
   const created = await individualCommand<{
     bookingId: string;
@@ -149,7 +151,8 @@ export async function startMultiIndividualBooking(
   if (input.couponCode?.trim()) payload.couponCode = input.couponCode.trim().toUpperCase();
   if (input.selectedAddOns?.length) payload.selectedAddOns = input.selectedAddOns;
   if (input.specialRequests?.trim()) payload.specialRequests = input.specialRequests.trim();
-  if (input.estimatedArrivalTime?.trim()) payload.estimatedArrivalTime = input.estimatedArrivalTime.trim();
+  if (input.estimatedArrivalTime?.trim())
+    payload.estimatedArrivalTime = input.estimatedArrivalTime.trim();
 
   const created = await individualCommand<{
     bookingId: string;
@@ -176,4 +179,40 @@ export async function startMultiIndividualBooking(
 
 export async function cancelGuestBooking(bookingId: string) {
   return individualCommand<{ outcome: string }>("cancel", { bookingId });
+}
+
+export async function previewCancellationRefund(bookingId: string) {
+  return individualCommand<{ status: string; refundAmount: number }>("cancelPreview", {
+    bookingId,
+  });
+}
+
+export async function fetchAuthoritativeBookingInvoice(bookingId: string) {
+  return individualCommand<{
+    booking: Record<string, unknown>;
+    property: Record<string, unknown> | null;
+    payment: Record<string, unknown> | null;
+    refund: Record<string, unknown> | null;
+  }>("getInvoice", { bookingId });
+}
+
+export type AuthoritativeBookingDetailsResponse = {
+  booking: Record<string, unknown>;
+  property: Record<string, unknown> | null;
+  contact?: { propertyPhone?: string; propertyEmail?: string } | null;
+  payment: Record<string, unknown> | null;
+  refund: Record<string, unknown> | null;
+  events?: Array<{
+    id: string;
+    type: string;
+    label: string;
+    timestamp: string;
+    actorRole?: string;
+  }>;
+};
+
+export async function fetchAuthoritativeBookingDetails(bookingId: string) {
+  return individualCommand<AuthoritativeBookingDetailsResponse>("getBookingDetails", {
+    bookingId,
+  });
 }

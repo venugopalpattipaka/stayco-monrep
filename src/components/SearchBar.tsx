@@ -149,6 +149,7 @@ export function SearchBar({
 
   return (
     <form
+      noValidate
       className={`relative z-30 transition-all ${
         compact
           ? "p-0 shadow-none"
@@ -470,11 +471,6 @@ export function SearchBar({
         {/* Search Submit Button */}
         <button
           type="submit"
-          onClick={() => {
-            if (checkIn && checkOut && checkOut <= checkIn) {
-              setDateError("Check-out must be after check-in.");
-            }
-          }}
           className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[#1b2e4b] px-6 text-sm font-semibold text-white shadow-xs outline-none transition-all duration-200 hover:bg-[#243d64] hover:shadow-sm focus-visible:ring-2 focus-visible:ring-[#1b2e4b] focus-visible:ring-offset-2 active:scale-95 lg:w-auto"
         >
           <Search className="h-4 w-4" />

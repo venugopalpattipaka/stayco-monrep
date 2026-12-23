@@ -29,10 +29,7 @@ export type PropertySearchResult = {
 };
 
 export interface PropertyRepository {
-  search(
-    filters: SearchFilters,
-    cursor?: DocumentSnapshot,
-  ): Promise<PropertySearchResult>;
+  search(filters: SearchFilters, cursor?: DocumentSnapshot): Promise<PropertySearchResult>;
   getBySlug(slug: string): Promise<Property | null>;
   featured(limit: number): Promise<Property[]>;
   similar(property: Property, limit: number): Promise<Property[]>;
@@ -93,7 +90,28 @@ function sort(items: Property[], sortBy: SearchFilters["sort"]) {
         )
       : items;
 }
-export function toProperty(id: string, value: OwnerPropertyDraft & Record<string, unknown>): Property {
+function normalizeLocationLabel(value: string): string {
+  const trimmed = value.trim();
+  if (!trimmed) return "";
+  return trimmed
+    .split(",")
+    .map((segment) =>
+      segment
+        .trim()
+        .split(/\s+/)
+        .map((word) =>
+          word && word === word.toLowerCase() ? word.charAt(0).toUpperCase() + word.slice(1) : word,
+        )
+        .join(" "),
+    )
+    .filter(Boolean)
+    .join(", ");
+}
+
+export function toProperty(
+  id: string,
+  value: OwnerPropertyDraft & Record<string, unknown>,
+): Property {
   const imageUrls = value.images?.map((image) => image.url) ?? [];
   const addressDetails =
     value.addressDetails && typeof value.addressDetails === "object"
@@ -146,10 +164,11 @@ export function toProperty(id: string, value: OwnerPropertyDraft & Record<string
     id,
     slug: readablePropertySlug(value, id),
     title: value.name,
-    location: [city, state].filter(Boolean).join(", "),
+    location: normalizeLocationLabel([city, state].filter(Boolean).join(", ")),
     latitude: Number.isFinite(latitude) ? latitude : undefined,
     longitude: Number.isFinite(longitude) ? longitude : undefined,
-    publicLocation: typeof value.publicLocation === "string" ? value.publicLocation : "",
+    publicLocation:
+      typeof value.publicLocation === "string" ? normalizeLocationLabel(value.publicLocation) : "",
     transportDetails: typeof value.transportDetails === "string" ? value.transportDetails : "",
     googleMapsLink: typeof value.googleMapsLink === "string" ? value.googleMapsLink : "",
     region: city,
@@ -217,7 +236,9 @@ async function filterAvailable(
       // A temporary configuration outage must not hide existing public inventory.
     }
   }
-  const enabledNames = serviceCities.filter((city) => city.enabled).map((city) => city.name.toLowerCase());
+  const enabledNames = serviceCities
+    .filter((city) => city.enabled)
+    .map((city) => city.name.toLowerCase());
   const cityFiltered = items.filter((property) => {
     const searchable = `${property.location} ${property.region}`.toLowerCase();
     return enabledNames.some((name) => searchable.includes(name));
@@ -339,7 +360,7 @@ export const firestorePropertyRepository: PropertyRepository = {
     const { items, blocked } = await filterAvailable(candidates, filters, serviceCities);
     return {
       items,
-      cursor: result.docs[result.docs.length - 1] ?? null,
+      cursor: result.docs.length >= 24 ? (result.docs[result.docs.length - 1] ?? null) : null,
       blockedCount: blocked.length,
       blockedProperties: blocked.map((p) => ({ id: p.id, title: p.title, location: p.location })),
     };
@@ -419,10 +440,7 @@ export const firestorePropertyRepository: PropertyRepository = {
       if (match)
         return cachePropertyResult(
           slug,
-          toProperty(
-            match.id,
-            match.data() as OwnerPropertyDraft & Record<string, unknown>,
-          ),
+          toProperty(match.id, match.data() as OwnerPropertyDraft & Record<string, unknown>),
         );
       if (published.docs.length < 24) break;
       cursor = published.docs[published.docs.length - 1];

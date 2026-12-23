@@ -50,7 +50,7 @@ export type BookingAddOnLine = {
 export const ADDON_TEMPLATES: PropertyAddOn[] = [
   {
     id: "bonfire",
-    title: "Bonfire & Campfire Setup",
+    title: "Bonfire Setup",
     description: "Private evening firewood & seating setup for your group",
     price: 1000,
     pricingType: "per_stay",
@@ -60,7 +60,7 @@ export const ADDON_TEMPLATES: PropertyAddOn[] = [
   },
   {
     id: "bbq_kit",
-    title: "BBQ & Barbeque Grill Setup",
+    title: "Barbeque Grill Setup",
     description: "Charcoal grill, skewers & setup ready by the lawn",
     price: 1500,
     pricingType: "per_stay",
@@ -130,6 +130,22 @@ export const ADDON_TEMPLATES: PropertyAddOn[] = [
   },
 ];
 
+export function canonicalAddOnTitle(title: string, id?: string): string {
+  const trimmed = title.trim();
+  const normalizedId = (id ?? "").trim().toLowerCase();
+  if (normalizedId === "bonfire" || /^bonfire(\s*(setup|&\s*campfire\s*setup))?$/i.test(trimmed)) {
+    return "Bonfire Setup";
+  }
+  if (
+    normalizedId === "bbq_kit" ||
+    /^(bbq|barbeque)(\s*(grill|kit))?(\s*(setup|kit))?$/i.test(trimmed) ||
+    /^bbq\s*&\s*barbeque\s*grill\s*setup$/i.test(trimmed)
+  ) {
+    return "Barbeque Grill Setup";
+  }
+  return trimmed;
+}
+
 export function formatAddOnPricingLabel(pricingType: AddOnPricingType): string {
   switch (pricingType) {
     case "per_night":
@@ -169,9 +185,11 @@ export function normalizePropertyAddOns(raw: unknown): PropertyAddOn[] {
       ? (candidate.category as AddOnCategory)
       : "other";
 
+    const canonicalTitle = canonicalAddOnTitle(title, id);
+
     normalized.push({
       id,
-      title: title.slice(0, 80),
+      title: canonicalTitle.slice(0, 80),
       ...(typeof candidate.description === "string" && candidate.description.trim()
         ? { description: candidate.description.trim().slice(0, 240) }
         : {}),

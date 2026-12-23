@@ -14,6 +14,7 @@ const checkIn_js_1 = require("./checkIn.js");
 const coupons_js_1 = require("./coupons.js");
 const addOns_js_1 = require("./domain/addOns.js");
 const commission_js_1 = require("./domain/commission.js");
+const gst_js_1 = require("./domain/gst.js");
 const stamp = () => firestore_1.FieldValue.serverTimestamp();
 const money = zod_1.z.number().finite().nonnegative().max(10000000);
 const administrator = (role) => ["super_admin", "operations_admin"].includes(role);
@@ -224,11 +225,17 @@ class IndividualBookingService {
             const submittedUnits = Array.isArray(property.units) ? property.units : [];
             const matchedSubmitted = submittedUnits.find((u) => u.name === input.unitId ||
                 u.name === input.unitTypeId ||
-                `setup_${(0, node_crypto_1.createHash)("sha256").update(`${actualPropertyId}:${submittedUnits.indexOf(u)}`).digest("hex").slice(0, 32)}` === input.unitId) ||
+                `setup_${(0, node_crypto_1.createHash)("sha256")
+                    .update(`${actualPropertyId}:${submittedUnits.indexOf(u)}`)
+                    .digest("hex")
+                    .slice(0, 32)}` === input.unitId) ||
                 submittedUnits.find((u) => Number(u.maxGuests ?? 0) >= input.guests) ||
                 submittedUnits[0];
             if (matchedSubmitted) {
-                const typeId = `setup_${(0, node_crypto_1.createHash)("sha256").update(`${actualPropertyId}:${submittedUnits.indexOf(matchedSubmitted)}`).digest("hex").slice(0, 32)}`;
+                const typeId = `setup_${(0, node_crypto_1.createHash)("sha256")
+                    .update(`${actualPropertyId}:${submittedUnits.indexOf(matchedSubmitted)}`)
+                    .digest("hex")
+                    .slice(0, 32)}`;
                 const now = stamp();
                 if (!type) {
                     const typeData = {
@@ -371,20 +378,18 @@ class IndividualBookingService {
         const accommodation = nightlyRates.reduce((total, rate) => total + rate, 0);
         const nightlyRate = Math.round(accommodation / dates.length);
         const addOnResult = (0, addOns_js_1.calculateSelectedAddOns)(property.addOns, "selectedAddOns" in input ? input.selectedAddOns : undefined, { nights: dates.length, guests: input.guests });
-        const taxes = Math.round(((accommodation + extraGuestFee + addOnResult.addOnsTotal) *
-            zod_1.z
-                .number()
-                .min(0)
-                .max(100)
-                .parse(property.taxPercent ?? 0)) /
-            100);
+        const nightsCount = Math.max(1, dates.length);
+        const taxPercent = (0, gst_js_1.resolveGstSlabPercent)((accommodation + extraGuestFee) / nightsCount);
+        const taxes = Math.round(((accommodation + extraGuestFee + addOnResult.addOnsTotal) * taxPercent) / 100);
         const subtotal = accommodation + extraGuestFee + cleaningFee + addOnResult.addOnsTotal + taxes;
         const couponCode = "couponCode" in input && input.couponCode ? (0, coupons_js_1.normalizeCouponCode)(input.couponCode) : "";
         let couponPercent = 0;
         let discount = 0;
         if (couponCode) {
             const coupon = (await tx.get(this.db.doc(`coupons/${couponCode}`))).data();
-            if (!coupon?.active || !(coupon.expiresAt instanceof firestore_1.Timestamp) || coupon.expiresAt.toMillis() <= this.now())
+            if (!coupon?.active ||
+                !(coupon.expiresAt instanceof firestore_1.Timestamp) ||
+                coupon.expiresAt.toMillis() <= this.now())
                 throw new https_1.HttpsError("failed-precondition", "This coupon is invalid or expired.");
             if (coupon.scope === "host" &&
                 (coupon.ownerId !== property.ownerId || coupon.propertyId !== actualPropertyId))
@@ -398,11 +403,25 @@ class IndividualBookingService {
         return {
             propertyId: actualPropertyId,
             ownerId: validation_js_1.documentIdSchema.parse(property.ownerId),
+            propertyContact: {
+                phone: String(property.contactPhone ||
+                    property.phone ||
+                    property.hostPhone ||
+                    property.host?.phone ||
+                    property.mobile ||
+                    property.mobileNumber ||
+                    "").trim(),
+                email: String(property.contactEmail ||
+                    property.email ||
+                    property.hostEmail ||
+                    property.host?.email ||
+                    "").trim(),
+            },
             unitName: zod_1.z.string().parse(unit.name),
             nightlyRate,
             total,
             propertyAddOns: property.addOns,
-            taxPercent: Number(property.taxPercent ?? 0),
+            taxPercent,
             couponPercent,
             cancellationPolicySnapshot: policy(property, input.checkIn === input.checkOut),
             breakdown: {
@@ -412,6 +431,7 @@ class IndividualBookingService {
                 serviceFee,
                 addOnsTotal: addOnResult.addOnsTotal,
                 selectedAddOns: addOnResult.lines,
+                taxPercent,
                 taxes,
                 discount,
                 nights: dates.length,
@@ -445,7 +465,10 @@ class IndividualBookingService {
     }
     async availabilityResolution(inputs) {
         if (!inputs.length)
-            return { flags: [], documents: new Map() };
+            return {
+                flags: [],
+                documents: new Map(),
+            };
         const parsed = inputs.map((input) => exports.individualSelectionSchema.parse(input));
         const refs = new Map();
         const addRef = (path) => {
@@ -473,11 +496,13 @@ class IndividualBookingService {
                 property.approvalStatus !== "approved" ||
                 (property.individualUnitBookingEnabled !== true && property.inventoryVersion !== 2) ||
                 !type ||
-                (type.propertyId !== input.propertyId && (unit ? type.propertyId !== unit.propertyId : false)) ||
+                (type.propertyId !== input.propertyId &&
+                    (unit ? type.propertyId !== unit.propertyId : false)) ||
                 type.status === "inactive" ||
                 type.bookingEnabled === false ||
                 !unit ||
-                (unit.propertyId !== input.propertyId && (type ? unit.propertyId !== type.propertyId : false)) ||
+                (unit.propertyId !== input.propertyId &&
+                    (type ? unit.propertyId !== type.propertyId : false)) ||
                 unit.status !== "available" ||
                 input.guests > Number(unit.maxGuests ?? type.maxGuests ?? 0))
                 return false;
@@ -508,7 +533,9 @@ class IndividualBookingService {
         const results = [];
         const batchSize = 32;
         for (let index = 0; index < inputs.length; index += batchSize) {
-            const batch = await Promise.all(inputs.slice(index, index + batchSize).map((input) => this.availability(input, preloadedDocs).catch(() => null)));
+            const batch = await Promise.all(inputs
+                .slice(index, index + batchSize)
+                .map((input) => this.availability(input, preloadedDocs).catch(() => null)));
             results.push(...batch);
         }
         return results;
@@ -565,6 +592,23 @@ class IndividualBookingService {
             }
             const quote = await this.quote(tx, input);
             const resolvedPropertyId = quote.propertyId;
+            let snapshotPhone = quote.propertyContact.phone;
+            let snapshotEmail = quote.propertyContact.email;
+            if ((!snapshotPhone || !snapshotEmail) && quote.ownerId) {
+                const ownerSnap = await tx.get(this.db.doc(`users/${quote.ownerId}`));
+                const ownerData = ownerSnap.data() ?? {};
+                if (!snapshotPhone) {
+                    snapshotPhone = String(ownerData.mobileNumber ||
+                        ownerData.phoneNumber ||
+                        ownerData.alternateMobileNumber ||
+                        ownerData.phone ||
+                        ownerData.contactPhone ||
+                        "").trim();
+                }
+                if (!snapshotEmail) {
+                    snapshotEmail = String(ownerData.email || "").trim();
+                }
+            }
             const expiresAt = firestore_1.Timestamp.fromMillis(this.now() + 15 * 60000);
             await this.inventory.createInventoryHold({
                 ...allocation({ ...input, propertyId: resolvedPropertyId }),
@@ -583,6 +627,8 @@ class IndividualBookingService {
                 guestCount: input.guests,
                 guestId: this.actor.uid,
                 ownerId: quote.ownerId,
+                ...(snapshotPhone ? { propertyPhone: snapshotPhone } : {}),
+                ...(snapshotEmail ? { propertyEmail: snapshotEmail } : {}),
                 unitName: quote.unitName,
                 inventoryVersion: 2,
                 quantity: 1,
@@ -680,11 +726,29 @@ class IndividualBookingService {
             for (const selection of input.unitSelections)
                 quotes.push(await this.quote(tx, { ...input, ...selection, selectedAddOns: undefined }));
             const resolvedPropertyId = quotes[0].propertyId;
+            let snapshotPhone = quotes[0]?.propertyContact.phone ?? "";
+            let snapshotEmail = quotes[0]?.propertyContact.email ?? "";
+            if ((!snapshotPhone || !snapshotEmail) && quotes[0]?.ownerId) {
+                const ownerSnap = await tx.get(this.db.doc(`users/${quotes[0].ownerId}`));
+                const ownerData = ownerSnap.data() ?? {};
+                if (!snapshotPhone) {
+                    snapshotPhone = String(ownerData.mobileNumber ||
+                        ownerData.phoneNumber ||
+                        ownerData.alternateMobileNumber ||
+                        ownerData.phone ||
+                        ownerData.contactPhone ||
+                        "").trim();
+                }
+                if (!snapshotEmail) {
+                    snapshotEmail = String(ownerData.email || "").trim();
+                }
+            }
             const addOnResult = (0, addOns_js_1.calculateSelectedAddOns)(quotes[0]?.propertyAddOns, input.selectedAddOns, {
                 nights: nights(input).length,
                 guests: input.guests,
             });
-            const addOnsTax = Math.round((addOnResult.addOnsTotal * (quotes[0]?.taxPercent ?? 0)) / 100);
+            const addOnsTaxPercent = Math.max(gst_js_1.GST_LOWER_SLAB_PERCENT, ...quotes.map((quote) => quote.taxPercent || gst_js_1.GST_LOWER_SLAB_PERCENT));
+            const addOnsTax = Math.round((addOnResult.addOnsTotal * addOnsTaxPercent) / 100);
             const addOnsDiscount = quotes[0]?.couponPercent
                 ? Math.floor(((addOnResult.addOnsTotal + addOnsTax) * quotes[0].couponPercent) / 100)
                 : 0;
@@ -714,6 +778,8 @@ class IndividualBookingService {
                 guestCount: input.guests,
                 guestId: this.actor.uid,
                 ownerId: quotes[0].ownerId,
+                ...(snapshotPhone ? { propertyPhone: snapshotPhone } : {}),
+                ...(snapshotEmail ? { propertyEmail: snapshotEmail } : {}),
                 unitName: quotes.map((quote) => quote.unitName).join(", "),
                 inventoryVersion: 2,
                 quantity: input.unitSelections.length,
@@ -897,14 +963,21 @@ class IndividualBookingService {
                     // read-after-write errors across iterations; hold-expired converts safely to refund_pending.
                     const results = [];
                     for (let index = 0; index < selections.length; index += 1) {
-                        results.push(await this.confirmAllocationSafely(String(allocationBookingIds[index]), { ...allocation(booking), ...selections[index] }));
+                        results.push(await this.confirmAllocationSafely(String(allocationBookingIds[index]), {
+                            ...allocation(booking),
+                            ...selections[index],
+                        }));
                     }
-                    confirmed = results.length > 0 && results.every((result) => result.status === "confirmed");
+                    confirmed =
+                        results.length > 0 && results.every((result) => result.status === "confirmed");
                     if (!confirmed) {
                         for (let index = 0; index < results.length; index += 1) {
                             if (results[index]?.status === "confirmed") {
                                 await this.inventory
-                                    .cancelBookingAllocation(String(allocationBookingIds[index]), { ...allocation(booking), ...selections[index] })
+                                    .cancelBookingAllocation(String(allocationBookingIds[index]), {
+                                    ...allocation(booking),
+                                    ...selections[index],
+                                })
                                     .catch(() => undefined);
                             }
                         }
@@ -1021,7 +1094,10 @@ class IndividualBookingService {
             : [bookingId];
         const expirationResults = [];
         for (let index = 0; index < selections.length; index += 1) {
-            expirationResults.push(await this.inventory.expireInventoryHold(String(allocationBookingIds[index]), { ...allocation(initialBooking), ...selections[index] }));
+            expirationResults.push(await this.inventory.expireInventoryHold(String(allocationBookingIds[index]), {
+                ...allocation(initialBooking),
+                ...selections[index],
+            }));
         }
         if (expirationResults.some((result) => result.status !== "expired"))
             return;
