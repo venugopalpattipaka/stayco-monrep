@@ -132,7 +132,7 @@ for (const mode of ["memory", "emulator"] as const) {
         now + 900000,
       );
       expect(await read(`bookings/${result.bookingId}`)).toMatchObject({
-        totalAmount: 2000,
+        totalAmount: 2100,
         status: "payment_pending",
         guestCount: 2,
       });
@@ -236,7 +236,7 @@ for (const mode of ["memory", "emulator"] as const) {
       const id = await paid();
       await db.doc(`properties/${propertyId}`).update({ cancellationPolicy: "strict" });
       now = Date.parse("2030-01-09T14:00:00+05:30");
-      expect((await service.cancel(id, true)).refundAmount).toBe(100000);
+      expect((await service.cancel(id, true)).refundAmount).toBe(105000);
     });
     it("expires only at the deadline and releases once", async () => {
       const { bookingId } = await service.create(request());
@@ -351,7 +351,7 @@ for (const mode of ["memory", "emulator"] as const) {
     it("cancels, releases, and refunds only once", async () => {
       const id = await paid();
       const preview = await service.cancel(id, true);
-      expect(preview.refundAmount).toBe(200000);
+      expect(preview.refundAmount).toBe(210000);
       expect((await read(day()))?.bookedQuantity).toBe(1);
       await service.cancel(id);
       await service.cancel(id);
@@ -384,7 +384,7 @@ for (const mode of ["memory", "emulator"] as const) {
         gateway,
         () => now,
       );
-      expect((await owner.cancel(id)).refundAmount).toBe(200000);
+      expect((await owner.cancel(id)).refundAmount).toBe(210000);
     });
     it("can cancel existing bookings after the feature and unit are disabled", async () => {
       const id = await paid();
@@ -393,6 +393,67 @@ for (const mode of ["memory", "emulator"] as const) {
       await db.doc(`propertyUnits/${unitId}`).update({ status: "maintenance" });
       await service.cancel(id);
       expect((await read(day()))?.bookedQuantity).toBe(0);
+    });
+    it("enforces 5% <= ₹7,500/unit/night and 18% > ₹7,500/unit/night regardless of property taxPercent", async () => {
+      await db.doc(`properties/${propertyId}`).update({ taxPercent: 8 });
+      await db.doc(`unitTypes/${unitTypeId}`).update({ pricePerNight: 8000 });
+      const luxury = await service.create(request());
+      expect(await read(`bookings/${luxury.bookingId}`)).toMatchObject({
+        totalAmount: 18880,
+        quote: {
+          accommodation: 16000,
+          taxPercent: 18,
+          taxes: 2880,
+        },
+      });
+
+      const budgetTypeId = `t${randomUUID()}`;
+      const unitA = `u${randomUUID()}`;
+      const unitB = `u${randomUUID()}`;
+      await db.doc(`unitTypes/${budgetTypeId}`).set({
+        propertyId,
+        inventoryMode: "individual_units",
+        bookingEnabled: true,
+        status: "active",
+        maxGuests: 3,
+        baseGuests: 2,
+        pricePerNight: 6000,
+      });
+      await db.doc(`propertyUnits/${unitA}`).set({
+        propertyId,
+        unitTypeId: budgetTypeId,
+        name: "Budget A",
+        maxGuests: 3,
+        status: "available",
+      });
+      await db.doc(`propertyUnits/${unitB}`).set({
+        propertyId,
+        unitTypeId: budgetTypeId,
+        name: "Budget B",
+        maxGuests: 3,
+        status: "available",
+      });
+      const multi = await service.createMultiple({
+        propertyId,
+        guests: 2,
+        checkIn: "2030-01-15",
+        checkOut: "2030-01-16",
+        idempotencyKey: randomUUID(),
+        acceptedTerms: true,
+        acceptedCancellation: true,
+        guestDetails: request().guestDetails,
+        unitSelections: [
+          { unitId: unitA, unitTypeId: budgetTypeId },
+          { unitId: unitB, unitTypeId: budgetTypeId },
+        ],
+      });
+      expect(await read(`bookings/${multi.bookingId}`)).toMatchObject({
+        totalAmount: 12600,
+        quote: [
+          expect.objectContaining({ accommodation: 6000, taxPercent: 5, taxes: 300 }),
+          expect.objectContaining({ accommodation: 6000, taxPercent: 5, taxes: 300 }),
+        ],
+      });
     });
     if (mode === "emulator") {
       it("books distinct units independently", async () => {

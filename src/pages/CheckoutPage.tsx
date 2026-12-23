@@ -24,9 +24,23 @@ import type { Property } from "@/types/property";
 import { formatINR } from "@/utils/format";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
-import { getSessionMirror, isNativePlatform, removeSessionMirror, setSessionMirror } from "@/platform";
+import {
+  getSessionMirror,
+  isNativePlatform,
+  removeSessionMirror,
+  setSessionMirror,
+} from "@/platform";
 import { GuestAddOnsSelector } from "@/components/GuestAddOnsSelector";
-import { calculateSelectedAddOns, type SelectedAddOnInput } from "../../functions/src/domain/addOns";
+import {
+  calculateSelectedAddOns,
+  type SelectedAddOnInput,
+} from "../../functions/src/domain/addOns";
+import { calculateSlabGstForUnits } from "../../functions/src/domain/gst";
+import {
+  PhoneOtpVerifier,
+  isPhoneVerified,
+  normalizeIndianMobile,
+} from "@/components/PhoneOtpVerifier";
 import {
   AlertCircle,
   ArrowLeft,
@@ -69,7 +83,8 @@ export function CheckoutPage({
       const saved = JSON.parse(sessionStorage.getItem(checkoutDraftKey) ?? "null");
       return saved?.guest && typeof saved.guest === "object"
         ? {
-            fullName: typeof saved.guest.fullName === "string" ? saved.guest.fullName : fallback.fullName,
+            fullName:
+              typeof saved.guest.fullName === "string" ? saved.guest.fullName : fallback.fullName,
             email: typeof saved.guest.email === "string" ? saved.guest.email : fallback.email,
             phone: typeof saved.guest.phone === "string" ? saved.guest.phone : fallback.phone,
           }
@@ -88,7 +103,11 @@ export function CheckoutPage({
           fullName: current.fullName || profile.displayName || user.displayName || "",
           email: current.email || user.email || "",
           phone:
-            current.phone || profile.mobileNumber || profile.alternateMobileNumber || user.phoneNumber || "",
+            current.phone ||
+            profile.mobileNumber ||
+            profile.alternateMobileNumber ||
+            user.phoneNumber ||
+            "",
         }));
       })
       .catch(() => {
@@ -173,16 +192,23 @@ export function CheckoutPage({
     }
   });
   const [property, setProperty] = useState<Property | null>(() => {
-    if (initialProperty && (initialProperty.id === propertyId || initialProperty.slug === propertyId)) {
+    if (
+      initialProperty &&
+      (initialProperty.id === propertyId || initialProperty.slug === propertyId)
+    ) {
       return initialProperty;
     }
     return null;
   });
   const [rulesError, setRulesError] = useState("");
   const [rulesRevision, setRulesRevision] = useState(0);
-  const preloadedUnitsRef = useRef<
-    Array<{ id: string; name: string; unitTypeId: string; status: string; maxGuests: number }> | null
-  >(null);
+  const preloadedUnitsRef = useRef<Array<{
+    id: string;
+    name: string;
+    unitTypeId: string;
+    status: string;
+    maxGuests: number;
+  }> | null>(null);
   useEffect(() => {
     preloadedUnitsRef.current = null;
     if (!firestore || !property || params.get("unitId")) return;
@@ -218,7 +244,10 @@ export function CheckoutPage({
     if (bookingMode === "instant") {
       void loadRazorpay().catch(() => {});
     }
-    if (initialProperty && (initialProperty.id === propertyId || initialProperty.slug === propertyId)) {
+    if (
+      initialProperty &&
+      (initialProperty.id === propertyId || initialProperty.slug === propertyId)
+    ) {
       setProperty(initialProperty);
       setRulesError("");
       return;
@@ -347,15 +376,16 @@ export function CheckoutPage({
     if (Array.isArray(parsed))
       selectedUnits = parsed
         .filter(
-          (unit): unit is {
+          (
+            unit,
+          ): unit is {
             name: string;
             quantity: number;
             unitId?: string;
             unitTypeId?: string;
             pricePerNight?: number;
             maxGuests?: number;
-          } =>
-            typeof unit?.name === "string" && Number(unit?.quantity) > 0,
+          } => typeof unit?.name === "string" && Number(unit?.quantity) > 0,
         )
         .map((unit) => ({
           name: unit.name,
@@ -416,10 +446,11 @@ export function CheckoutPage({
     );
   const nights = checkoutNights(checkIn, checkOut);
   const selectedUnitCount =
-    selectedUnits.reduce((total, unit) => total + unit.quantity, 0) || (params.get("unitId") ? 1 : 1);
+    selectedUnits.reduce((total, unit) => total + unit.quantity, 0) ||
+    (params.get("unitId") ? 1 : 1);
   const hasExplicitUnitRate = Boolean(
     (selectedUnits.length && selectedUnits.every((unit) => unit.pricePerNight != null)) ||
-      (Number.isFinite(Number(params.get("unitPrice"))) && Number(params.get("unitPrice")) > 0),
+    (Number.isFinite(Number(params.get("unitPrice"))) && Number(params.get("unitPrice")) > 0),
   );
   let singleStayQuote: ReturnType<typeof calculateQuote> | null = null;
   if (!hasExplicitUnitRate && property && Number(property.pricePerNight ?? 0) > 0) {
@@ -440,11 +471,12 @@ export function CheckoutPage({
       singleStayQuote = null;
     }
   }
-  const unitRateAmount = selectedUnits.length && selectedUnits.every((unit) => unit.pricePerNight != null)
-    ? selectedUnits.reduce((total, unit) => total + (unit.pricePerNight ?? 0) * unit.quantity, 0)
-    : (Number.isFinite(Number(params.get("unitPrice"))) && Number(params.get("unitPrice")) > 0
-      ? Number(params.get("unitPrice"))
-      : Number(property?.pricePerNight ?? 0)) * selectedUnitCount;
+  const unitRateAmount =
+    selectedUnits.length && selectedUnits.every((unit) => unit.pricePerNight != null)
+      ? selectedUnits.reduce((total, unit) => total + (unit.pricePerNight ?? 0) * unit.quantity, 0)
+      : (Number.isFinite(Number(params.get("unitPrice"))) && Number(params.get("unitPrice")) > 0
+          ? Number(params.get("unitPrice"))
+          : Number(property?.pricePerNight ?? 0)) * selectedUnitCount;
   const unitsAmount = singleStayQuote ? singleStayQuote.accommodation : unitRateAmount * nights;
   const extraGuestAmount = singleStayQuote ? singleStayQuote.extraGuestFee : 0;
   const cleaningCharges = Math.max(0, Number(property?.cleaningFee ?? 0));
@@ -453,17 +485,52 @@ export function CheckoutPage({
     guests,
   });
   const addOnsAmount = addOnsQuote.addOnsTotal;
-  const gstPercent = Math.max(0, Number(property?.taxPercent ?? 0));
-  const gstAmount = Math.round(((unitsAmount + extraGuestAmount + addOnsAmount) * gstPercent) / 100);
+  const expandedUnitLines =
+    selectedUnits.length && selectedUnits.every((unit) => unit.pricePerNight != null)
+      ? selectedUnits.flatMap((unit) =>
+          Array.from({ length: Math.max(1, unit.quantity) }, () => ({
+            nightlyTariffPerUnit: Number(unit.pricePerNight ?? 0),
+            taxableAmount: Number(unit.pricePerNight ?? 0) * nights,
+          })),
+        )
+      : [];
+  const gstSummary =
+    expandedUnitLines.length === 1
+      ? calculateSlabGstForUnits([
+          {
+            nightlyTariffPerUnit:
+              nights > 0
+                ? (unitsAmount + extraGuestAmount) / nights
+                : expandedUnitLines[0].nightlyTariffPerUnit,
+            taxableAmount: unitsAmount + extraGuestAmount + addOnsAmount,
+          },
+        ])
+      : expandedUnitLines.length > 1
+        ? calculateSlabGstForUnits(expandedUnitLines, extraGuestAmount + addOnsAmount)
+        : calculateSlabGstForUnits([
+            {
+              nightlyTariffPerUnit:
+                (unitsAmount + extraGuestAmount) /
+                Math.max(1, nights * Math.max(1, selectedUnitCount)),
+              taxableAmount: unitsAmount + extraGuestAmount + addOnsAmount,
+            },
+          ]);
+  const gstAmount = gstSummary.taxes;
   const totalAmount = unitsAmount + extraGuestAmount + cleaningCharges + addOnsAmount + gstAmount;
-  const discountAmount = couponPercent
-    ? Math.floor((totalAmount * couponPercent) / 100)
-    : 0;
+  const discountAmount = couponPercent ? Math.floor((totalAmount * couponPercent) / 100) : 0;
   const finalPrice = totalAmount - discountAmount;
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (!accepted) {
       setError("Please acknowledge the terms and cancellation policy.");
+      return;
+    }
+    if (!normalizeIndianMobile(guest.phone)) {
+      setError("Enter a valid 10-digit Indian mobile number starting with 6-9.");
+      return;
+    }
+    if (!isPhoneVerified(guest.phone, user?.phoneNumber)) {
+      setError("Please verify your mobile number with OTP before continuing to payment.");
       return;
     }
 
@@ -497,7 +564,7 @@ export function CheckoutPage({
       const isIndividualProperty = Boolean(
         property?.individualUnitBookingEnabled === true ||
         property?.inventoryVersion === 2 ||
-        (property?.units && property.units.length > 0)
+        (property?.units && property.units.length > 0),
       );
       const details = {
         propertyId: effectivePropertyId,
@@ -519,7 +586,7 @@ export function CheckoutPage({
           id !== "undefined" &&
           id !== "null" &&
           id.trim().length > 0 &&
-          !id.includes(" ")
+          !id.includes(" "),
         );
 
       const rawUnitId = params.get("unitId");
@@ -640,7 +707,8 @@ export function CheckoutPage({
                 ) || catalogueUnits[0];
               if (match) {
                 const uid = match.id || (match as { unitId?: string }).unitId!;
-                const utid = match.unitTypeId || (match as { unitTypeId?: string }).unitTypeId || uid;
+                const utid =
+                  match.unitTypeId || (match as { unitTypeId?: string }).unitTypeId || uid;
                 for (let i = 0; i < selectedUnit.quantity; i++) {
                   multiUnitSelections.push({ unitId: uid, unitTypeId: utid });
                 }
@@ -650,11 +718,16 @@ export function CheckoutPage({
           if (!isValidId(unitId)) {
             const firstMatch =
               (selectedUnits.length > 0 &&
-                catalogueUnits.find((u) => u.name.toLowerCase() === selectedUnits[0].name.toLowerCase())) ||
+                catalogueUnits.find(
+                  (u) => u.name.toLowerCase() === selectedUnits[0].name.toLowerCase(),
+                )) ||
               catalogueUnits[0];
             if (firstMatch) {
               unitId = firstMatch.id || (firstMatch as { unitId?: string }).unitId!;
-              unitTypeId = firstMatch.unitTypeId || (firstMatch as { unitTypeId?: string }).unitTypeId || unitId;
+              unitTypeId =
+                firstMatch.unitTypeId ||
+                (firstMatch as { unitTypeId?: string }).unitTypeId ||
+                unitId;
             }
           }
         }
@@ -662,7 +735,13 @@ export function CheckoutPage({
         // 3. Secondary fallback via individualCommand("list")
         if (!unitId && multiUnitSelections.length === 0) {
           const available = await individualCommand<{
-            units: { unitId?: string; unitTypeId?: string; unitName: string; available: boolean; maxGuests?: number }[];
+            units: {
+              unitId?: string;
+              unitTypeId?: string;
+              unitName: string;
+              available: boolean;
+              maxGuests?: number;
+            }[];
           }>("list", { propertyId: canonicalPropertyId, checkIn, checkOut, guests }).catch(() => ({
             units: [],
           }));
@@ -704,9 +783,8 @@ export function CheckoutPage({
             multiUnitSelections = [];
             for (const selectedUnit of selectedUnits) {
               const matched =
-                submitted.find(
-                  (u) => u.name.toLowerCase() === selectedUnit.name.toLowerCase(),
-                ) || submitted[0];
+                submitted.find((u) => u.name.toLowerCase() === selectedUnit.name.toLowerCase()) ||
+                submitted[0];
               const safeName = (matched?.name || selectedUnit.name)
                 .toLowerCase()
                 .replace(/[^a-z0-9]/g, "_")
@@ -731,7 +809,7 @@ export function CheckoutPage({
 
       if (isIndividualProperty && !unitId && multiUnitSelections.length === 0) {
         throw new Error(
-          "Please return to the property page and select an available unit for your stay."
+          "Please return to the property page and select an available unit for your stay.",
         );
       }
 
@@ -782,8 +860,7 @@ export function CheckoutPage({
         } catch (bookingErr) {
           const msg = bookingErr instanceof Error ? bookingErr.message : String(bookingErr);
           if (msg.includes("Select an individual unit before booking")) {
-            const fallbackUnitId =
-              unitId || property?.units?.[0]?.name || "setup_default_unit";
+            const fallbackUnitId = unitId || property?.units?.[0]?.name || "setup_default_unit";
             return startIndividualBooking(
               {
                 ...bookingPayload,
@@ -800,10 +877,7 @@ export function CheckoutPage({
 
       let started;
       try {
-        const [_, bookingResult] = await Promise.all([
-          razorpayPromise,
-          attemptStart(activeKey),
-        ]);
+        const [_, bookingResult] = await Promise.all([razorpayPromise, attemptStart(activeKey)]);
         started = bookingResult;
       } catch (startErr) {
         const msg = startErr instanceof Error ? startErr.message : String(startErr);
@@ -867,7 +941,8 @@ export function CheckoutPage({
       });
     } catch (reason) {
       removeSessionMirror("stayco-pending-payment");
-      const errMessage = reason instanceof Error ? reason.message : "We could not start this booking.";
+      const errMessage =
+        reason instanceof Error ? reason.message : "We could not start this booking.";
       const isDismissed =
         errMessage.toLowerCase().includes("cancelled") ||
         errMessage.toLowerCase().includes("not completed") ||
@@ -967,20 +1042,25 @@ export function CheckoutPage({
                         onChange={(event) => setRulesAccepted(event.target.checked)}
                         className="mt-0.5 size-4 rounded border-slate-300 text-[var(--color-navy)] focus:ring-[var(--color-navy)] cursor-pointer"
                       />
-                      <span>I have reviewed the house rules for this property and agree to follow them.</span>
+                      <span>
+                        I have reviewed the house rules for this property and agree to follow them.
+                      </span>
                     </label>
                   </>
                 ) : (
                   <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-4 text-sm text-slate-600">
                     <p className="font-semibold text-slate-800 mb-1">Standard Stay Guidelines</p>
                     <p className="text-xs text-slate-600 leading-relaxed">
-                      The host has not added any additional house rules. Standard StayCo community rules and property terms apply to your stay.
+                      The host has not added any additional house rules. Standard StayCo community
+                      rules and property terms apply to your stay.
                     </p>
                   </div>
                 )}
               </>
             ) : (
-              <p role="status" className="text-sm text-slate-600">{rulesError || "Loading property house rules..."}</p>
+              <p role="status" className="text-sm text-slate-600">
+                {rulesError || "Loading property house rules..."}
+              </p>
             )}
             {rulesError && (
               <button
@@ -1015,9 +1095,15 @@ export function CheckoutPage({
               </button>
               <button
                 type="button"
-                disabled={!property || (Boolean(property.houseRules?.length) && !rulesAccepted) || busy}
+                disabled={
+                  !property || (Boolean(property.houseRules?.length) && !rulesAccepted) || busy
+                }
                 onClick={() => void confirmReservation(true)}
-                title={property?.houseRules?.length && !rulesAccepted ? "Please accept the house rules to proceed" : undefined}
+                title={
+                  property?.houseRules?.length && !rulesAccepted
+                    ? "Please accept the house rules to proceed"
+                    : undefined
+                }
                 className="min-h-[44px] rounded-xl sm:rounded-full bg-[var(--color-navy)] px-5 py-2.5 sm:py-3 text-xs sm:text-sm font-semibold text-white shadow-xs hover:bg-[#243d64] disabled:opacity-50 transition active:scale-98 cursor-pointer"
               >
                 {busy
@@ -1073,7 +1159,9 @@ export function CheckoutPage({
               {/* Compact 2-column Stay Dates */}
               <div className="mt-3 grid grid-cols-2 gap-3">
                 <div className="rounded-xl bg-slate-50 border border-slate-200/60 p-2.5">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Check-in</p>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    Check-in
+                  </p>
                   <p className="mt-0.5 text-xs sm:text-sm font-bold text-[var(--color-navy)]">
                     {formatDisplayDate(checkIn)}
                   </p>
@@ -1084,7 +1172,9 @@ export function CheckoutPage({
                 </div>
 
                 <div className="rounded-xl bg-slate-50 border border-slate-200/60 p-2.5">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">Check-out</p>
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                    Check-out
+                  </p>
                   <p className="mt-0.5 text-xs sm:text-sm font-bold text-[var(--color-navy)]">
                     {formatDisplayDate(checkOut)}
                   </p>
@@ -1164,6 +1254,18 @@ export function CheckoutPage({
                     autoComplete="tel"
                     onChange={(value) => setGuest({ ...guest, phone: value })}
                   />
+                  <PhoneOtpVerifier
+                    phone={guest.phone}
+                    authPhone={user?.phoneNumber}
+                    onVerified={() => {
+                      if (
+                        error?.toLowerCase().includes("mobile") ||
+                        error?.toLowerCase().includes("otp")
+                      ) {
+                        setError(null);
+                      }
+                    }}
+                  />
                 </div>
               </div>
             </div>
@@ -1196,13 +1298,19 @@ export function CheckoutPage({
                       Special requests & arrival time
                     </h3>
                     <p className="text-[11px] text-[var(--color-muted-text)]">
-                      {arrivalTime ? `Arrival: ${arrivalTime}` : "Optional preferences for your host"}
+                      {arrivalTime
+                        ? `Arrival: ${arrivalTime}`
+                        : "Optional preferences for your host"}
                     </p>
                   </div>
                 </div>
                 <div className="flex items-center gap-1 text-xs font-semibold text-blue-600">
                   <span>{isPreferencesActive ? "Hide" : "+ Add"}</span>
-                  {isPreferencesActive ? <ChevronUp className="size-4" /> : <ChevronDown className="size-4" />}
+                  {isPreferencesActive ? (
+                    <ChevronUp className="size-4" />
+                  ) : (
+                    <ChevronDown className="size-4" />
+                  )}
                 </div>
               </button>
 
@@ -1218,8 +1326,12 @@ export function CheckoutPage({
                       className="mt-1 w-full rounded-xl border border-slate-300 bg-white p-2.5 text-xs sm:text-sm font-medium text-slate-800 outline-none focus:border-[#1b2e4b] focus:ring-1 focus:ring-[#1b2e4b] cursor-pointer"
                     >
                       <option value="">I don't know my arrival time yet</option>
-                      <option value="11:00 AM - 01:00 PM">11:00 AM – 01:00 PM (Early arrival)</option>
-                      <option value="01:00 PM - 03:00 PM">01:00 PM – 03:00 PM (Standard check-in)</option>
+                      <option value="11:00 AM - 01:00 PM">
+                        11:00 AM – 01:00 PM (Early arrival)
+                      </option>
+                      <option value="01:00 PM - 03:00 PM">
+                        01:00 PM – 03:00 PM (Standard check-in)
+                      </option>
                       <option value="03:00 PM - 05:00 PM">03:00 PM – 05:00 PM</option>
                       <option value="05:00 PM - 07:00 PM">05:00 PM – 07:00 PM</option>
                       <option value="07:00 PM - 09:00 PM">07:00 PM – 09:00 PM</option>
@@ -1344,14 +1456,11 @@ export function CheckoutPage({
                   {extraGuestAmount > 0 && (
                     <div className="flex justify-between gap-4">
                       <dt className="text-slate-600">Extra guest charges</dt>
-                      <dd className="font-semibold text-slate-900">{formatINR(extraGuestAmount)}</dd>
+                      <dd className="font-semibold text-slate-900">
+                        {formatINR(extraGuestAmount)}
+                      </dd>
                     </div>
                   )}
-
-                  <div className="flex justify-between gap-4">
-                    <dt className="text-slate-600">GST ({gstPercent}%)</dt>
-                    <dd className="font-semibold text-slate-900">{formatINR(gstAmount)}</dd>
-                  </div>
 
                   {cleaningCharges > 0 && (
                     <div className="flex justify-between gap-4">
@@ -1368,7 +1477,10 @@ export function CheckoutPage({
                       <dd className="font-semibold text-emerald-700">+{formatINR(addOnsAmount)}</dd>
                     </div>
                   )}
-
+                  <div className="flex justify-between gap-4">
+                    <dt className="text-slate-600">GST ({gstSummary.slabLabel})</dt>
+                    <dd className="font-semibold text-slate-900">{formatINR(gstAmount)}</dd>
+                  </div>
                   <div className="flex justify-between gap-4 border-t border-slate-100 pt-2 font-medium text-slate-700">
                     <dt>Total amount</dt>
                     <dd className="font-semibold text-slate-900">{formatINR(totalAmount)}</dd>
@@ -1453,7 +1565,10 @@ export function CheckoutPage({
                 </label>
 
                 {error && error.includes("terms") && (
-                  <p role="alert" className="mt-2 text-xs font-semibold text-red-600 flex items-center gap-1.5">
+                  <p
+                    role="alert"
+                    className="mt-2 text-xs font-semibold text-red-600 flex items-center gap-1.5"
+                  >
                     <AlertCircle className="size-3.5 text-red-500 shrink-0" aria-hidden="true" />
                     <span>{error}</span>
                   </p>
@@ -1570,7 +1685,10 @@ function Field({
 }) {
   const inputId = `checkout-field-${label.toLowerCase().replace(/\s+/g, "-")}`;
   return (
-    <label htmlFor={inputId} className="block text-xs font-bold uppercase tracking-wider text-slate-700">
+    <label
+      htmlFor={inputId}
+      className="block text-xs font-bold uppercase tracking-wider text-slate-700"
+    >
       {label}
       <div className="relative mt-1.5">
         {Icon && (

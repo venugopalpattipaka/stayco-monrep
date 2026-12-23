@@ -283,3 +283,63 @@ it("shows accurate cancellation terms without contradicting strict policies and 
     "0",
   );
 });
+
+it("applies 5% GST per unit up to ₹7,500/night and 18% above ₹7,500/night regardless of stale taxPercent", () => {
+  render(
+    <MemoryRouter>
+      <IndividualUnitPicker
+        {...props}
+        checkIn="2030-01-10"
+        checkOut="2030-01-11"
+        bookingEnabled={false}
+        taxPercent={8}
+        previewUnits={[
+          { name: "Standard Cottage", quantity: 2, maxGuests: 3, pricePerNight: 6000 },
+          { name: "Luxury Villa", quantity: 1, maxGuests: 4, pricePerNight: 14400 },
+        ]}
+      />
+    </MemoryRouter>,
+  );
+
+  // Two ₹6,000 cottages stay in the 5% slab individually -> 12,000 + 600 = ₹12,600 (NOT 18%!)
+  fireEvent.click(screen.getByRole("button", { name: "Increase Standard Cottage" }));
+  fireEvent.click(screen.getByRole("button", { name: "Increase Standard Cottage" }));
+  expect(screen.getByText("Estimated GST (5%)")).toBeTruthy();
+  expect(screen.getByText("₹600")).toBeTruthy();
+  expect(screen.getAllByText("₹12,600").length).toBeGreaterThanOrEqual(2);
+
+  // Adding a ₹14,400 villa (> ₹7,500/night -> 18% slab = ₹2,592) creates a mixed 5% / 18% quote:
+  // Stay subtotal: ₹26,400, GST: 600 + 2,592 = ₹3,192, Total: ₹29,592
+  fireEvent.click(screen.getByRole("button", { name: "Increase Luxury Villa" }));
+  expect(screen.getByText("Estimated GST (5% / 18%)")).toBeTruthy();
+  expect(screen.getByText("₹3,192")).toBeTruthy();
+  expect(screen.getAllByText("₹29,592").length).toBeGreaterThanOrEqual(2);
+});
+
+it("prices mixed weekday and weekend nights per night so unit card and summary match, and renders mobile reserve bar", () => {
+  render(
+    <MemoryRouter>
+      <IndividualUnitPicker
+        {...props}
+        checkIn="2027-01-15"
+        checkOut="2027-01-17"
+        guests={2}
+        weekendPremium={20}
+        bookingEnabled={false}
+        previewUnits={[{ name: "1 BHK Cottage", quantity: 1, maxGuests: 4, pricePerNight: 5000 }]}
+      />
+    </MemoryRouter>,
+  );
+
+  // Fri 15 Jan (weekday ₹5,000) + Sat 16 Jan (weekend ₹6,000) = ₹11,000 (NOT ₹12,000)
+  expect(screen.getByText("₹11,000 for 2 nights · Excl. GST")).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "Increase 1 BHK Cottage" }));
+
+  // Card subtotal, summary Stay subtotal, GST (5% = ₹550), Total (₹11,550), and mobile sticky bar agree
+  expect(screen.getAllByText("₹11,000").length).toBeGreaterThanOrEqual(2);
+  expect(screen.getByText("Estimated GST (5%)")).toBeTruthy();
+  expect(screen.getByText("₹550")).toBeTruthy();
+  expect(screen.getAllByText("₹11,550").length).toBeGreaterThanOrEqual(2);
+  expect(screen.getByRole("button", { name: "Reserve selected unit" })).toBeTruthy();
+});

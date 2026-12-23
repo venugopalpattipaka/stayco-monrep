@@ -5,6 +5,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ADDON_TEMPLATES,
   calculateSelectedAddOns,
+  canonicalAddOnTitle,
+  normalizePropertyAddOns,
   type PropertyAddOn,
 } from "../../functions/src/domain/addOns";
 import { GuestAddOnsSelector } from "@/components/GuestAddOnsSelector";
@@ -40,15 +42,37 @@ vi.mock("@/services/bookingService", () => ({
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  localStorage.clear();
   sessionStorage.clear();
 });
 
 describe("Stay Add-ons domain & UI", () => {
   it("calculates server-authoritative totals across per_stay, per_night, per_guest, and per_guest_per_night", () => {
     const catalog: PropertyAddOn[] = [
-      { id: "bonfire", title: "Bonfire", price: 1000, pricingType: "per_stay", maxQuantity: 2, enabled: true },
-      { id: "bed", title: "Extra Bed", price: 500, pricingType: "per_night", maxQuantity: 3, enabled: true },
-      { id: "welcome", title: "Welcome Kit", price: 200, pricingType: "per_guest", maxQuantity: 1, enabled: true },
+      {
+        id: "bonfire",
+        title: "Bonfire",
+        price: 1000,
+        pricingType: "per_stay",
+        maxQuantity: 2,
+        enabled: true,
+      },
+      {
+        id: "bed",
+        title: "Extra Bed",
+        price: 500,
+        pricingType: "per_night",
+        maxQuantity: 3,
+        enabled: true,
+      },
+      {
+        id: "welcome",
+        title: "Welcome Kit",
+        price: 200,
+        pricingType: "per_guest",
+        maxQuantity: 1,
+        enabled: true,
+      },
       {
         id: "breakfast",
         title: "Breakfast",
@@ -89,7 +113,7 @@ describe("Stay Add-ons domain & UI", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Add Bonfire & Campfire Setup" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add Bonfire Setup" }));
     expect(onChange).toHaveBeenCalledWith([{ addOnId: "bonfire", quantity: 1 }]);
   });
 
@@ -97,7 +121,7 @@ describe("Stay Add-ons domain & UI", () => {
     const onChange = vi.fn();
     render(<HostAddOnsEditor addOns={[]} onChange={onChange} />);
 
-    fireEvent.click(screen.getByRole("button", { name: /Bonfire & Campfire Setup/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Bonfire Setup/i }));
     expect(onChange).toHaveBeenCalledWith([
       expect.objectContaining({ id: "bonfire", price: 1000 }),
     ]);
@@ -148,7 +172,9 @@ describe("Stay Add-ons domain & UI", () => {
 
     render(
       <MemoryRouter
-        initialEntries={["/checkout/prop-1?checkIn=2030-01-10&checkOut=2030-01-12&unitId=u1&unitTypeId=t1"]}
+        initialEntries={[
+          "/checkout/prop-1?checkIn=2030-01-10&checkOut=2030-01-12&unitId=u1&unitTypeId=t1",
+        ]}
       >
         <Routes>
           <Route path="/checkout/:propertyId" element={<CheckoutPage />} />
@@ -157,11 +183,17 @@ describe("Stay Add-ons domain & UI", () => {
       </MemoryRouter>,
     );
 
-    await screen.findByText("Bonfire & Campfire Setup");
-    fireEvent.click(screen.getByRole("button", { name: "Add Bonfire & Campfire Setup" }));
+    await screen.findByText("Bonfire Setup");
+    expect(screen.getByText(/GST \(5%\)/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Add Bonfire Setup" }));
     expect(screen.getByText(/Add-ons & extras/i)).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText("Phone"), { target: { value: "9876543210" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send OTP" }));
+    fireEvent.change(screen.getByLabelText("Mobile verification OTP"), {
+      target: { value: "123456" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Verify OTP" }));
     fireEvent.click(screen.getByLabelText(/I accept StayCo/));
     fireEvent.click(screen.getByRole("button", { name: "Continue to secure payment" }));
 
@@ -208,8 +240,8 @@ describe("Stay Add-ons domain & UI", () => {
     });
 
     // 1 night @ 10000 with zero commission = 10000 accommodation;
-    // GST 10% on 10000 (NOT on 1000 cleaningFee) = 1000;
-    // Total = 10000 + 1000 + 1000 = 12000 (₹12,000)
+    // Indian GST slab (> 7500/unit/night) = 18% on 10000 (NOT on 1000 cleaningFee) = 1800;
+    // Total = 10000 + 1800 + 1000 = 12800 (₹12,800)
     render(
       <MemoryRouter
         initialEntries={["/checkout/prop-single?checkIn=2030-01-10&checkOut=2030-01-11&guests=2"]}
@@ -220,8 +252,10 @@ describe("Stay Add-ons domain & UI", () => {
       </MemoryRouter>,
     );
 
-    expect((await screen.findAllByText("₹12,000")).length).toBeGreaterThanOrEqual(1);
+    expect((await screen.findAllByText("₹12,800")).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText("GST (18%)")).toBeTruthy();
     expect(screen.getByText("₹10,000")).toBeTruthy();
+    expect(screen.getByText("₹1,800")).toBeTruthy();
     expect(screen.getAllByText("₹1,000").length).toBeGreaterThanOrEqual(1);
   });
 
@@ -261,5 +295,34 @@ describe("Stay Add-ons domain & UI", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Pay ₹12,000" }));
     expect(onPayNow).toHaveBeenCalledTimes(1);
+  });
+
+  it("canonicalizes Bonfire & Campfire Setup and BBQ & Barbeque Grill Setup titles everywhere", () => {
+    expect(canonicalAddOnTitle("Bonfire & Campfire Setup", "bonfire")).toBe("Bonfire Setup");
+    expect(canonicalAddOnTitle("BBQ & Barbeque Grill Setup", "bbq_kit")).toBe(
+      "Barbeque Grill Setup",
+    );
+
+    const normalized = normalizePropertyAddOns([
+      {
+        id: "bonfire",
+        title: "Bonfire & Campfire Setup",
+        description: "Wood fire",
+        price: 1200,
+        pricingType: "per_stay",
+        maxQuantity: 1,
+        enabled: true,
+      },
+      {
+        id: "bbq_kit",
+        title: "BBQ & Barbeque Grill Setup",
+        description: "Grill kit",
+        price: 1500,
+        pricingType: "per_stay",
+        maxQuantity: 1,
+        enabled: true,
+      },
+    ]);
+    expect(normalized.map((item) => item.title)).toEqual(["Bonfire Setup", "Barbeque Grill Setup"]);
   });
 });

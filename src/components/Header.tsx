@@ -6,6 +6,67 @@ import { isStaffRole } from "@/lib/roles";
 import { navigateToApplication, signOutAcrossApplications } from "@/services/sessionService";
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, useNavigate } from "react-router-dom";
+import {
+  BookmarkCheck,
+  Building2,
+  Calendar,
+  CalendarCheck2,
+  FileCheck2,
+  Heart,
+  LayoutDashboard,
+  User,
+} from "lucide-react";
+
+const SUPERVISOR_MENU_ITEMS = [
+  {
+    label: "Dashboard",
+    to: "/host/dashboard",
+    app: "host" as const,
+    icon: LayoutDashboard,
+  },
+  {
+    label: "My Properties",
+    to: "/host/properties",
+    app: "host" as const,
+    icon: Building2,
+  },
+  {
+    label: "Bookings",
+    to: "/host/bookings",
+    app: "host" as const,
+    icon: CalendarCheck2,
+  },
+  {
+    label: "Calendar",
+    to: "/host/calendar",
+    app: "host" as const,
+    icon: Calendar,
+  },
+  {
+    label: "Approval Requests",
+    to: "/host/approvals",
+    app: "host" as const,
+    icon: FileCheck2,
+  },
+  {
+    label: "My Profile",
+    to: "/account/profile",
+    app: "guest" as const,
+    icon: User,
+  },
+  {
+    label: "Wishlist",
+    to: "/account/wishlist",
+    app: "guest" as const,
+    icon: Heart,
+  },
+  {
+    label: "Personal Bookings",
+    to: "/account/bookings",
+    app: "guest" as const,
+    icon: BookmarkCheck,
+  },
+];
 
 export function Header() {
   const { user, roles, permissions, authorizedApps, isLoading } = useAuth();
@@ -132,17 +193,7 @@ export function Header() {
                         { label: "Wishlist", to: "/account/wishlist", app: "guest" as const },
                       ]
                     : isSupervisor
-                      ? [
-                          { label: "Home", to: "/", app: "guest" as const },
-                          {
-                            label: "Supervisor Operations",
-                            to: "/host/dashboard",
-                            app: "host" as const,
-                          },
-                          { label: "Profile", to: "/account/profile", app: "guest" as const },
-                          { label: "Wishlist", to: "/account/wishlist", app: "guest" as const },
-                          { label: "Bookings", to: "/account/bookings", app: "guest" as const },
-                        ]
+                      ? SUPERVISOR_MENU_ITEMS
                       : hasHostWorkspace
                         ? [
                             { label: "Home", to: "/", app: "guest" as const },
@@ -161,20 +212,31 @@ export function Header() {
                             { label: "Wishlist", to: "/account/wishlist", app: "guest" as const },
                             { label: "Bookings", to: "/account/bookings", app: "guest" as const },
                           ]
-                  ).map((item) => (
-                    <button
-                      key={`${item.app}:${item.to}:${item.label}`}
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setAccountMenuOpen(false);
-                        void navigateToApplication(item.app, item.to, (to) => navigate(to));
-                      }}
-                      className="focus-ring block w-full rounded-xl px-3 py-2 text-left text-sm font-semibold text-[var(--color-navy)] hover:bg-[var(--color-surface)]"
-                    >
-                      {item.label}
-                    </button>
-                  ))}
+                  ).map((item) => {
+                    const Icon = "icon" in item ? item.icon : undefined;
+                    return (
+                      <button
+                        key={`${item.app}:${item.to}:${item.label}`}
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setAccountMenuOpen(false);
+                          void navigateToApplication(item.app, item.to, (to) => navigate(to));
+                        }}
+                        className="focus-ring flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-semibold text-[var(--color-navy)] hover:bg-[var(--color-surface)]"
+                      >
+                        {Icon ? (
+                          <Icon
+                            aria-hidden="true"
+                            className={`h-4 w-4 shrink-0 ${
+                              item.to === "/account/wishlist" ? "text-rose-500" : "text-slate-400"
+                            }`}
+                          />
+                        ) : null}
+                        <span>{item.label}</span>
+                      </button>
+                    );
+                  })}
                   {hasSupportAccess ? (
                     <button
                       type="button"
@@ -280,7 +342,30 @@ export function Header() {
             {!isLoading && user ? (
               <>
                 <div className="my-1 border-t border-[var(--color-border)]" />
-                {showHostWorkspace ? (
+                {isSupervisor ? (
+                  SUPERVISOR_MENU_ITEMS.map((item) => {
+                    const Icon = item.icon;
+                    return (
+                      <button
+                        key={`${item.app}:${item.to}:${item.label}`}
+                        type="button"
+                        onClick={() => {
+                          setMobileMenuOpen(false);
+                          void navigateToApplication(item.app, item.to, (dest) => navigate(dest));
+                        }}
+                        className="focus-ring flex w-full items-center gap-2.5 rounded-xl px-4 py-3 text-left text-sm font-semibold text-[var(--color-navy)] hover:bg-[var(--color-surface)]"
+                      >
+                        <Icon
+                          aria-hidden="true"
+                          className={`h-4 w-4 shrink-0 ${
+                            item.to === "/account/wishlist" ? "text-rose-500" : "text-slate-400"
+                          }`}
+                        />
+                        <span>{item.label}</span>
+                      </button>
+                    );
+                  })
+                ) : showHostWorkspace ? (
                   [
                     ["Dashboard", "/host/dashboard"],
                     ["My Properties", "/host/properties"],
@@ -313,26 +398,14 @@ export function Header() {
                   ))
                 ) : (
                   <>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMobileMenuOpen(false);
-                        if (isHost) {
-                          void navigateToApplication("host", "/host/dashboard", (to) =>
-                            navigate(to),
-                          );
-                        } else {
-                          navigate("/account/profile");
-                        }
-                      }}
-                      className="focus-ring rounded-xl px-4 py-3 text-left text-sm font-semibold text-[var(--color-navy)] hover:bg-[var(--color-surface)]"
+                    <NavLink
+                      to="/"
+                      onClick={() => setMobileMenuOpen(false)}
+                      className="focus-ring rounded-xl px-4 py-3 text-sm font-semibold text-[var(--color-navy)] hover:bg-[var(--color-surface)]"
                     >
-                      {user.displayName?.trim() ||
-                        (typeof window !== "undefined" &&
-                          sessionStorage.getItem("stayco_staff_name")) ||
-                        (isHost ? "Host Partner" : "My Account")}
-                    </button>
-                    {isSupervisor ? (
+                      Home
+                    </NavLink>
+                    {isHost ? (
                       <button
                         type="button"
                         onClick={() => {
@@ -341,20 +414,27 @@ export function Header() {
                             navigate(to),
                           );
                         }}
-                        className="focus-ring rounded-xl px-4 py-3 text-left text-sm font-semibold text-emerald-800 hover:bg-emerald-50"
+                        className="focus-ring rounded-xl px-4 py-3 text-left text-sm font-semibold text-[var(--color-navy)] hover:bg-[var(--color-surface)]"
                       >
-                        Supervisor Operations
+                        Host Dashboard
                       </button>
                     ) : null}
+                    {[
+                      ["Profile", "/account/profile"],
+                      ["Wishlist", "/account/wishlist"],
+                      ["Bookings", "/account/bookings"],
+                    ].map(([label, to]) => (
+                      <NavLink
+                        key={to}
+                        to={to}
+                        onClick={() => setMobileMenuOpen(false)}
+                        className="focus-ring rounded-xl px-4 py-3 text-sm font-semibold text-[var(--color-navy)] hover:bg-[var(--color-surface)]"
+                      >
+                        {label}
+                      </NavLink>
+                    ))}
                   </>
                 )}
-                <NavLink
-                  to="/"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="focus-ring rounded-xl px-4 py-3 text-sm font-semibold text-[var(--color-navy)] hover:bg-[var(--color-surface)]"
-                >
-                  Home
-                </NavLink>
                 <button
                   type="button"
                   onClick={() =>

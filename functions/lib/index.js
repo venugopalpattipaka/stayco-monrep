@@ -20,6 +20,7 @@ const razorpay_1 = __importDefault(require("razorpay"));
 const zod_1 = require("zod");
 const logger_1 = require("firebase-functions/logger");
 const commission_js_1 = require("./domain/commission.js");
+const gst_js_1 = require("./domain/gst.js");
 const submittedUnits_js_1 = require("./domain/submittedUnits.js");
 const addOns_js_1 = require("./domain/addOns.js");
 const unitBookingControl_js_1 = require("./unitBookingControl.js");
@@ -509,7 +510,10 @@ exports.quoteStay = (0, https_1.onCall)({ region: "asia-south1" }, async (reques
     const nightlyRates = baseNightlyRates;
     const accommodation = nightlyRates.reduce((sum, rate) => sum + rate, 0);
     const discount = asNumber(property.discountAmount);
-    const taxes = Math.round((Math.max(0, accommodation + extraGuestFee - discount) * asNumber(property.taxPercent)) / 100);
+    const nightsCount = Math.max(1, dates.length);
+    const taxableStayAmount = Math.max(0, accommodation + extraGuestFee - discount);
+    const taxPercent = (0, gst_js_1.resolveGstSlabPercent)(taxableStayAmount / nightsCount);
+    const taxes = Math.round((taxableStayAmount * taxPercent) / 100);
     return {
         checkIn: input.checkIn,
         checkOut: input.checkOut,
@@ -519,6 +523,7 @@ exports.quoteStay = (0, https_1.onCall)({ region: "asia-south1" }, async (reques
         cleaningFee,
         extraGuestFee,
         serviceFee,
+        taxPercent,
         taxes,
         discount,
         total: accommodation + cleaningFee + extraGuestFee + taxes - discount,
@@ -636,8 +641,11 @@ async function calculateBookingQuote(property, input, transaction, propertyId) {
         nights: dates.length,
         guests: input.guests,
     });
+    const nightsCount = Math.max(1, dates.length);
+    const nightlyTariffPerUnit = Math.max(0, accommodation + extraGuestFee - propertyDiscount) / nightsCount;
+    const taxPercent = (0, gst_js_1.resolveGstSlabPercent)(nightlyTariffPerUnit);
     const taxes = Math.round((Math.max(0, accommodation + extraGuestFee + addOnResult.addOnsTotal - propertyDiscount) *
-        asNumber(property.taxPercent)) /
+        taxPercent) /
         100);
     const preCouponSubtotal = Math.max(0, accommodation +
         cleaningFee +
@@ -675,6 +683,7 @@ async function calculateBookingQuote(property, input, transaction, propertyId) {
             serviceFee,
             addOnsTotal: addOnResult.addOnsTotal,
             selectedAddOns: addOnResult.lines,
+            taxPercent,
             taxes,
             discount,
             nights: dates.length,

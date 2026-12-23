@@ -126,7 +126,9 @@ export function SearchPage() {
                 initialDestination={filters.destination}
                 initialCheckIn={filters.checkIn}
                 initialCheckOut={filters.checkOut}
-                initialAdults={guestBreakdown(searchParams)?.adults ?? Math.max(1, filters.guests || 2)}
+                initialAdults={
+                  guestBreakdown(searchParams)?.adults ?? Math.max(1, filters.guests || 2)
+                }
                 initialChildren={guestBreakdown(searchParams)?.children ?? 0}
                 initialInfants={guestBreakdown(searchParams)?.infants ?? 0}
                 onClose={() => setSearchSheetOpen(false)}
@@ -139,50 +141,50 @@ export function SearchPage() {
           )}
         </>
       ) : (
-      <section className="border-b border-slate-200/80 bg-white px-4 py-4 shadow-xs sm:px-6">
-        <div className="mx-auto max-w-7xl">
-          <div className="rounded-2xl border border-slate-200 bg-white p-1.5 shadow-sm shadow-slate-900/5 transition hover:border-slate-300 sm:p-2">
-            <SearchBar
-              key={searchParams.toString()}
-              initialFilters={filters}
-              initialGuestBreakdown={guestBreakdown(searchParams)}
-              compact
-              onSearch={updateSearch}
-            />
-          </div>
+        <section className="border-b border-slate-200/80 bg-white px-4 py-4 shadow-xs sm:px-6">
+          <div className="mx-auto max-w-7xl">
+            <div className="rounded-2xl border border-slate-200 bg-white p-1.5 shadow-sm shadow-slate-900/5 transition hover:border-slate-300 sm:p-2">
+              <SearchBar
+                key={searchParams.toString()}
+                initialFilters={filters}
+                initialGuestBreakdown={guestBreakdown(searchParams)}
+                compact
+                onSearch={updateSearch}
+              />
+            </div>
 
-          {/* Breadcrumb Navigation (web only) */}
-          {!isNativePlatform() ? (
-            <nav
-              aria-label="Breadcrumb"
-              className="mt-3 flex flex-wrap items-center gap-1.5 text-xs text-slate-500"
-            >
-              <Link
-                to="/"
-                className="inline-flex items-center gap-1 rounded font-medium text-slate-600 outline-none transition hover:text-[#1b2e4b] focus-visible:ring-2 focus-visible:ring-slate-400"
+            {/* Breadcrumb Navigation (web only) */}
+            {!isNativePlatform() ? (
+              <nav
+                aria-label="Breadcrumb"
+                className="mt-3 flex flex-wrap items-center gap-1.5 text-xs text-slate-500"
               >
-                <Home className="h-3.5 w-3.5" />
-                <span>Home</span>
-              </Link>
-              <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-              {filters.destination && (
-                <>
-                  <Link
-                    to={`/search?destination=${encodeURIComponent(filters.destination)}`}
-                    className="max-w-[200px] truncate rounded font-medium text-slate-600 outline-none transition hover:text-[#1b2e4b] focus-visible:ring-2 focus-visible:ring-slate-400"
-                  >
-                    {filters.destination}
-                  </Link>
-                  <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
-                </>
-              )}
-              <span className="font-semibold text-slate-900" aria-current="page">
-                Search results
-              </span>
-            </nav>
-          ) : null}
-        </div>
-      </section>
+                <Link
+                  to="/"
+                  className="inline-flex items-center gap-1 rounded font-medium text-slate-600 outline-none transition hover:text-[#1b2e4b] focus-visible:ring-2 focus-visible:ring-slate-400"
+                >
+                  <Home className="h-3.5 w-3.5" />
+                  <span>Home</span>
+                </Link>
+                <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                {filters.destination && (
+                  <>
+                    <Link
+                      to={`/search?destination=${encodeURIComponent(filters.destination)}`}
+                      className="max-w-[200px] truncate rounded font-medium text-slate-600 outline-none transition hover:text-[#1b2e4b] focus-visible:ring-2 focus-visible:ring-slate-400"
+                    >
+                      {filters.destination}
+                    </Link>
+                    <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                  </>
+                )}
+                <span className="font-semibold text-slate-900" aria-current="page">
+                  Search results
+                </span>
+              </nav>
+            ) : null}
+          </div>
+        </section>
       )}
 
       {/* Main Results Layout */}
@@ -261,7 +263,8 @@ export function SearchPage() {
                   <div className="flex items-center gap-2">
                     <Calendar className="h-4 w-4 shrink-0 text-[#1b2e4b]" />
                     <span>
-                      Filtered for <strong className="font-semibold text-slate-900">{filters.checkIn}</strong> to{" "}
+                      Filtered for{" "}
+                      <strong className="font-semibold text-slate-900">{filters.checkIn}</strong> to{" "}
                       <strong className="font-semibold text-slate-900">{filters.checkOut}</strong>.
                       {blockedCount > 0 ? (
                         <>
@@ -299,7 +302,7 @@ export function SearchPage() {
                 ) : (
                   <span className="flex items-center gap-1.5 text-slate-700">
                     <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                    Showing {data.length} verified {data.length === 1 ? "stay" : "stays"}
+                    Showing {data.length} {data.length === 1 ? "stay" : "stays"}
                   </span>
                 )}
               </div>
@@ -348,43 +351,43 @@ export function SearchPage() {
 
                 {/* View Mode Toggle Switch (Web only — mobile uses unified native cards) */}
                 {!isNativePlatform() ? (
-                <div className="flex items-center rounded-xl border border-slate-200 bg-slate-100 p-0.5">
-                  <button
-                    type="button"
-                    aria-label="View map"
-                    onClick={() => setMapOpen(true)}
-                    className="flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-700 outline-none transition hover:text-slate-900 focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
-                  >
-                    <MapIcon className="h-3.5 w-3.5" />
-                    <span className="hidden sm:inline">Map</span>
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={filters.view === "grid"}
-                    onClick={() => update({ ...filters, view: "grid" })}
-                    className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold outline-none transition ${
-                      filters.view === "grid"
-                        ? "bg-white font-bold text-[#1b2e4b] shadow-xs"
-                        : "text-slate-600 hover:text-slate-900"
-                    }`}
-                  >
-                    <LayoutGrid className="h-3.5 w-3.5" />
-                    <span>Grid</span>
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={filters.view === "list"}
-                    onClick={() => update({ ...filters, view: "list" })}
-                    className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold outline-none transition ${
-                      filters.view === "list"
-                        ? "bg-white font-bold text-[#1b2e4b] shadow-xs"
-                        : "text-slate-600 hover:text-slate-900"
-                    }`}
-                  >
-                    <List className="h-3.5 w-3.5" />
-                    <span>List</span>
-                  </button>
-                </div>
+                  <div className="flex items-center rounded-xl border border-slate-200 bg-slate-100 p-0.5">
+                    <button
+                      type="button"
+                      aria-label="View map"
+                      onClick={() => setMapOpen(true)}
+                      className="flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold text-slate-700 outline-none transition hover:text-slate-900 focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
+                    >
+                      <MapIcon className="h-3.5 w-3.5" />
+                      <span className="hidden sm:inline">Map</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={filters.view === "grid"}
+                      onClick={() => update({ ...filters, view: "grid" })}
+                      className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold outline-none transition ${
+                        filters.view === "grid"
+                          ? "bg-white font-bold text-[#1b2e4b] shadow-xs"
+                          : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      <LayoutGrid className="h-3.5 w-3.5" />
+                      <span>Grid</span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={filters.view === "list"}
+                      onClick={() => update({ ...filters, view: "list" })}
+                      className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-semibold outline-none transition ${
+                        filters.view === "list"
+                          ? "bg-white font-bold text-[#1b2e4b] shadow-xs"
+                          : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      <List className="h-3.5 w-3.5" />
+                      <span>List</span>
+                    </button>
+                  </div>
                 ) : (
                   <button
                     type="button"

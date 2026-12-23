@@ -5,7 +5,10 @@ import { z } from "zod";
 import { dateRangeSchema, documentIdSchema } from "./domain/validation.js";
 import { InventoryService, type InventoryRequest } from "./inventoryService.js";
 import { notifyIndividualConfirmation } from "./notifications.js";
-import { enqueueBookingNotifications, enqueueBookingCancellationNotifications } from "./notifications/index.js";
+import {
+  enqueueBookingNotifications,
+  enqueueBookingCancellationNotifications,
+} from "./notifications/index.js";
 import { warn } from "firebase-functions/logger";
 import { createCheckInCode } from "./checkIn.js";
 import { normalizeCouponCode } from "./coupons.js";
@@ -15,6 +18,7 @@ import {
   calculateCommissionSplit,
   resolveCommissionPercent,
 } from "./domain/commission.js";
+import { GST_LOWER_SLAB_PERCENT, resolveGstSlabPercent } from "./domain/gst.js";
 
 const stamp = () => FieldValue.serverTimestamp();
 const money = z.number().finite().nonnegative().max(10000000);
@@ -284,13 +288,19 @@ export class IndividualBookingService {
           (u: any) =>
             u.name === input.unitId ||
             u.name === input.unitTypeId ||
-            `setup_${createHash("sha256").update(`${actualPropertyId}:${submittedUnits.indexOf(u)}`).digest("hex").slice(0, 32)}` === input.unitId,
+            `setup_${createHash("sha256")
+              .update(`${actualPropertyId}:${submittedUnits.indexOf(u)}`)
+              .digest("hex")
+              .slice(0, 32)}` === input.unitId,
         ) ||
         submittedUnits.find((u: any) => Number(u.maxGuests ?? 0) >= input.guests) ||
         submittedUnits[0];
 
       if (matchedSubmitted) {
-        const typeId = `setup_${createHash("sha256").update(`${actualPropertyId}:${submittedUnits.indexOf(matchedSubmitted)}`).digest("hex").slice(0, 32)}`;
+        const typeId = `setup_${createHash("sha256")
+          .update(`${actualPropertyId}:${submittedUnits.indexOf(matchedSubmitted)}`)
+          .digest("hex")
+          .slice(0, 32)}`;
         const now = stamp();
         if (!type) {
           const typeData = {
@@ -304,7 +314,9 @@ export class IndividualBookingService {
             baseGuests: Number(matchedSubmitted.maxGuests ?? 2),
             extraGuestCapacity: 0,
             quantity: Math.max(1, Number(matchedSubmitted.quantity ?? 1)),
-            pricePerNight: money.parse(matchedSubmitted.pricePerNight ?? property.pricePerNight ?? 0),
+            pricePerNight: money.parse(
+              matchedSubmitted.pricePerNight ?? property.pricePerNight ?? 0,
+            ),
             cleaningFee: Number(property.cleaningFee ?? 0),
             extraGuestPrice: 0,
             securityDeposit: 0,
@@ -360,7 +372,9 @@ export class IndividualBookingService {
         baseGuests: Number(unit.maxGuests ?? 2),
         extraGuestCapacity: 0,
         quantity: Math.max(1, Number(unit.quantity ?? 1)),
-        pricePerNight: money.parse(unit.priceOverride ?? unit.pricePerNight ?? property.pricePerNight ?? 0),
+        pricePerNight: money.parse(
+          unit.priceOverride ?? unit.pricePerNight ?? property.pricePerNight ?? 0,
+        ),
         cleaningFee: Number(property.cleaningFee ?? 0),
         extraGuestPrice: 0,
         securityDeposit: 0,
@@ -449,22 +463,23 @@ export class IndividualBookingService {
       "selectedAddOns" in input ? (input.selectedAddOns as any) : undefined,
       { nights: dates.length, guests: input.guests },
     );
+    const nightsCount = Math.max(1, dates.length);
+    const taxPercent = resolveGstSlabPercent((accommodation + extraGuestFee) / nightsCount);
     const taxes = Math.round(
-      ((accommodation + extraGuestFee + addOnResult.addOnsTotal) *
-        z
-          .number()
-          .min(0)
-          .max(100)
-          .parse(property.taxPercent ?? 0)) /
-        100,
+      ((accommodation + extraGuestFee + addOnResult.addOnsTotal) * taxPercent) / 100,
     );
     const subtotal = accommodation + extraGuestFee + cleaningFee + addOnResult.addOnsTotal + taxes;
-    const couponCode = "couponCode" in input && input.couponCode ? normalizeCouponCode(input.couponCode) : "";
+    const couponCode =
+      "couponCode" in input && input.couponCode ? normalizeCouponCode(input.couponCode) : "";
     let couponPercent = 0;
     let discount = 0;
     if (couponCode) {
       const coupon = (await tx.get(this.db.doc(`coupons/${couponCode}`))).data();
-      if (!coupon?.active || !(coupon.expiresAt instanceof Timestamp) || coupon.expiresAt.toMillis() <= this.now())
+      if (
+        !coupon?.active ||
+        !(coupon.expiresAt instanceof Timestamp) ||
+        coupon.expiresAt.toMillis() <= this.now()
+      )
         throw new HttpsError("failed-precondition", "This coupon is invalid or expired.");
       if (
         coupon.scope === "host" &&
@@ -480,11 +495,29 @@ export class IndividualBookingService {
     return {
       propertyId: actualPropertyId,
       ownerId: documentIdSchema.parse(property.ownerId),
+      propertyContact: {
+        phone: String(
+          property.contactPhone ||
+            property.phone ||
+            property.hostPhone ||
+            (property.host as Record<string, unknown> | undefined)?.phone ||
+            property.mobile ||
+            property.mobileNumber ||
+            "",
+        ).trim(),
+        email: String(
+          property.contactEmail ||
+            property.email ||
+            property.hostEmail ||
+            (property.host as Record<string, unknown> | undefined)?.email ||
+            "",
+        ).trim(),
+      },
       unitName: z.string().parse(unit.name),
       nightlyRate,
       total,
       propertyAddOns: property.addOns,
-      taxPercent: Number(property.taxPercent ?? 0),
+      taxPercent,
       couponPercent,
       cancellationPolicySnapshot: policy(property, input.checkIn === input.checkOut),
       breakdown: {
@@ -494,6 +527,7 @@ export class IndividualBookingService {
         serviceFee,
         addOnsTotal: addOnResult.addOnsTotal,
         selectedAddOns: addOnResult.lines,
+        taxPercent,
         taxes,
         discount,
         nights: dates.length,
@@ -512,10 +546,14 @@ export class IndividualBookingService {
         if (cached) return Promise.resolve(cached);
         return target.get();
       }) as FirebaseFirestore.Transaction["get"],
-      set: ((target: any, data: any, opts?: any) => target.set(data, opts)) as FirebaseFirestore.Transaction["set"],
+      set: ((target: any, data: any, opts?: any) =>
+        target.set(data, opts)) as FirebaseFirestore.Transaction["set"],
     };
     const quote = await this.quote(directReader, input);
-    const availability = await this.inventory.checkAvailability(allocation(input), directReader as any);
+    const availability = await this.inventory.checkAvailability(
+      allocation(input),
+      directReader as any,
+    );
     return {
       unitId: input.unitId,
       unitTypeId: input.unitTypeId,
@@ -529,7 +567,10 @@ export class IndividualBookingService {
   }
   async availabilityResolution(inputs: Selection[]) {
     if (!inputs.length)
-      return { flags: [] as boolean[], documents: new Map<string, FirebaseFirestore.DocumentSnapshot>() };
+      return {
+        flags: [] as boolean[],
+        documents: new Map<string, FirebaseFirestore.DocumentSnapshot>(),
+      };
     const parsed = inputs.map((input) => individualSelectionSchema.parse(input));
     const refs = new Map<string, FirebaseFirestore.DocumentReference>();
     const addRef = (path: string) => {
@@ -543,9 +584,7 @@ export class IndividualBookingService {
       for (const date of nights(input)) {
         addRef(`availabilityDays/${input.propertyId}_${date}`);
         addRef(`availabilityDays/${input.propertyId}_${input.unitId}_${date}`);
-        addRef(
-          `unitInventoryDays/${input.propertyId}_${input.unitTypeId}_${input.unitId}_${date}`,
-        );
+        addRef(`unitInventoryDays/${input.propertyId}_${input.unitTypeId}_${input.unitId}_${date}`);
       }
     }
 
@@ -561,11 +600,13 @@ export class IndividualBookingService {
         property.approvalStatus !== "approved" ||
         (property.individualUnitBookingEnabled !== true && property.inventoryVersion !== 2) ||
         !type ||
-        (type.propertyId !== input.propertyId && (unit ? type.propertyId !== unit.propertyId : false)) ||
+        (type.propertyId !== input.propertyId &&
+          (unit ? type.propertyId !== unit.propertyId : false)) ||
         type.status === "inactive" ||
         type.bookingEnabled === false ||
         !unit ||
-        (unit.propertyId !== input.propertyId && (type ? unit.propertyId !== type.propertyId : false)) ||
+        (unit.propertyId !== input.propertyId &&
+          (type ? unit.propertyId !== type.propertyId : false)) ||
         unit.status !== "available" ||
         input.guests > Number(unit.maxGuests ?? type.maxGuests ?? 0)
       )
@@ -574,7 +615,9 @@ export class IndividualBookingService {
       return nights(input).every((date) => {
         const legacy = documents.get(`availabilityDays/${input.propertyId}_${date}`);
         if (legacy?.exists && legacy.get("status") !== "available") return false;
-        const unitLegacy = documents.get(`availabilityDays/${input.propertyId}_${input.unitId}_${date}`);
+        const unitLegacy = documents.get(
+          `availabilityDays/${input.propertyId}_${input.unitId}_${date}`,
+        );
         if (unitLegacy?.exists && unitLegacy.get("status") !== "available") return false;
         const inventory = documents.get(
           `unitInventoryDays/${input.propertyId}_${input.unitTypeId}_${input.unitId}_${date}`,
@@ -603,9 +646,9 @@ export class IndividualBookingService {
     const batchSize = 32;
     for (let index = 0; index < inputs.length; index += batchSize) {
       const batch = await Promise.all(
-        inputs.slice(index, index + batchSize).map((input) =>
-          this.availability(input, preloadedDocs).catch(() => null),
-        ),
+        inputs
+          .slice(index, index + batchSize)
+          .map((input) => this.availability(input, preloadedDocs).catch(() => null)),
       );
       results.push(...batch);
     }
@@ -678,6 +721,25 @@ export class IndividualBookingService {
       }
       const quote = await this.quote(tx, input);
       const resolvedPropertyId = quote.propertyId;
+      let snapshotPhone = quote.propertyContact.phone;
+      let snapshotEmail = quote.propertyContact.email;
+      if ((!snapshotPhone || !snapshotEmail) && quote.ownerId) {
+        const ownerSnap = await tx.get(this.db.doc(`users/${quote.ownerId}`));
+        const ownerData = ownerSnap.data() ?? {};
+        if (!snapshotPhone) {
+          snapshotPhone = String(
+            ownerData.mobileNumber ||
+              ownerData.phoneNumber ||
+              ownerData.alternateMobileNumber ||
+              ownerData.phone ||
+              ownerData.contactPhone ||
+              "",
+          ).trim();
+        }
+        if (!snapshotEmail) {
+          snapshotEmail = String(ownerData.email || "").trim();
+        }
+      }
       const expiresAt = Timestamp.fromMillis(this.now() + 15 * 60000);
       await this.inventory.createInventoryHold(
         {
@@ -699,6 +761,8 @@ export class IndividualBookingService {
         guestCount: input.guests,
         guestId: this.actor.uid,
         ownerId: quote.ownerId,
+        ...(snapshotPhone ? { propertyPhone: snapshotPhone } : {}),
+        ...(snapshotEmail ? { propertyEmail: snapshotEmail } : {}),
         unitName: quote.unitName,
         inventoryVersion: 2,
         quantity: 1,
@@ -745,7 +809,10 @@ export class IndividualBookingService {
           existing.get("guestId") !== this.actor.uid ||
           existing.get("requestFingerprint") !== fingerprint
         )
-          throw new HttpsError("already-exists", "Booking request differs from its original submission.");
+          throw new HttpsError(
+            "already-exists",
+            "Booking request differs from its original submission.",
+          );
 
         const holdExpiresAt = existing.get("holdExpiresAt");
         const isExpired =
@@ -755,7 +822,9 @@ export class IndividualBookingService {
         if (isExpired && !existing.get("razorpayPaymentId")) {
           const resolvedPropId = String(existing.get("propertyId") || input.propertyId);
           const expiresAt = Timestamp.fromMillis(this.now() + 15 * 60000);
-          const allocationBookingIds = input.unitSelections.map((_, index) => `${bookingId}_${index}`);
+          const allocationBookingIds = input.unitSelections.map(
+            (_, index) => `${bookingId}_${index}`,
+          );
           await this.inventory.createInventoryHolds(
             input.unitSelections.map((selection, index) => ({
               propertyId: resolvedPropId,
@@ -809,11 +878,34 @@ export class IndividualBookingService {
       for (const selection of input.unitSelections)
         quotes.push(await this.quote(tx, { ...input, ...selection, selectedAddOns: undefined }));
       const resolvedPropertyId = quotes[0].propertyId;
+      let snapshotPhone = quotes[0]?.propertyContact.phone ?? "";
+      let snapshotEmail = quotes[0]?.propertyContact.email ?? "";
+      if ((!snapshotPhone || !snapshotEmail) && quotes[0]?.ownerId) {
+        const ownerSnap = await tx.get(this.db.doc(`users/${quotes[0].ownerId}`));
+        const ownerData = ownerSnap.data() ?? {};
+        if (!snapshotPhone) {
+          snapshotPhone = String(
+            ownerData.mobileNumber ||
+              ownerData.phoneNumber ||
+              ownerData.alternateMobileNumber ||
+              ownerData.phone ||
+              ownerData.contactPhone ||
+              "",
+          ).trim();
+        }
+        if (!snapshotEmail) {
+          snapshotEmail = String(ownerData.email || "").trim();
+        }
+      }
       const addOnResult = calculateSelectedAddOns(quotes[0]?.propertyAddOns, input.selectedAddOns, {
         nights: nights(input).length,
         guests: input.guests,
       });
-      const addOnsTax = Math.round((addOnResult.addOnsTotal * (quotes[0]?.taxPercent ?? 0)) / 100);
+      const addOnsTaxPercent = Math.max(
+        GST_LOWER_SLAB_PERCENT,
+        ...quotes.map((quote) => quote.taxPercent || GST_LOWER_SLAB_PERCENT),
+      );
+      const addOnsTax = Math.round((addOnResult.addOnsTotal * addOnsTaxPercent) / 100);
       const addOnsDiscount = quotes[0]?.couponPercent
         ? Math.floor(((addOnResult.addOnsTotal + addOnsTax) * quotes[0].couponPercent) / 100)
         : 0;
@@ -846,6 +938,8 @@ export class IndividualBookingService {
         guestCount: input.guests,
         guestId: this.actor.uid,
         ownerId: quotes[0].ownerId,
+        ...(snapshotPhone ? { propertyPhone: snapshotPhone } : {}),
+        ...(snapshotEmail ? { propertyEmail: snapshotEmail } : {}),
         unitName: quotes.map((quote) => quote.unitName).join(", "),
         inventoryVersion: 2,
         quantity: input.unitSelections.length,
@@ -1045,21 +1139,22 @@ export class IndividualBookingService {
           const results = [];
           for (let index = 0; index < selections.length; index += 1) {
             results.push(
-              await this.confirmAllocationSafely(
-                String(allocationBookingIds[index]),
-                { ...allocation(booking), ...selections[index] },
-              ),
+              await this.confirmAllocationSafely(String(allocationBookingIds[index]), {
+                ...allocation(booking),
+                ...selections[index],
+              }),
             );
           }
-          confirmed = results.length > 0 && results.every((result) => result.status === "confirmed");
+          confirmed =
+            results.length > 0 && results.every((result) => result.status === "confirmed");
           if (!confirmed) {
             for (let index = 0; index < results.length; index += 1) {
               if (results[index]?.status === "confirmed") {
                 await this.inventory
-                  .cancelBookingAllocation(
-                    String(allocationBookingIds[index]),
-                    { ...allocation(booking), ...selections[index] },
-                  )
+                  .cancelBookingAllocation(String(allocationBookingIds[index]), {
+                    ...allocation(booking),
+                    ...selections[index],
+                  })
                   .catch(() => undefined);
               }
             }
@@ -1094,17 +1189,25 @@ export class IndividualBookingService {
         updatedAt: stamp(),
       });
       if (confirmed) createCheckInCode(tx, bookingId, String(booking.guestId), this.db);
-      tx.set(this.db.doc(`bookingHolds/${bookingId}`), {
-        bookingId,
-        status: confirmed ? "confirmed" : "expired",
-        updatedAt: stamp(),
-      }, { merge: true });
+      tx.set(
+        this.db.doc(`bookingHolds/${bookingId}`),
+        {
+          bookingId,
+          status: confirmed ? "confirmed" : "expired",
+          updatedAt: stamp(),
+        },
+        { merge: true },
+      );
       if (Array.isArray(booking.allocationBookingIds))
         booking.allocationBookingIds.forEach((allocationId: string) =>
-          tx.set(this.db.doc(`inventoryHolds/${allocationId}`), {
-            status: confirmed ? "confirmed" : "expired",
-            updatedAt: stamp(),
-          }, { merge: true }),
+          tx.set(
+            this.db.doc(`inventoryHolds/${allocationId}`),
+            {
+              status: confirmed ? "confirmed" : "expired",
+              updatedAt: stamp(),
+            },
+            { merge: true },
+          ),
         );
       tx.set(
         this.db.doc(`payments/${bookingId}`),
@@ -1196,10 +1299,10 @@ export class IndividualBookingService {
     const expirationResults = [];
     for (let index = 0; index < selections.length; index += 1) {
       expirationResults.push(
-        await this.inventory.expireInventoryHold(
-          String(allocationBookingIds[index]),
-          { ...allocation(initialBooking), ...selections[index] },
-        ),
+        await this.inventory.expireInventoryHold(String(allocationBookingIds[index]), {
+          ...allocation(initialBooking),
+          ...selections[index],
+        }),
       );
     }
     if (expirationResults.some((result) => result.status !== "expired")) return;

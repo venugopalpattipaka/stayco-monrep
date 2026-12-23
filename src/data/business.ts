@@ -7,6 +7,8 @@ export const business = {
   supportPhone: env.VITE_PUBLIC_SUPPORT_PHONE || "",
   address: env.VITE_PUBLIC_BUSINESS_ADDRESS || "",
   legalEntity: env.VITE_PUBLIC_LEGAL_ENTITY || "",
+  gstin: env.VITE_PUBLIC_GSTIN || "",
+  cin: env.VITE_PUBLIC_CIN || "",
   social: {
     instagram: env.VITE_PUBLIC_INSTAGRAM_URL || "",
     facebook: env.VITE_PUBLIC_FACEBOOK_URL || "",

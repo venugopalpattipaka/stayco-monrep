@@ -113,7 +113,7 @@ export function NotificationCenter({ admin = false }: { admin?: boolean }) {
         <section
           role="menu"
           aria-label="Notifications"
-          className="absolute right-0 top-[calc(100%+0.5rem)] z-[70] w-[min(22rem,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl"
+          className="fixed inset-x-3 top-[calc(100%+0.5rem)] z-[70] w-auto overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xl sm:inset-x-auto sm:absolute sm:right-0 sm:top-[calc(100%+0.5rem)] sm:w-[22rem]"
         >
           <div className="flex items-center justify-between border-b border-slate-100 px-4 py-3">
             <div>

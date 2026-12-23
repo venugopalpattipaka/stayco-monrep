@@ -22,8 +22,17 @@ import { CheckoutPage } from "./CheckoutPage";
 afterEach(() => {
   cleanup();
   vi.clearAllMocks();
+  localStorage.clear();
   sessionStorage.clear();
 });
+function verifyDemoPhoneOtp(phone = "9876543210") {
+  fireEvent.change(screen.getByLabelText("Phone"), { target: { value: phone } });
+  fireEvent.click(screen.getByRole("button", { name: "Send OTP" }));
+  fireEvent.change(screen.getByLabelText("Mobile verification OTP"), {
+    target: { value: "123456" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Verify OTP" }));
+}
 function renderCheckout() {
   render(
     <MemoryRouter
@@ -35,7 +44,7 @@ function renderCheckout() {
       </Routes>
     </MemoryRouter>,
   );
-  fireEvent.change(screen.getByLabelText("Phone"), { target: { value: "9876543210" } });
+  verifyDemoPhoneOtp();
   fireEvent.click(screen.getByLabelText(/I accept StayCo/));
   fireEvent.click(screen.getByRole("button", { name: "Continue to secure payment" }));
 }
@@ -83,10 +92,56 @@ it("bypasses house rules agreement and proceeds directly when property has no ho
     </MemoryRouter>,
   );
   await screen.findByText(/Vruksha Vihaar/);
-  fireEvent.change(screen.getByLabelText("Phone"), { target: { value: "9876543210" } });
+  verifyDemoPhoneOtp();
   fireEvent.click(screen.getByLabelText(/I accept StayCo/));
   fireEvent.click(screen.getByRole("button", { name: "Continue to secure payment" }));
 
   await screen.findByText("Booking created directly");
+  expect(api.start).toHaveBeenCalledTimes(1);
+});
+it("blocks booking submission until mobile number is verified with demo OTP 123456", async () => {
+  api.property.mockResolvedValue({
+    title: "Vruksha Vihaar Nature Stay",
+    houseRules: [],
+  });
+  api.start.mockResolvedValue({ mode: "request", bookingId: "b-otp-verified" });
+  render(
+    <MemoryRouter
+      initialEntries={["/checkout/p?checkIn=2030-01-10&checkOut=2030-01-12&unitId=u&unitTypeId=t"]}
+    >
+      <Routes>
+        <Route path="/checkout/:propertyId" element={<CheckoutPage />} />
+        <Route path="/booking/:id" element={<p>Booking created after OTP</p>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  await screen.findByText(/Vruksha Vihaar/);
+  fireEvent.change(screen.getByLabelText("Phone"), { target: { value: "9876543210" } });
+  fireEvent.click(screen.getByLabelText(/I accept StayCo/));
+  fireEvent.click(screen.getByRole("button", { name: "Continue to secure payment" }));
+
+  expect(
+    await screen.findByText(
+      "Please verify your mobile number with OTP before continuing to payment.",
+    ),
+  ).toBeTruthy();
+  expect(api.start).not.toHaveBeenCalled();
+
+  fireEvent.click(screen.getByRole("button", { name: "Send OTP" }));
+  expect(screen.getByText("123456")).toBeTruthy();
+  fireEvent.change(screen.getByLabelText("Mobile verification OTP"), {
+    target: { value: "000000" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Verify OTP" }));
+  expect(screen.getByText("Invalid OTP. Use demo code 123456 to verify.")).toBeTruthy();
+
+  fireEvent.change(screen.getByLabelText("Mobile verification OTP"), {
+    target: { value: "123456" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Verify OTP" }));
+  expect(screen.getByText("Mobile number verified")).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "Continue to secure payment" }));
+  await screen.findByText("Booking created after OTP");
   expect(api.start).toHaveBeenCalledTimes(1);
 });

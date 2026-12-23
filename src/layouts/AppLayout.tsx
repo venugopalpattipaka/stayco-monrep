@@ -26,11 +26,14 @@ export function AppLayout() {
   const isSupervisorWorkspace = location.pathname.startsWith("/supervisor");
   const isDedicatedWorkspace =
     isAdminWorkspace || isHostWorkspace || isAccountWorkspace || isSupervisorWorkspace;
+  const requiresCompletedProfile =
+    /^\/(checkout|booking|booking-result|booking-invoice|tickets)(\/|$)/.test(location.pathname);
   const needsProfileCompletion =
     Boolean(user) &&
     !isLoading &&
     !profileComplete &&
     !roles.some(isStaffRole) &&
+    requiresCompletedProfile &&
     location.pathname !== "/account/profile";
   const returnTo = `${location.pathname}${location.search}${location.hash}`;
 

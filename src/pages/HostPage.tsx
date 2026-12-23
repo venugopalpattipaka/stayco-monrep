@@ -29,8 +29,9 @@ const steps = [
 ];
 
 export function HostPage() {
-  const { user } = useAuth();
+  const { user, roles } = useAuth();
   const navigate = useNavigate();
+  const canAccessHostPortal = roles.includes("owner") || roles.includes("supervisor");
   const startLink = "/pricing";
   const actionLabel = "Start hosting with StayCo";
 
@@ -63,7 +64,7 @@ export function HostPage() {
                   <span>{actionLabel}</span>
                   <ArrowRight className="h-3.5 w-3.5" />
                 </Link>
-                {user && (
+                {user && canAccessHostPortal && (
                   <button
                     type="button"
                     onClick={() =>
@@ -134,9 +135,7 @@ export function HostPage() {
                     <Icon className="h-5 w-5" />
                   </div>
                   <h3 className="mt-3 text-sm font-bold text-slate-900">{pillar.title}</h3>
-                  <p className="mt-1.5 text-xs leading-relaxed text-slate-500">
-                    {pillar.desc}
-                  </p>
+                  <p className="mt-1.5 text-xs leading-relaxed text-slate-500">{pillar.desc}</p>
                 </article>
               );
             })}
@@ -235,8 +234,8 @@ export function HostPage() {
             Your place has a story. Let guests discover it.
           </h2>
           <p className="mx-auto mt-1.5 max-w-lg text-xs text-slate-300 leading-relaxed">
-            Begin drafting your property details today. You can save your progress and return anytime
-            before submitting for verification.
+            Begin drafting your property details today. You can save your progress and return
+            anytime before submitting for verification.
           </p>
           <div className="mt-5 flex justify-center">
             <Link
