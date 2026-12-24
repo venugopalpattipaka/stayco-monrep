@@ -1,4 +1,5 @@
 import AmenityIcon from "@/components/AmenityIcon";
+import { SmartImage } from "@/components/SmartImage";
 import GuestReviews, { type GuestReview } from "@/components/GuestReviews";
 import { getPropertyGuestReviews } from "@/services/reviewService";
 import IndividualUnitPicker from "@/components/IndividualUnitPicker";
@@ -631,10 +632,12 @@ export function PropertyPage() {
             <aside className="min-w-0 space-y-4 md:overflow-y-auto pr-1">
               <div className="flex gap-3 md:block">
                 {property.images[0] && (
-                  <img
+                  <SmartImage
                     src={property.images[0]}
                     alt={property.title}
-                    className="h-24 w-28 rounded-xl object-cover md:mb-3 md:h-44 md:w-full"
+                    widthHint={640}
+                    wrapperClassName="relative block h-24 w-28 shrink-0 overflow-hidden rounded-xl bg-slate-100 md:mb-3 md:h-44 md:w-full"
+                    className="h-full w-full object-cover"
                   />
                 )}
                 <div>
@@ -2019,24 +2022,12 @@ function GalleryImage({
   className: string;
   priority?: boolean;
 }) {
-  const [failed, setFailed] = useState(!src);
-  if (failed) {
-    return (
-      <div
-        className={`${className} flex items-center justify-center bg-slate-100 p-4 text-center text-xs font-medium text-slate-400`}
-      >
-        <span>Photo unavailable</span>
-      </div>
-    );
-  }
   return (
-    <img
+    <SmartImage
       src={src}
       alt={alt}
-      loading={priority ? "eager" : "lazy"}
-      fetchPriority={priority ? "high" : undefined}
-      decoding={priority ? "sync" : "async"}
-      onError={() => setFailed(true)}
+      widthHint={priority ? 1200 : 800}
+      priority={priority}
       className={className}
     />
   );

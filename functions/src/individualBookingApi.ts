@@ -14,15 +14,22 @@ import {
 } from "./individualBooking.js";
 import { documentIdSchema, dateRangeSchema } from "./domain/validation.js";
 
+let cachedClient: { keyId: string; keySecret: string; instance: Razorpay } | null = null;
+
 function client() {
   const keyId = process.env.RAZORPAY_KEY_ID?.trim();
   const keySecret = process.env.RAZORPAY_KEY_SECRET?.trim();
   if (!keyId || !keySecret)
     throw new HttpsError("failed-precondition", "Payments are not configured.");
-  return new Razorpay({
+  if (cachedClient && cachedClient.keyId === keyId && cachedClient.keySecret === keySecret) {
+    return cachedClient.instance;
+  }
+  const instance = new Razorpay({
     key_id: keyId,
     key_secret: keySecret,
   });
+  cachedClient = { keyId, keySecret, instance };
+  return instance;
 }
 const gateway: UnitPaymentGateway = {
   async createOrder(bookingId, amount) {
@@ -951,25 +958,12 @@ export const individualBooking = onCall(
       if (command.action === "create") {
         const startedAt = Date.now();
         try {
-          const result = await service.create(command.input);
+          const result = await service.createWithPayment(command.input);
           info("individualBooking.hold", { durationMs: Date.now() - startedAt, success: true });
-          let paymentStart: Awaited<ReturnType<IndividualBookingService["startPayment"]>> | null =
-            null;
-          if (result.mode === "instant") {
-            try {
-              paymentStart = await service.startPayment(result.bookingId);
-            } catch (err) {
-              info("individualBooking.create.startPaymentDeferred", {
-                bookingId: result.bookingId,
-                error: err instanceof Error ? err.message : String(err),
-              });
-            }
-          }
           return {
             ...result,
-            ...(paymentStart
+            ...(result.orderId
               ? {
-                  ...paymentStart,
                   keyId: (process.env.RAZORPAY_KEY_ID ?? "").trim(),
                 }
               : {}),

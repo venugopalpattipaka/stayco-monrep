@@ -18,15 +18,21 @@ const secrets_js_1 = require("./notifications/secrets.js");
 const zod_1 = require("zod");
 const individualBooking_js_1 = require("./individualBooking.js");
 const validation_js_1 = require("./domain/validation.js");
+let cachedClient = null;
 function client() {
     const keyId = process.env.RAZORPAY_KEY_ID?.trim();
     const keySecret = process.env.RAZORPAY_KEY_SECRET?.trim();
     if (!keyId || !keySecret)
         throw new https_1.HttpsError("failed-precondition", "Payments are not configured.");
-    return new razorpay_1.default({
+    if (cachedClient && cachedClient.keyId === keyId && cachedClient.keySecret === keySecret) {
+        return cachedClient.instance;
+    }
+    const instance = new razorpay_1.default({
         key_id: keyId,
         key_secret: keySecret,
     });
+    cachedClient = { keyId, keySecret, instance };
+    return instance;
 }
 const gateway = {
     async createOrder(bookingId, amount) {
@@ -798,25 +804,12 @@ exports.individualBooking = (0, https_1.onCall)({
         if (command.action === "create") {
             const startedAt = Date.now();
             try {
-                const result = await service.create(command.input);
+                const result = await service.createWithPayment(command.input);
                 (0, logger_1.info)("individualBooking.hold", { durationMs: Date.now() - startedAt, success: true });
-                let paymentStart = null;
-                if (result.mode === "instant") {
-                    try {
-                        paymentStart = await service.startPayment(result.bookingId);
-                    }
-                    catch (err) {
-                        (0, logger_1.info)("individualBooking.create.startPaymentDeferred", {
-                            bookingId: result.bookingId,
-                            error: err instanceof Error ? err.message : String(err),
-                        });
-                    }
-                }
                 return {
                     ...result,
-                    ...(paymentStart
+                    ...(result.orderId
                         ? {
-                            ...paymentStart,
                             keyId: (process.env.RAZORPAY_KEY_ID ?? "").trim(),
                         }
                         : {}),

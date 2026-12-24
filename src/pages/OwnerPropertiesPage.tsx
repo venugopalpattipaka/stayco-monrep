@@ -1,4 +1,5 @@
 import { hostPropertyStatus } from "@/lib/hostPropertyStatus";
+import { SmartImage } from "@/components/SmartImage";
 import UnitBookingControl from "@/components/UnitBookingControl";
 import IndividualUnitControls from "@/components/IndividualUnitControls";
 import { OwnerShell } from "@/layouts/OwnerShell";
@@ -75,7 +76,9 @@ export function OwnerPropertiesPage() {
   };
 
   // Dedicated unit management modal state
-  const [managingUnitsProperty, setManagingUnitsProperty] = useState<OwnerPropertyDraft | null>(null);
+  const [managingUnitsProperty, setManagingUnitsProperty] = useState<OwnerPropertyDraft | null>(
+    null,
+  );
 
   // Draft deletion modal state
   const [deletingProperty, setDeletingProperty] = useState<OwnerPropertyDraft | null>(null);
@@ -96,15 +99,18 @@ export function OwnerPropertiesPage() {
           const mapped = (res.properties || []).map((p: any) => {
             const propUnits = Array.isArray(p.units) ? p.units : [];
             const derivedGuests = propUnits.reduce(
-              (sum: number, u: any) => sum + Number(u?.maxGuests ?? 0) * Math.max(1, Number(u?.quantity ?? 1)),
+              (sum: number, u: any) =>
+                sum + Number(u?.maxGuests ?? 0) * Math.max(1, Number(u?.quantity ?? 1)),
               0,
             );
             const derivedBedrooms = propUnits.reduce(
-              (sum: number, u: any) => sum + Number(u?.bedrooms ?? 0) * Math.max(1, Number(u?.quantity ?? 1)),
+              (sum: number, u: any) =>
+                sum + Number(u?.bedrooms ?? 0) * Math.max(1, Number(u?.quantity ?? 1)),
               0,
             );
             const derivedBathrooms = propUnits.reduce(
-              (sum: number, u: any) => sum + Number(u?.bathrooms ?? 0) * Math.max(1, Number(u?.quantity ?? 1)),
+              (sum: number, u: any) =>
+                sum + Number(u?.bathrooms ?? 0) * Math.max(1, Number(u?.quantity ?? 1)),
               0,
             );
             return {
@@ -171,7 +177,9 @@ export function OwnerPropertiesPage() {
     for (const p of properties) {
       if (p.status === "published") {
         published++;
-      } else if (["submitted", "under_review", "approved", "changes_requested"].includes(p.status)) {
+      } else if (
+        ["submitted", "under_review", "approved", "changes_requested"].includes(p.status)
+      ) {
         review++;
       } else if (p.status === "draft") {
         draft++;
@@ -257,9 +265,10 @@ export function OwnerPropertiesPage() {
             <div className="flex items-center gap-3">
               <div className="h-12 w-16 shrink-0 overflow-hidden rounded-lg bg-slate-100 border border-slate-200">
                 {firstImage ? (
-                  <img
+                  <SmartImage
                     src={firstImage}
                     alt={row.name || "Property cover"}
+                    widthHint={400}
                     className="h-full w-full object-cover"
                   />
                 ) : (
@@ -327,9 +336,7 @@ export function OwnerPropertiesPage() {
                 <span>{statusInfo.label}</span>
               </span>
               {row.pendingChangeStatus === "submitted" && (
-                <div className="text-[10px] font-semibold text-amber-700">
-                  Changes under review
-                </div>
+                <div className="text-[10px] font-semibold text-amber-700">Changes under review</div>
               )}
             </div>
           );
@@ -738,287 +745,295 @@ export function OwnerPropertiesPage() {
               <div className="space-y-4">
                 <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
                   {paginatedGridProperties.map((property) => {
-                  const statusInfo = hostPropertyStatus(property.status);
-                  const hasUnits =
-                    property.hasMultipleUnits ||
-                    property.inventoryVersion === 2 ||
-                    Boolean(property.units?.length);
-                  const firstImage = property.images?.[0]?.url;
-                  const isExpanded = Boolean(expandedUnits[property.id]);
+                    const statusInfo = hostPropertyStatus(property.status);
+                    const hasUnits =
+                      property.hasMultipleUnits ||
+                      property.inventoryVersion === 2 ||
+                      Boolean(property.units?.length);
+                    const firstImage = property.images?.[0]?.url;
+                    const isExpanded = Boolean(expandedUnits[property.id]);
 
-                  return (
-                    <div
-                      key={property.id}
-                      className="group flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs transition hover:shadow-md hover:border-slate-300"
-                    >
-                      <div>
-                        {/* Property Image Header */}
-                        <div className="relative aspect-[16/10] w-full overflow-hidden bg-slate-100">
-                          {firstImage ? (
-                            <img
-                              src={firstImage}
-                              alt={property.name || "Property cover"}
-                              className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
-                            />
-                          ) : (
-                            <div className="flex h-full w-full items-center justify-center text-slate-400">
-                              <ImageIcon className="h-10 w-10 text-slate-300" />
-                            </div>
-                          )}
-
-                          {/* Status Badge */}
-                          <div className="absolute top-2.5 left-2.5 flex flex-wrap gap-1.5">
-                            <span
-                              className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold shadow-xs ${
-                                statusInfo.active
-                                  ? "bg-emerald-600 text-white"
-                                  : property.status === "draft"
-                                    ? "bg-slate-800 text-white"
-                                    : "bg-amber-600 text-white"
-                              }`}
-                            >
-                              {statusInfo.label}
-                            </span>
-                            {property.pendingChangeStatus === "submitted" && (
-                              <span className="rounded-full bg-amber-500 px-2 py-0.5 text-[10px] font-bold text-white shadow-xs">
-                                Updates Pending
-                              </span>
-                            )}
-                          </div>
-
-                          {/* Type & Booking Mode Badges */}
-                          <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5">
-                            {property.bookingMode === "instant" && (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-amber-400 px-2 py-0.5 text-[10px] font-bold text-slate-900 shadow-xs">
-                                <Zap className="h-3 w-3 fill-slate-900 text-slate-900" />
-                                <span>Instant</span>
-                              </span>
-                            )}
-                            {property.category && (
-                              <span className="rounded-full bg-white/95 px-2.5 py-0.5 text-[10px] font-bold text-slate-800 shadow-xs backdrop-blur-xs">
-                                {property.category}
-                              </span>
-                            )}
-                          </div>
-
-                          {/* Starting Price Pill */}
-                          {!isSupervisor && property.basePrice > 0 && (
-                            <div className="absolute bottom-2.5 right-2.5 rounded-xl bg-slate-900/90 px-2.5 py-1 text-xs font-bold text-white backdrop-blur-xs shadow-xs">
-                              {formatINR(property.basePrice)}
-                              <span className="text-[10px] font-normal text-slate-300"> / night</span>
-                            </div>
-                          )}
-                        </div>
-
-                        {/* Property Details */}
-                        <div className="p-4 space-y-3">
-                          <div>
-                            <h3 className="text-base font-bold text-slate-900 truncate">
-                              {property.name || "Untitled property"}
-                            </h3>
-                            <div className="mt-1 flex items-center gap-1 text-xs text-slate-500">
-                              <MapPin className="h-3.5 w-3.5 shrink-0 text-amber-600" />
-                              <span className="truncate">
-                                {property.city || "Location not set"}
-                                {property.state ? `, ${property.state}` : ""}
-                              </span>
-                            </div>
-                          </div>
-
-                          {/* Key Specs Pills */}
-                          <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
-                            <span className="inline-flex items-center gap-1 rounded-lg bg-slate-50 px-2 py-1 font-medium border border-slate-200">
-                              <Users className="h-3.5 w-3.5 text-slate-400" />
-                              <span>{property.guests || 2} guests</span>
-                            </span>
-                            <span className="inline-flex items-center gap-1 rounded-lg bg-slate-50 px-2 py-1 font-medium border border-slate-200">
-                              <Bed className="h-3.5 w-3.5 text-slate-400" />
-                              <span>{property.bedrooms || 1} bed</span>
-                            </span>
-                            <span className="inline-flex items-center gap-1 rounded-lg bg-slate-50 px-2 py-1 font-medium border border-slate-200">
-                              <Bath className="h-3.5 w-3.5 text-slate-400" />
-                              <span>{property.bathrooms || 1} bath</span>
-                            </span>
-                          </div>
-
-                          {/* Multi-unit Controls Header (Owner-only controls) */}
-                          {hasUnits && !isSupervisor && (
-                            <div className="rounded-xl border border-blue-200/80 bg-blue-50/50 p-2.5">
-                              <div className="flex items-center justify-between">
-                                <div className="flex items-center gap-1.5 text-xs font-bold text-[#1b2e4b]">
-                                  <Building2 className="h-3.5 w-3.5 text-blue-600" />
-                                  <span>
-                                    {property.units?.length || 0} unit{" "}
-                                    {property.units?.length === 1 ? "type" : "types"} configured
-                                  </span>
-                                </div>
-                                <div className="flex items-center gap-1.5">
-                                  <button
-                                    type="button"
-                                    onClick={() => setManagingUnitsProperty(property)}
-                                    className="inline-flex items-center gap-1 rounded-lg bg-white border border-blue-200 px-2 py-0.5 text-[11px] font-bold text-blue-700 hover:bg-blue-100/60 transition shadow-2xs cursor-pointer"
-                                  >
-                                    <span>Manage</span>
-                                    <ArrowRight className="h-2.5 w-2.5" />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => toggleExpandUnits(property.id)}
-                                    className="p-0.5 text-slate-400 hover:text-slate-700 outline-none cursor-pointer"
-                                    title={isExpanded ? "Hide inline details" : "Show inline details"}
-                                  >
-                                    {isExpanded ? (
-                                      <ChevronUp className="h-3.5 w-3.5" />
-                                    ) : (
-                                      <ChevronDown className="h-3.5 w-3.5" />
-                                    )}
-                                  </button>
-                                </div>
+                    return (
+                      <div
+                        key={property.id}
+                        className="group flex flex-col justify-between overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs transition hover:shadow-md hover:border-slate-300"
+                      >
+                        <div>
+                          {/* Property Image Header */}
+                          <div className="relative aspect-[16/10] w-full overflow-hidden bg-slate-100">
+                            {firstImage ? (
+                              <SmartImage
+                                src={firstImage}
+                                alt={property.name || "Property cover"}
+                                widthHint={640}
+                                className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                              />
+                            ) : (
+                              <div className="flex h-full w-full items-center justify-center text-slate-400">
+                                <ImageIcon className="h-10 w-10 text-slate-300" />
                               </div>
+                            )}
 
-                              {/* Collapsible Unit Inventory Controls */}
-                              {isExpanded && (
-                                <div className="mt-3 pt-3 border-t border-blue-200/70 space-y-3">
-                                  <div className="flex items-center justify-between rounded-lg bg-white p-2 border border-slate-200 text-xs">
-                                    <span className="font-semibold text-slate-700">Property booking status</span>
-                                    <UnitBookingControl
-                                      key={`${property.id}:${property.individualUnitBookingEnabled}`}
-                                      propertyId={property.id}
-                                      enabled={property.individualUnitBookingEnabled === true}
-                                      inventoryReady={property.inventoryVersion === 2}
-                                      compact
-                                    />
-                                  </div>
-                                  <IndividualUnitControls
-                                    propertyId={property.id}
-                                    previews={property.units}
-                                  />
-                                </div>
+                            {/* Status Badge */}
+                            <div className="absolute top-2.5 left-2.5 flex flex-wrap gap-1.5">
+                              <span
+                                className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold shadow-xs ${
+                                  statusInfo.active
+                                    ? "bg-emerald-600 text-white"
+                                    : property.status === "draft"
+                                      ? "bg-slate-800 text-white"
+                                      : "bg-amber-600 text-white"
+                                }`}
+                              >
+                                {statusInfo.label}
+                              </span>
+                              {property.pendingChangeStatus === "submitted" && (
+                                <span className="rounded-full bg-amber-500 px-2 py-0.5 text-[10px] font-bold text-white shadow-xs">
+                                  Updates Pending
+                                </span>
                               )}
                             </div>
-                          )}
+
+                            {/* Type & Booking Mode Badges */}
+                            <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5">
+                              {property.bookingMode === "instant" && (
+                                <span className="inline-flex items-center gap-1 rounded-full bg-amber-400 px-2 py-0.5 text-[10px] font-bold text-slate-900 shadow-xs">
+                                  <Zap className="h-3 w-3 fill-slate-900 text-slate-900" />
+                                  <span>Instant</span>
+                                </span>
+                              )}
+                              {property.category && (
+                                <span className="rounded-full bg-white/95 px-2.5 py-0.5 text-[10px] font-bold text-slate-800 shadow-xs backdrop-blur-xs">
+                                  {property.category}
+                                </span>
+                              )}
+                            </div>
+
+                            {/* Starting Price Pill */}
+                            {!isSupervisor && property.basePrice > 0 && (
+                              <div className="absolute bottom-2.5 right-2.5 rounded-xl bg-slate-900/90 px-2.5 py-1 text-xs font-bold text-white backdrop-blur-xs shadow-xs">
+                                {formatINR(property.basePrice)}
+                                <span className="text-[10px] font-normal text-slate-300">
+                                  {" "}
+                                  / night
+                                </span>
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Property Details */}
+                          <div className="p-4 space-y-3">
+                            <div>
+                              <h3 className="text-base font-bold text-slate-900 truncate">
+                                {property.name || "Untitled property"}
+                              </h3>
+                              <div className="mt-1 flex items-center gap-1 text-xs text-slate-500">
+                                <MapPin className="h-3.5 w-3.5 shrink-0 text-amber-600" />
+                                <span className="truncate">
+                                  {property.city || "Location not set"}
+                                  {property.state ? `, ${property.state}` : ""}
+                                </span>
+                              </div>
+                            </div>
+
+                            {/* Key Specs Pills */}
+                            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+                              <span className="inline-flex items-center gap-1 rounded-lg bg-slate-50 px-2 py-1 font-medium border border-slate-200">
+                                <Users className="h-3.5 w-3.5 text-slate-400" />
+                                <span>{property.guests || 2} guests</span>
+                              </span>
+                              <span className="inline-flex items-center gap-1 rounded-lg bg-slate-50 px-2 py-1 font-medium border border-slate-200">
+                                <Bed className="h-3.5 w-3.5 text-slate-400" />
+                                <span>{property.bedrooms || 1} bed</span>
+                              </span>
+                              <span className="inline-flex items-center gap-1 rounded-lg bg-slate-50 px-2 py-1 font-medium border border-slate-200">
+                                <Bath className="h-3.5 w-3.5 text-slate-400" />
+                                <span>{property.bathrooms || 1} bath</span>
+                              </span>
+                            </div>
+
+                            {/* Multi-unit Controls Header (Owner-only controls) */}
+                            {hasUnits && !isSupervisor && (
+                              <div className="rounded-xl border border-blue-200/80 bg-blue-50/50 p-2.5">
+                                <div className="flex items-center justify-between">
+                                  <div className="flex items-center gap-1.5 text-xs font-bold text-[#1b2e4b]">
+                                    <Building2 className="h-3.5 w-3.5 text-blue-600" />
+                                    <span>
+                                      {property.units?.length || 0} unit{" "}
+                                      {property.units?.length === 1 ? "type" : "types"} configured
+                                    </span>
+                                  </div>
+                                  <div className="flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => setManagingUnitsProperty(property)}
+                                      className="inline-flex items-center gap-1 rounded-lg bg-white border border-blue-200 px-2 py-0.5 text-[11px] font-bold text-blue-700 hover:bg-blue-100/60 transition shadow-2xs cursor-pointer"
+                                    >
+                                      <span>Manage</span>
+                                      <ArrowRight className="h-2.5 w-2.5" />
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => toggleExpandUnits(property.id)}
+                                      className="p-0.5 text-slate-400 hover:text-slate-700 outline-none cursor-pointer"
+                                      title={
+                                        isExpanded ? "Hide inline details" : "Show inline details"
+                                      }
+                                    >
+                                      {isExpanded ? (
+                                        <ChevronUp className="h-3.5 w-3.5" />
+                                      ) : (
+                                        <ChevronDown className="h-3.5 w-3.5" />
+                                      )}
+                                    </button>
+                                  </div>
+                                </div>
+
+                                {/* Collapsible Unit Inventory Controls */}
+                                {isExpanded && (
+                                  <div className="mt-3 pt-3 border-t border-blue-200/70 space-y-3">
+                                    <div className="flex items-center justify-between rounded-lg bg-white p-2 border border-slate-200 text-xs">
+                                      <span className="font-semibold text-slate-700">
+                                        Property booking status
+                                      </span>
+                                      <UnitBookingControl
+                                        key={`${property.id}:${property.individualUnitBookingEnabled}`}
+                                        propertyId={property.id}
+                                        enabled={property.individualUnitBookingEnabled === true}
+                                        inventoryReady={property.inventoryVersion === 2}
+                                        compact
+                                      />
+                                    </div>
+                                    <IndividualUnitControls
+                                      propertyId={property.id}
+                                      previews={property.units}
+                                    />
+                                  </div>
+                                )}
+                              </div>
+                            )}
+                          </div>
                         </div>
-                      </div>
 
-                      {/* Card Action Footer */}
-                      <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50/50 p-3">
-                        {isSupervisor ? (
-                          <Link
-                            to={`/host/bookings?propertyId=${property.id}`}
-                            className="inline-flex items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-3.5 py-1.5 text-xs font-bold text-white shadow-2xs transition hover:bg-[#243d64] outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
-                          >
-                            <CalendarCheck2 className="h-3.5 w-3.5" />
-                            <span>View Bookings</span>
-                          </Link>
-                        ) : (
-                          <Link
-                            to={`/host/properties/${property.id}/edit`}
-                            className="inline-flex items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-3.5 py-1.5 text-xs font-bold text-white shadow-2xs transition hover:bg-[#243d64] outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
-                          >
-                            <Pencil className="h-3.5 w-3.5" />
-                            <span>
-                              {property.status === "draft"
-                                ? `Continue (Step ${Math.min((property.currentStep || 0) + 1, 7)}/7)`
-                                : "Edit property"}
-                            </span>
-                          </Link>
-                        )}
-
-                        <div className="flex items-center gap-1.5">
-                          <Link
-                            to={`/host/calendar?propertyId=${property.id}`}
-                            className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
-                            title="View property calendar"
-                          >
-                            <Calendar className="h-3.5 w-3.5" />
-                          </Link>
-
-                          <Link
-                            to={`/host/bookings?propertyId=${property.id}`}
-                            className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
-                            title="View bookings for this property"
-                          >
-                            <CalendarCheck2 className="h-3.5 w-3.5" />
-                          </Link>
-
-                          {!isSupervisor && (
+                        {/* Card Action Footer */}
+                        <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50/50 p-3">
+                          {isSupervisor ? (
                             <Link
-                              to={`/host/properties/${property.id}/staff`}
-                              className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
-                              title="Manage property staff & supervisors"
+                              to={`/host/bookings?propertyId=${property.id}`}
+                              className="inline-flex items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-3.5 py-1.5 text-xs font-bold text-white shadow-2xs transition hover:bg-[#243d64] outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
                             >
-                              <Users className="h-3.5 w-3.5" />
+                              <CalendarCheck2 className="h-3.5 w-3.5" />
+                              <span>View Bookings</span>
+                            </Link>
+                          ) : (
+                            <Link
+                              to={`/host/properties/${property.id}/edit`}
+                              className="inline-flex items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-3.5 py-1.5 text-xs font-bold text-white shadow-2xs transition hover:bg-[#243d64] outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                              <span>
+                                {property.status === "draft"
+                                  ? `Continue (Step ${Math.min((property.currentStep || 0) + 1, 7)}/7)`
+                                  : "Edit property"}
+                              </span>
                             </Link>
                           )}
 
-                          {property.status === "published" &&
-                            (isMultiDomainRoutingEnabled() ? (
-                              <a
-                                href={`${getConfiguredAppOrigins().guest}/properties/${property.id}`}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
-                                title="View on guest storefront"
-                              >
-                                <ExternalLink className="h-3.5 w-3.5" />
-                              </a>
-                            ) : (
-                              <Link
-                                to={`/properties/${property.id}`}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
-                                title="View on guest storefront"
-                              >
-                                <ExternalLink className="h-3.5 w-3.5" />
-                              </Link>
-                            ))}
-
-                          {property.status === "draft" && (
-                            <button
-                              type="button"
-                              onClick={() => setDeletingProperty(property)}
-                              className="flex h-8 w-8 items-center justify-center rounded-lg border border-red-200 bg-red-50 text-red-600 transition hover:bg-red-100"
-                              title="Delete draft permanently"
+                          <div className="flex items-center gap-1.5">
+                            <Link
+                              to={`/host/calendar?propertyId=${property.id}`}
+                              className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+                              title="View property calendar"
                             >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          )}
+                              <Calendar className="h-3.5 w-3.5" />
+                            </Link>
+
+                            <Link
+                              to={`/host/bookings?propertyId=${property.id}`}
+                              className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+                              title="View bookings for this property"
+                            >
+                              <CalendarCheck2 className="h-3.5 w-3.5" />
+                            </Link>
+
+                            {!isSupervisor && (
+                              <Link
+                                to={`/host/properties/${property.id}/staff`}
+                                className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+                                title="Manage property staff & supervisors"
+                              >
+                                <Users className="h-3.5 w-3.5" />
+                              </Link>
+                            )}
+
+                            {property.status === "published" &&
+                              (isMultiDomainRoutingEnabled() ? (
+                                <a
+                                  href={`${getConfiguredAppOrigins().guest}/properties/${property.id}`}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+                                  title="View on guest storefront"
+                                >
+                                  <ExternalLink className="h-3.5 w-3.5" />
+                                </a>
+                              ) : (
+                                <Link
+                                  to={`/properties/${property.id}`}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-100 hover:text-slate-900"
+                                  title="View on guest storefront"
+                                >
+                                  <ExternalLink className="h-3.5 w-3.5" />
+                                </Link>
+                              ))}
+
+                            {property.status === "draft" && (
+                              <button
+                                type="button"
+                                onClick={() => setDeletingProperty(property)}
+                                className="flex h-8 w-8 items-center justify-center rounded-lg border border-red-200 bg-red-50 text-red-600 transition hover:bg-red-100"
+                                title="Delete draft permanently"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
                         </div>
                       </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              {filteredProperties.length > pageSize && (
-                <div className="rounded-2xl border border-slate-200/90 bg-white">
-                  <ReusablePagination
-                    currentPage={page}
-                    pageSize={pageSize}
-                    totalRecords={filteredProperties.length}
-                    onPageChange={setPage}
-                    onPageSizeChange={setPageSize}
-                    pageSizeOptions={[6, 12, 24]}
-                  />
+                    );
+                  })}
                 </div>
-              )}
-            </div>
-          ) : (
-            /* Table View */
-            <ReusableTable<OwnerPropertyDraft>
-              data={filteredProperties}
-              columns={tableColumns}
-              pagination={{
-                currentPage: page,
-                pageSize: pageSize,
-                totalRecords: filteredProperties.length,
-                onPageChange: setPage,
-                onPageSizeChange: setPageSize,
-                pageSizeOptions: [6, 12, 24],
-              }}
-            />
-          )
+
+                {filteredProperties.length > pageSize && (
+                  <div className="rounded-2xl border border-slate-200/90 bg-white">
+                    <ReusablePagination
+                      currentPage={page}
+                      pageSize={pageSize}
+                      totalRecords={filteredProperties.length}
+                      onPageChange={setPage}
+                      onPageSizeChange={setPageSize}
+                      pageSizeOptions={[6, 12, 24]}
+                    />
+                  </div>
+                )}
+              </div>
+            ) : (
+              /* Table View */
+              <ReusableTable<OwnerPropertyDraft>
+                data={filteredProperties}
+                columns={tableColumns}
+                pagination={{
+                  currentPage: page,
+                  pageSize: pageSize,
+                  totalRecords: filteredProperties.length,
+                  onPageChange: setPage,
+                  onPageSizeChange: setPageSize,
+                  pageSizeOptions: [6, 12, 24],
+                }}
+              />
+            )
           ) : (
             /* Empty State */
             <div className="rounded-3xl border border-dashed border-slate-300 bg-white p-12 text-center shadow-xs">

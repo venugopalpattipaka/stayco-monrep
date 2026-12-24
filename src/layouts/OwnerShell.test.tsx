@@ -149,7 +149,9 @@ describe("OwnerShell guest portal navigation", () => {
       </MemoryRouter>,
     );
 
-    expect(await screen.findByText("Complete profile")).toBeInTheDocument();
+    expect((await screen.findAllByText("Complete profile")).length).toBeGreaterThanOrEqual(1);
+    // Welcome modal opens immediately for incomplete profiles, without waiting for a profile fetch
+    expect(HTMLDialogElement.prototype.showModal).toHaveBeenCalled();
     expect(screen.queryByText("Host Privilege")).not.toBeInTheDocument();
     expect(screen.queryByText(/Own a vacation stay or boutique retreat/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Upgrade to Host/)).not.toBeInTheDocument();

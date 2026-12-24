@@ -74,7 +74,8 @@ service cloud.firestore {
         && request.resource.data.role == resource.data.role
         && request.resource.data.get('status', null) == resource.data.get('status', null)
         && request.resource.data.get('emailVerified', null) == resource.data.get('emailVerified', null)
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'photoURL', 'dateOfBirth', 'mobileNumber', 'alternateMobileNumber', 'preferredContactMethod', 'interests', 'profileComplete', 'updatedAt'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'photoURL', 'dateOfBirth', 'mobileNumber', 'alternateMobileNumber', 'preferredContactMethod', 'interests', 'profileComplete', 'verifiedPhones', 'updatedAt'])
+        && (!('verifiedPhones' in request.resource.data) || (request.resource.data.verifiedPhones is list && request.resource.data.verifiedPhones.size() <= 10))
         && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['profileComplete'])
           || (request.resource.data.profileComplete == true
             && request.resource.data.mobileNumber.matches('^\\+?[1-9][0-9]{7,14}$')));

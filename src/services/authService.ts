@@ -31,7 +31,15 @@ import {
   isMultiDomainRoutingEnabled,
   type AppKey,
 } from "@/lib/domainConfig";
+import { clearLocalLoginSession, seedLocalLoginSession } from "@/lib/localAuthCache";
 import { setSigningOut } from "@/lib/signOutState";
+import {
+  clearAccountVerifiedPhones,
+  getAllKnownVerifiedPhones,
+  markPhoneVerified,
+  normalizeIndianMobile,
+} from "@/lib/verifiedPhones";
+import type { UserRole } from "@/types/firestore";
 import {
   confirmPhoneOtpNative,
   isNativePlatform,
@@ -196,6 +204,22 @@ async function createUserDocument(user: User, displayName?: string) {
   const userRef = doc(firestore!, "users", user.uid);
   const existing = await getDoc(userRef);
   if (!existing.exists()) {
+    const authPhone = normalizeIndianMobile(user.phoneNumber);
+    if (authPhone) {
+      markPhoneVerified(authPhone, { skipFirestoreSync: true });
+    }
+    seedLocalLoginSession({
+      uid: user.uid,
+      roles: ["guest"],
+      profileComplete: false,
+      isNewUser: true,
+      ...(authPhone ? { verifiedPhones: [authPhone] } : {}),
+      profileData: {
+        displayName: displayName ?? user.displayName ?? "Guest",
+        mobileNumber: user.phoneNumber ?? "",
+        profileComplete: false,
+      },
+    });
     await setDoc(userRef, {
       email: user.email ?? "",
       ...(user.phoneNumber ? { mobileNumber: user.phoneNumber } : {}),
@@ -209,8 +233,54 @@ async function createUserDocument(user: User, displayName?: string) {
     return;
   }
   const existingData = existing.data() as
-    | { displayName?: string; photoURL?: string | null }
+    | {
+        displayName?: string;
+        photoURL?: string | null;
+        profileComplete?: boolean;
+        mobileNumber?: string;
+        alternateMobileNumber?: string;
+        preferredContactMethod?: "email" | "mobile" | "alternative_mobile";
+        dateOfBirth?: string;
+        interests?: string[];
+        guestRecordId?: string;
+        staffRecordId?: string;
+        role?: UserRole;
+        roles?: UserRole[];
+        verifiedPhones?: string[];
+      }
     | undefined;
+  const authPhone = normalizeIndianMobile(user.phoneNumber);
+  if (authPhone) {
+    markPhoneVerified(authPhone, { skipFirestoreSync: true });
+  }
+  const seedRoles = Array.isArray(existingData?.roles)
+    ? existingData!.roles
+    : existingData?.role
+      ? [existingData.role]
+      : undefined;
+  seedLocalLoginSession({
+    uid: user.uid,
+    roles: seedRoles,
+    profileComplete: existingData?.profileComplete !== false,
+    isNewUser: false,
+    verifiedPhones: [
+      ...(Array.isArray(existingData?.verifiedPhones) ? existingData!.verifiedPhones : []),
+      ...(authPhone ? [authPhone] : []),
+    ],
+    profileData: {
+      displayName: displayName ?? user.displayName ?? existingData?.displayName ?? "Guest",
+      mobileNumber: existingData?.mobileNumber ?? user.phoneNumber ?? "",
+      alternateMobileNumber: existingData?.alternateMobileNumber ?? "",
+      preferredContactMethod: existingData?.preferredContactMethod ?? "email",
+      dateOfBirth: existingData?.dateOfBirth ?? "",
+      interests: Array.isArray(existingData?.interests) ? existingData.interests : [],
+      guestRecordId: existingData?.guestRecordId,
+      staffRecordId: existingData?.staffRecordId,
+      role: existingData?.role,
+      verifiedPhones: existingData?.verifiedPhones,
+      profileComplete: existingData?.profileComplete,
+    },
+  });
   await setDoc(
     userRef,
     {
@@ -302,6 +372,7 @@ export async function verifyEmailOtp(email: string, code: string, routing?: OtpR
     {
       token: string;
       isNewUser: boolean;
+      profileComplete?: boolean;
       role?: string;
       roles?: string[];
       destination?: OtpDestinationInfo;
@@ -320,9 +391,30 @@ export async function verifyEmailOtp(email: string, code: string, routing?: OtpR
   const user = canDeferLocalSignIn
     ? (firebaseAuth!.currentUser as User)
     : (await signInWithCustomToken(firebaseAuth!, result.data.token)).user;
+  const profileComplete = result.data.profileComplete ?? !result.data.isNewUser;
+  if (!canDeferLocalSignIn && user?.uid) {
+    const resolvedRoles = (
+      Array.isArray(result.data.roles)
+        ? result.data.roles
+        : result.data.role
+          ? [result.data.role]
+          : ["guest"]
+    ) as UserRole[];
+    seedLocalLoginSession({
+      uid: user.uid,
+      roles: resolvedRoles,
+      profileComplete,
+      isNewUser: result.data.isNewUser,
+      profileData: {
+        displayName: user.displayName ?? email.trim().split("@")[0] ?? "Guest",
+        profileComplete,
+      },
+    });
+  }
   return {
     user,
     isNewUser: result.data.isNewUser,
+    profileComplete,
     role: result.data.role,
     roles: result.data.roles,
     destination: result.data.destination,
@@ -546,6 +638,7 @@ export async function confirmPhoneSignUp(
       {
         token: string;
         isNewUser: boolean;
+        profileComplete?: boolean;
         role?: string;
         roles?: string[];
         destination?: OtpDestinationInfo;
@@ -564,17 +657,45 @@ export async function confirmPhoneSignUp(
     const user = canDeferLocalSignIn
       ? (firebaseAuth!.currentUser as User)
       : (await signInWithCustomToken(firebaseAuth!, result.data.token)).user;
+    markPhoneVerified(targetPhone, { skipFirestoreSync: true });
+    if (!canDeferLocalSignIn && user?.uid) {
+      const normalizedPhone = normalizeIndianMobile(targetPhone);
+      const profileComplete = result.data.profileComplete ?? !result.data.isNewUser;
+      const resolvedRoles = (
+        Array.isArray(result.data.roles)
+          ? result.data.roles
+          : result.data.role
+            ? [result.data.role]
+            : ["guest"]
+      ) as UserRole[];
+      seedLocalLoginSession({
+        uid: user.uid,
+        roles: resolvedRoles,
+        profileComplete,
+        isNewUser: result.data.isNewUser,
+        ...(normalizedPhone ? { verifiedPhones: [normalizedPhone] } : {}),
+        profileData: {
+          mobileNumber: targetPhone,
+          profileComplete,
+          ...(normalizedPhone ? { verifiedPhones: [normalizedPhone] } : {}),
+        },
+      });
+    }
     pendingMobileOtpPhone = null;
     return user;
   }
   if (isNativePlatform()) {
     required();
     const user = await confirmPhoneOtpNative(firebaseAuth!, code);
+    if (user.phoneNumber) markPhoneVerified(user.phoneNumber, { skipFirestoreSync: true });
     await createUserDocument(user, displayName);
     return user;
   }
   if (!phoneConfirmation) throw new Error("Request a new verification code before continuing.");
   const credential = await phoneConfirmation.confirm(code);
+  if (credential.user.phoneNumber) {
+    markPhoneVerified(credential.user.phoneNumber, { skipFirestoreSync: true });
+  }
   await createUserDocument(credential.user, displayName);
   phoneConfirmation = null;
   phoneVerifier?.clear();
@@ -593,6 +714,8 @@ export async function sendVerification() {
 export async function signOutUser() {
   required();
   setSigningOut(true);
+  clearLocalLoginSession();
+  clearAccountVerifiedPhones({ clearStorage: true });
   if (typeof window !== "undefined") {
     try {
       sessionStorage.removeItem("stayco_has_supervisor");
@@ -642,11 +765,16 @@ export async function saveProfile(profile: ProfileDetails) {
   required();
   const user = firebaseAuth!.currentUser;
   if (!user) throw new Error("Sign in before editing your profile.");
+  const verifiedList = getAllKnownVerifiedPhones(profile.mobileNumber);
+  if (profile.mobileNumber) {
+    markPhoneVerified(profile.mobileNumber, { skipFirestoreSync: true });
+  }
   await updateProfile(user, { displayName: profile.displayName });
   await setDoc(
     doc(firestore!, "users", user.uid),
     {
       ...profile,
+      ...(verifiedList.length ? { verifiedPhones: verifiedList } : {}),
       profileComplete: true,
       updatedAt: serverTimestamp(),
     },

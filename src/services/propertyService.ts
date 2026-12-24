@@ -351,9 +351,14 @@ export const firestorePropertyRepository: PropertyRepository = {
     ]);
     const candidates = sort(
       result.docs
-        .map((item) =>
-          toProperty(item.id, item.data() as OwnerPropertyDraft & Record<string, unknown>),
-        )
+        .map((item) => {
+          const prop = toProperty(
+            item.id,
+            item.data() as OwnerPropertyDraft & Record<string, unknown>,
+          );
+          cachePropertyResult(prop.slug, prop);
+          return prop;
+        })
         .filter((property) => matches(property, filters)),
       filters.sort,
     );

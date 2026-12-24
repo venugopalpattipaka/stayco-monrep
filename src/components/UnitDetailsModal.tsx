@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Modal } from "./Modal";
+import { SmartImage } from "./SmartImage";
 import type { UnitDetails } from "../../functions/src/domain/unitDetails";
 import { ChevronLeft, ChevronRight, Check } from "lucide-react";
 
@@ -19,10 +20,13 @@ export default function UnitDetailsModal({
           {details.images.length ? (
             <>
               <div className="relative overflow-hidden rounded-2xl bg-slate-100 shadow-inner">
-                <img
+                <SmartImage
                   src={details.images[photo]}
                   alt={`${details.name}, image ${photo + 1}`}
-                  className="aspect-[4/3] w-full rounded-2xl object-cover transition-opacity duration-300"
+                  widthHint={960}
+                  priority
+                  wrapperClassName="relative block aspect-[4/3] w-full overflow-hidden rounded-2xl bg-slate-100"
+                  className="h-full w-full object-cover transition-opacity duration-300"
                 />
                 {details.images.length > 1 && (
                   <div className="absolute inset-x-2.5 top-1/2 flex -translate-y-1/2 justify-between">
@@ -60,7 +64,11 @@ export default function UnitDetailsModal({
                         : "border-transparent hover:border-slate-300"
                     }`}
                   >
-                    <img src={url} alt="" className="h-12 w-14 sm:h-14 sm:w-16 rounded-lg object-cover" />
+                    <img
+                      src={url}
+                      alt=""
+                      className="h-12 w-14 sm:h-14 sm:w-16 rounded-lg object-cover"
+                    />
                   </button>
                 ))}
               </div>
@@ -113,7 +121,10 @@ export default function UnitDetailsModal({
                   <h3 className="font-bold text-slate-900">{group.title}</h3>
                   <ul className="mt-2.5 grid gap-x-5 gap-y-1.5 sm:grid-cols-2">
                     {group.items.map((item) => (
-                      <li key={item} className="flex items-start gap-2 text-xs sm:text-sm text-slate-600">
+                      <li
+                        key={item}
+                        className="flex items-start gap-2 text-xs sm:text-sm text-slate-600"
+                      >
                         <Check className="h-4 w-4 shrink-0 text-emerald-600 mt-0.5" />
                         <span>{item}</span>
                       </li>

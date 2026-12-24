@@ -1,4 +1,5 @@
 import { useAuth } from "@/features/auth/AuthProvider";
+import { peekLocalLoginSession } from "@/lib/localAuthCache";
 import { isGoogleAuthEnabled } from "@/lib/firebase";
 import { isStaffRole, staffRoles, isCustomStaffRole } from "@/lib/roles";
 import {
@@ -124,14 +125,58 @@ export function LoginPage() {
       authorizedApps: effectiveAuthorizedApps,
     });
 
-  const completeNavigation = async (hintRoles?: readonly UserRole[]) => {
+  const requiresOnboardingForPath = (path: string) =>
+    /^\/(checkout|booking|booking-result|booking-invoice|tickets)(\/|$)/.test(path);
+
+  const shouldRedirectToProfileOnboarding = (
+    effectiveRoles: readonly UserRole[],
+    destinationPath: string,
+    hintNewUser?: boolean,
+    hintProfileComplete?: boolean,
+  ) => {
+    const isPlainGuest =
+      !effectiveRoles.some(isStaffRole) &&
+      !effectiveRoles.includes("owner") &&
+      !effectiveRoles.includes("supervisor");
+    if (!isPlainGuest || destinationPath.startsWith("/account/profile")) return false;
+    const localSession = peekLocalLoginSession();
+    const isFirstTimeGuest = hintNewUser ?? localSession?.isNewUser ?? false;
+    const isIncomplete =
+      hintProfileComplete !== undefined
+        ? !hintProfileComplete
+        : localSession
+          ? !localSession.profileComplete
+          : false;
+    if (isFirstTimeGuest && isIncomplete) return true;
+    return isIncomplete && requiresOnboardingForPath(destinationPath);
+  };
+
+  const onboardingPath = (path: string) =>
+    `/account/profile?onboarding=1&redirect=${encodeURIComponent(path)}`;
+
+  const completeNavigation = async (
+    hintRoles?: readonly UserRole[],
+    hintOnboarding?: { isNewUser?: boolean; profileComplete?: boolean },
+  ) => {
     if (navigationStartedRef.current) return;
     navigationStartedRef.current = true;
     const effectiveRoles = hintRoles && hintRoles.length ? hintRoles : roles;
     if (isNativePlatform()) {
-      navigate(getNativeDestination(effectiveRoles, hintRoles ? undefined : authorizedApps), {
-        replace: true,
-      });
+      const nativePath = getNativeDestination(
+        effectiveRoles,
+        hintRoles ? undefined : authorizedApps,
+      );
+      navigate(
+        shouldRedirectToProfileOnboarding(
+          effectiveRoles,
+          nativePath,
+          hintOnboarding?.isNewUser,
+          hintOnboarding?.profileComplete,
+        )
+          ? onboardingPath(nativePath)
+          : nativePath,
+        { replace: true },
+      );
       return;
     }
     if (isMultiDomainRoutingEnabled()) {
@@ -148,9 +193,20 @@ export function LoginPage() {
           return;
         }
         if (serverSession?.defaultDestination) {
+          const destPath = serverSession.defaultDestination.path || "/";
+          const nextPath =
+            serverSession.defaultDestination.app === "guest" &&
+            shouldRedirectToProfileOnboarding(
+              effectiveRoles,
+              destPath,
+              hintOnboarding?.isNewUser,
+              hintOnboarding?.profileComplete ?? serverSession.profileComplete,
+            )
+              ? onboardingPath(destPath)
+              : destPath;
           await navigateToApplication(
             serverSession.defaultDestination.app,
-            serverSession.defaultDestination.path,
+            nextPath,
             (to) => navigate(to, { replace: true }),
           );
           return;
@@ -166,21 +222,49 @@ export function LoginPage() {
       permissions: hintRoles ? undefined : permissions,
       authorizedApps: hintRoles ? undefined : authorizedApps,
     });
-    await navigateToApplication(target.app, target.path, (to) => navigate(to, { replace: true }));
+    const nextTargetPath =
+      target.app === "guest" &&
+      shouldRedirectToProfileOnboarding(
+        effectiveRoles,
+        target.path,
+        hintOnboarding?.isNewUser,
+        hintOnboarding?.profileComplete,
+      )
+        ? onboardingPath(target.path)
+        : target.path;
+    await navigateToApplication(target.app, nextTargetPath, (to) =>
+      navigate(to, { replace: true }),
+    );
   };
 
   useEffect(() => {
     setSigningOut(false);
+    const buildRole = import.meta.env.VITE_APP_ROLE || "all";
+    if (buildRole === "guest" || buildRole === "all") {
+      void import("@/pages/AccountProfilePage").catch(() => undefined);
+    }
   }, []);
 
   useEffect(() => {
     if (user && !isLoading && !navigationStartedRef.current) {
       if (isNativePlatform()) {
-        navigate(getNativeDestination(roles, authorizedApps), { replace: true });
+        const nativePath = getNativeDestination(roles, authorizedApps);
+        navigate(
+          shouldRedirectToProfileOnboarding(roles, nativePath)
+            ? onboardingPath(nativePath)
+            : nativePath,
+          { replace: true },
+        );
       } else if (isMultiDomainRoutingEnabled()) {
         void completeNavigation();
       } else {
-        navigate(fallbackTarget.path, { replace: true });
+        navigate(
+          fallbackTarget.app === "guest" &&
+            shouldRedirectToProfileOnboarding(roles, fallbackTarget.path)
+            ? onboardingPath(fallbackTarget.path)
+            : fallbackTarget.path,
+          { replace: true },
+        );
       }
     }
   }, [fallbackTarget.path, isLoading, navigate, user]);
@@ -301,7 +385,14 @@ export function LoginPage() {
           return;
         }
         if (multiDomain && destination && destination.origin === getCurrentOrigin()) {
-          navigate(destination.path || "/", { replace: true });
+          const destPath = destination.path || "/";
+          navigate(
+            destination.app === "guest" &&
+              shouldRedirectToProfileOnboarding(["guest"], destPath)
+              ? onboardingPath(destPath)
+              : destPath,
+            { replace: true },
+          );
           return;
         }
         navigationStartedRef.current = false;
@@ -327,7 +418,14 @@ export function LoginPage() {
           return;
         }
         if (multiDomain && destination && destination.origin === getCurrentOrigin()) {
-          navigate(destination.path || "/", { replace: true });
+          const destPath = destination.path || "/";
+          navigate(
+            destination.app === "guest" &&
+              shouldRedirectToProfileOnboarding(["guest"], destPath)
+              ? onboardingPath(destPath)
+              : destPath,
+            { replace: true },
+          );
           return;
         }
         navigationStartedRef.current = false;
@@ -336,7 +434,10 @@ export function LoginPage() {
           : res?.role
             ? [res.role as UserRole]
             : undefined;
-        await completeNavigation(resRoles);
+        await completeNavigation(resRoles, {
+          isNewUser: res.isNewUser,
+          profileComplete: (res as { profileComplete?: boolean }).profileComplete,
+        });
       }
     } catch (reason) {
       navigationStartedRef.current = false;

@@ -3,6 +3,7 @@ import { deleteObject, getDownloadURL, ref, uploadBytesResumable } from "firebas
 import type { OwnerPropertyImage } from "@/types/firestore";
 
 const maximumBytes = 10 * 1024 * 1024;
+const immutableImageCacheControl = "public, max-age=31536000, immutable";
 const mediaUploadUrl = String(import.meta.env.VITE_MEDIA_UPLOAD_URL ?? "").replace(/\/$/, "");
 const mediaBaseUrl = String(import.meta.env.VITE_MEDIA_BASE_URL ?? "").replace(/\/$/, "");
 
@@ -98,13 +99,13 @@ export function validatePropertyImage(file: File) {
 
 /**
  * Automatically compress photos client-side to optimized WebP format before uploading.
- * Resizes photos exceeding 1920x1080 and reduces bandwidth & storage by 70-85%.
+ * Resizes photos exceeding 1440x1080 and reduces bandwidth & storage by 70-85%.
  */
 export async function compressImageClientSide(
   file: File,
-  maxWidth = 1920,
+  maxWidth = 1440,
   maxHeight = 1080,
-  quality = 0.82,
+  quality = 0.8,
 ): Promise<File> {
   if (typeof window === "undefined" || typeof document === "undefined") return file;
   if (!file.type.startsWith("image/") || file.type === "image/svg+xml") return file;
@@ -176,7 +177,10 @@ export async function uploadPublicPropertyImage(
   if (mediaUploadUrl) return uploadToMediaGateway(path, targetFile, "public", onProgress);
   if (!firebaseStorage) throw new Error("Firebase Storage is not configured.");
   const storageRef = ref(firebaseStorage, path);
-  const task = uploadBytesResumable(storageRef, targetFile, { contentType: targetFile.type });
+  const task = uploadBytesResumable(storageRef, targetFile, {
+    contentType: targetFile.type,
+    cacheControl: immutableImageCacheControl,
+  });
   return new Promise<OwnerPropertyImage>((resolve, reject) =>
     task.on(
       "state_changed",
@@ -207,7 +211,10 @@ export async function uploadPendingPropertyImage(
   const id = crypto.randomUUID();
   const path = `user-uploads/${ownerId}/property-${propertyId}-${id}-${safeFileName(targetFile.name)}`;
   const storageRef = ref(firebaseStorage, path);
-  const task = uploadBytesResumable(storageRef, targetFile, { contentType: targetFile.type });
+  const task = uploadBytesResumable(storageRef, targetFile, {
+    contentType: targetFile.type,
+    cacheControl: immutableImageCacheControl,
+  });
   return new Promise<OwnerPropertyImage>((resolve, reject) =>
     task.on(
       "state_changed",
@@ -248,7 +255,10 @@ export async function uploadOwnerApplicationImage(
   const targetFile = await compressImageClientSide(file);
   const id = crypto.randomUUID();
   const path = `user-uploads/${userId}/owner-application-${applicationId}-${id}-${safeFileName(targetFile.name)}`;
-  const task = uploadBytesResumable(ref(firebaseStorage, path), targetFile, { contentType: targetFile.type });
+  const task = uploadBytesResumable(ref(firebaseStorage, path), targetFile, {
+    contentType: targetFile.type,
+    cacheControl: immutableImageCacheControl,
+  });
   return new Promise<OwnerPropertyImage>((resolve, reject) =>
     task.on(
       "state_changed",

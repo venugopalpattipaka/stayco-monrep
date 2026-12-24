@@ -100,6 +100,7 @@ export async function startIndividualBooking(
   }>("create", payload);
 
   if (created.orderId && created.amount && created.keyId) {
+    onProgress?.("Opening payment window...");
     return {
       bookingId: created.bookingId,
       orderId: created.orderId,
@@ -110,6 +111,7 @@ export async function startIndividualBooking(
     };
   }
 
+  onProgress?.("Generating payment order...");
   return await individualCommand<BookingStart>("startPayment", { bookingId: created.bookingId });
 }
 
@@ -164,6 +166,7 @@ export async function startMultiIndividualBooking(
   }>("create", payload);
 
   if (created.orderId && created.amount && created.keyId) {
+    onProgress?.("Opening payment window...");
     return {
       bookingId: created.bookingId,
       orderId: created.orderId,
@@ -174,6 +177,7 @@ export async function startMultiIndividualBooking(
     };
   }
 
+  onProgress?.("Generating payment order...");
   return await individualCommand<BookingStart>("startPayment", { bookingId: created.bookingId });
 }
 
