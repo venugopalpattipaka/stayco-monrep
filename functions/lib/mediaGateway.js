@@ -41,7 +41,7 @@ function setCors(response, origin) {
         response.setHeader("Access-Control-Allow-Origin", requestOrigin);
         response.setHeader("Vary", "Origin");
     }
-    response.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
+    response.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type, Cache-Control");
     response.setHeader("Access-Control-Allow-Methods", "DELETE, OPTIONS, POST");
 }
 function publicBaseUrl() {
@@ -160,17 +160,22 @@ exports.mediaUpload = (0, https_1.onRequest)({
             response.status(400).json({ error: "Images must be smaller than 10 MB." });
             return;
         }
+        const cacheControlHeader = "public, max-age=31536000, immutable";
         const uploadUrl = await (0, s3_request_presigner_1.getSignedUrl)(client, new client_s3_1.PutObjectCommand({
             Bucket: bucketName(),
             Key: key,
             ContentType: contentType,
             ContentLength: size,
+            CacheControl: cacheControlHeader,
         }), { expiresIn: 600 });
         response.json({
             uploadUrl,
             path: key,
             url: publicObjectUrl(key),
-            headers: { "Content-Type": contentType },
+            headers: {
+                "Content-Type": contentType,
+                "Cache-Control": cacheControlHeader,
+            },
         });
     }
     catch (error) {

@@ -1,6 +1,8 @@
+import { SmartImage } from "@/components/SmartImage";
 import { WishlistButton } from "@/features/wishlist/WishlistButton";
 import type { Property } from "@/types/property";
 import { formatINR, withCommission } from "@/utils/format";
+import { DEFAULT_STAY_FALLBACK_IMAGE } from "@/utils/mediaUrl";
 import { Bath, Bed, Camera, Check, ChevronRight, MapPin, Star, Users, Zap } from "lucide-react";
 import { Link } from "react-router-dom";
 
@@ -9,26 +11,9 @@ type MobilePropertyCardProps = {
   search?: string;
 };
 
-function optimizeThumb(src?: string): string {
-  if (!src) return "";
-  if (src.includes("images.unsplash.com")) {
-    return src.replace(/w=\d+/, "w=720").replace(/q=\d+/, "q=75");
-  }
-  return src;
-}
-
-function thumbSrcSet(src?: string): string | undefined {
-  if (!src || !src.includes("images.unsplash.com")) return undefined;
-  return [400, 720, 1080]
-    .map((w) => `${src.replace(/w=\d+/, `w=${w}`).replace(/q=\d+/, "q=75")} ${w}w`)
-    .join(", ");
-}
-
 export function MobilePropertyCard({ property, search = "" }: MobilePropertyCardProps) {
   const link = `/properties/${property.slug}${search}`;
   const nightlyPrice = withCommission(property.pricePerNight, property.serviceFeePercent);
-  const thumb = optimizeThumb(property.images[0]);
-  const thumbSet = thumbSrcSet(property.images[0]);
   const photoCount = property.images.length;
 
   const highlightAmenity = property.amenities.find((item) =>
@@ -40,13 +25,13 @@ export function MobilePropertyCard({ property, search = "" }: MobilePropertyCard
       {/* Full-bleed Rounded Photo Frame */}
       <div className="relative aspect-[16/9] w-full bg-slate-100">
         <Link to={link} className="block h-full w-full">
-          <img
-            src={thumb}
-            srcSet={thumbSet}
+          <SmartImage
+            src={property.images[0]}
+            fallbackSrc={DEFAULT_STAY_FALLBACK_IMAGE}
+            widthHint={720}
+            responsive
             sizes="(max-width: 640px) 100vw, 512px"
             alt={property.title}
-            loading="lazy"
-            decoding="async"
             className="h-full w-full object-cover"
           />
         </Link>

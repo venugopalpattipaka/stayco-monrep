@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Modal } from "./Modal";
+import { SmartImage } from "@/components/SmartImage";
 import type { Property } from "@/types/property";
 import { propertyCoordinates } from "@/services/locationSearch";
 import GuestLocationMap from "@/components/GuestLocationMap";
 import { formatINR, withCommission } from "@/utils/format";
+import { DEFAULT_STAY_FALLBACK_IMAGE } from "@/utils/mediaUrl";
 
 export default function SearchMap({
   properties,
@@ -90,11 +92,13 @@ export default function SearchMap({
                 className="focus-ring flex w-full gap-3 rounded text-left"
               >
                 {property.images[0] && (
-                  <img
+                  <SmartImage
                     src={property.images[0]}
+                    fallbackSrc={DEFAULT_STAY_FALLBACK_IMAGE}
                     alt=""
-                    loading="lazy"
-                    className="h-20 w-20 shrink-0 rounded-md object-cover"
+                    widthHint={400}
+                    wrapperClassName="relative block h-20 w-20 shrink-0 overflow-hidden rounded-md bg-slate-100"
+                    className="h-full w-full object-cover"
                   />
                 )}
                 <span className="min-w-0">

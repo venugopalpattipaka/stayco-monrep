@@ -1,5 +1,6 @@
 import { ErrorState } from "@/components/ErrorState";
 import { LoadingSkeleton } from "@/components/LoadingSkeleton";
+import { SmartImage } from "@/components/SmartImage";
 import { business } from "@/data/business";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { firestore } from "@/lib/firebase";
@@ -1293,10 +1294,13 @@ export function BookingDetailsPage() {
                 <div className="reservation-avoid-break rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
                   <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
                     {property?.images?.[0] ? (
-                      <img
+                      <SmartImage
                         src={property.images[0]}
                         alt={propertyName}
-                        className="h-28 w-full shrink-0 rounded-2xl object-cover bg-slate-100 sm:h-28 sm:w-36"
+                        widthHint={400}
+                        priority
+                        wrapperClassName="relative block h-28 w-full shrink-0 overflow-hidden rounded-2xl bg-slate-100 sm:h-28 sm:w-36"
+                        className="h-full w-full object-cover"
                       />
                     ) : null}
                     <div className="min-w-0 flex-1">

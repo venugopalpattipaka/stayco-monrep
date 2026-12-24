@@ -1,71 +1,41 @@
+import { useAuth } from "@/features/auth/AuthProvider";
+import {
+  DEMO_PHONE_OTP,
+  isPhoneVerified,
+  markPhoneVerified,
+  normalizeIndianMobile,
+  subscribeVerifiedPhones,
+} from "@/lib/verifiedPhones";
 import { CheckCircle2, ShieldCheck } from "lucide-react";
 import { useEffect, useState } from "react";
 
-export const DEMO_PHONE_OTP = "123456";
-const VERIFIED_PHONES_STORAGE_KEY = "stayco_verified_phones";
-
-export function normalizeIndianMobile(value: string | null | undefined): string | null {
-  if (!value) return null;
-  const digits = value.replace(/\D/g, "");
-  const tenDigits = digits.length === 12 && digits.startsWith("91") ? digits.slice(2) : digits;
-  return /^[6-9]\d{9}$/.test(tenDigits) ? tenDigits : null;
-}
-
-function readStoredVerifiedPhones(): string[] {
-  if (typeof window === "undefined") return [];
-  try {
-    const raw =
-      window.localStorage.getItem(VERIFIED_PHONES_STORAGE_KEY) ??
-      window.sessionStorage.getItem(VERIFIED_PHONES_STORAGE_KEY);
-    const parsed = raw ? (JSON.parse(raw) as unknown) : [];
-    return Array.isArray(parsed)
-      ? parsed.filter((item): item is string => typeof item === "string")
-      : [];
-  } catch {
-    return [];
-  }
-}
-
-export function markPhoneVerified(phone: string): void {
-  const normalized = normalizeIndianMobile(phone);
-  if (!normalized || typeof window === "undefined") return;
-  try {
-    const existing = readStoredVerifiedPhones();
-    if (!existing.includes(normalized)) {
-      const next = [...existing.slice(-9), normalized];
-      const serialized = JSON.stringify(next);
-      window.localStorage.setItem(VERIFIED_PHONES_STORAGE_KEY, serialized);
-      window.sessionStorage.setItem(VERIFIED_PHONES_STORAGE_KEY, serialized);
-    }
-  } catch {
-    // Ignore storage errors in restricted environments.
-  }
-}
-
-export function isPhoneVerified(phone: string, authPhone?: string | null): boolean {
-  const normalized = normalizeIndianMobile(phone);
-  if (!normalized) return false;
-  const authNormalized = normalizeIndianMobile(authPhone);
-  if (authNormalized && authNormalized === normalized) return true;
-  return readStoredVerifiedPhones().includes(normalized);
-}
+export { DEMO_PHONE_OTP, isPhoneVerified, markPhoneVerified, normalizeIndianMobile };
 
 export function PhoneOtpVerifier({
   phone,
   authPhone,
+  verifiedPhones,
   onVerified,
 }: {
   phone: string;
   authPhone?: string | null;
+  verifiedPhones?: readonly (string | null | undefined)[];
   onVerified?: (normalizedPhone: string) => void;
 }) {
+  const auth = useAuth();
   const normalized = normalizeIndianMobile(phone);
-  const alreadyVerified = isPhoneVerified(phone, authPhone);
   const [otpSent, setOtpSent] = useState(false);
   const [otpInput, setOtpInput] = useState("");
   const [otpError, setOtpError] = useState("");
   const [cooldownSeconds, setCooldownSeconds] = useState(0);
   const [, setVerificationVersion] = useState(0);
+
+  useEffect(() => subscribeVerifiedPhones(() => setVerificationVersion((v) => v + 1)), []);
+
+  const alreadyVerified = isPhoneVerified(phone, authPhone ?? auth?.user?.phoneNumber, [
+    ...(verifiedPhones ?? []),
+    ...(auth?.verifiedPhones ?? []),
+  ]);
 
   useEffect(() => {
     setOtpSent(false);

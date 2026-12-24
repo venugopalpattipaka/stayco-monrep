@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/features/auth/AuthProvider";
+import { PhoneOtpVerifier } from "@/components/PhoneOtpVerifier";
 import {
   SUBSCRIPTION_PLANS,
   calculateSubscriptionPricing,
@@ -72,7 +73,7 @@ const PROPERTY_TYPES = [
 ] as const;
 
 export function SimplifiedHostOnboarding() {
-  const { user, roles, isConfigured } = useAuth();
+  const { user, roles, isConfigured, profileData, verifiedPhones } = useAuth();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
 
@@ -110,12 +111,13 @@ export function SimplifiedHostOnboarding() {
   // Pre-fill user data if already signed in as guest
   useEffect(() => {
     if (user) {
+      const knownPhone = profileData?.mobileNumber || user.phoneNumber || "";
       setFormData((prev) => ({
         ...prev,
-        fullName: prev.fullName || user.displayName || "",
+        fullName: prev.fullName || profileData?.displayName || user.displayName || "",
         email: prev.email || user.email || "",
-        mobile: prev.mobile || user.phoneNumber || "",
-        contactPhone: prev.contactPhone || user.phoneNumber || prev.mobile || "",
+        mobile: prev.mobile || knownPhone,
+        contactPhone: prev.contactPhone || knownPhone || prev.mobile || "",
       }));
       // If already signed in, advance to Step 2 if on Step 1
       if (currentStep === 1 && !searchParams.get("step")) {
@@ -879,6 +881,11 @@ export function SimplifiedHostOnboarding() {
                   onChange={(e) => setFormData((prev) => ({ ...prev, contactPhone: e.target.value }))}
                   placeholder="+91 98765 43210"
                   className="mt-1.5 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm text-slate-900 focus:border-[#1b2e4b] focus:outline-none"
+                />
+                <PhoneOtpVerifier
+                  phone={formData.contactPhone}
+                  authPhone={user?.phoneNumber}
+                  verifiedPhones={verifiedPhones}
                 />
                 <p className="mt-1 text-[11px] text-slate-400">
                   Pre-filled from your profile. Used for guest booking coordination.

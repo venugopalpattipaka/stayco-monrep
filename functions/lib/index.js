@@ -554,12 +554,20 @@ const paymentVerificationSchema = zod_1.z.object({
     razorpaySignature: zod_1.z.string().min(1),
 });
 const holdMinutes = 15;
+let cachedRootRazorpay = null;
 function razorpay() {
-    const keyId = process.env.RAZORPAY_KEY_ID;
-    const keySecret = process.env.RAZORPAY_KEY_SECRET;
+    const keyId = process.env.RAZORPAY_KEY_ID?.trim();
+    const keySecret = process.env.RAZORPAY_KEY_SECRET?.trim();
     if (!keyId || !keySecret)
         throw new https_1.HttpsError("failed-precondition", "Payments are not configured.");
-    return new razorpay_1.default({ key_id: keyId, key_secret: keySecret });
+    if (cachedRootRazorpay &&
+        cachedRootRazorpay.keyId === keyId &&
+        cachedRootRazorpay.keySecret === keySecret) {
+        return cachedRootRazorpay.instance;
+    }
+    const instance = new razorpay_1.default({ key_id: keyId, key_secret: keySecret });
+    cachedRootRazorpay = { keyId, keySecret, instance };
+    return instance;
 }
 function paymentSignatureIsValid(orderId, paymentId, signature) {
     const secret = process.env.RAZORPAY_KEY_SECRET;

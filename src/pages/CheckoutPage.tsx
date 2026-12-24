@@ -70,23 +70,34 @@ export function CheckoutPage({
   const { propertyId: routePropertyId = "" } = useParams();
   const propertyId = propertyIdOverride ?? routePropertyId;
   const [params] = useSearchParams();
-  const { user, isConfigured } = useAuth();
+  const { user, isConfigured, profileData, verifiedPhones } = useAuth();
   const navigate = useNavigate();
   const checkoutDraftKey = `stayco-checkout-draft:${propertyId}:${params.toString()}`;
   const [guest, setGuest] = useState<GuestDetails>(() => {
     const fallback = {
-      fullName: user?.displayName ?? "",
+      fullName:
+        (profileData?.displayName && profileData.displayName !== "Guest"
+          ? profileData.displayName
+          : user?.displayName) ?? "",
       email: user?.email ?? "",
-      phone: "",
+      phone: profileData?.mobileNumber || profileData?.alternateMobileNumber || user?.phoneNumber || "",
     };
     try {
       const saved = JSON.parse(sessionStorage.getItem(checkoutDraftKey) ?? "null");
       return saved?.guest && typeof saved.guest === "object"
         ? {
             fullName:
-              typeof saved.guest.fullName === "string" ? saved.guest.fullName : fallback.fullName,
-            email: typeof saved.guest.email === "string" ? saved.guest.email : fallback.email,
-            phone: typeof saved.guest.phone === "string" ? saved.guest.phone : fallback.phone,
+              typeof saved.guest.fullName === "string" && saved.guest.fullName
+                ? saved.guest.fullName
+                : fallback.fullName,
+            email:
+              typeof saved.guest.email === "string" && saved.guest.email
+                ? saved.guest.email
+                : fallback.email,
+            phone:
+              typeof saved.guest.phone === "string" && saved.guest.phone
+                ? saved.guest.phone
+                : fallback.phone,
           }
         : fallback;
     } catch {
@@ -95,6 +106,24 @@ export function CheckoutPage({
   });
   useEffect(() => {
     if (!user) return;
+    if (profileData) {
+      setGuest((current) => ({
+        fullName:
+          current.fullName ||
+          (profileData.displayName && profileData.displayName !== "Guest"
+            ? profileData.displayName
+            : user.displayName) ||
+          "",
+        email: current.email || user.email || "",
+        phone:
+          current.phone ||
+          profileData.mobileNumber ||
+          profileData.alternateMobileNumber ||
+          user.phoneNumber ||
+          "",
+      }));
+      return;
+    }
     let active = true;
     void getProfileDetails()
       .then((profile) => {
@@ -121,7 +150,7 @@ export function CheckoutPage({
     return () => {
       active = false;
     };
-  }, [user]);
+  }, [profileData, user]);
   const [arrivalTime, setArrivalTime] = useState("");
   const [specialRequests, setSpecialRequests] = useState("");
   const [preferencesOpen, setPreferencesOpen] = useState(false);
@@ -209,9 +238,25 @@ export function CheckoutPage({
     status: string;
     maxGuests: number;
   }> | null>(null);
+  const preloadedUnitsPromiseRef = useRef<Promise<
+    Array<{
+      id: string;
+      name: string;
+      unitTypeId: string;
+      status: string;
+      maxGuests: number;
+    }>
+  > | null>(null);
+  const isRequestBookingMode = params.get("bookingMode") === "request";
+  useEffect(() => {
+    if (!isRequestBookingMode) {
+      void loadRazorpay().catch(() => {});
+    }
+  }, [isRequestBookingMode]);
   useEffect(() => {
     preloadedUnitsRef.current = null;
-    if (!firestore || !property || params.get("unitId")) return;
+    preloadedUnitsPromiseRef.current = null;
+    if (!property || params.get("unitId")) return;
     const isIndividual = Boolean(
       property.individualUnitBookingEnabled === true ||
       property.inventoryVersion === 2 ||
@@ -223,18 +268,66 @@ export function CheckoutPage({
       new Set([property.id, propertyId, property.slug].filter((id): id is string => Boolean(id))),
     );
     if (!ids.length) return;
-    void getDocs(query(collection(firestore, "propertyUnits"), where("propertyId", "in", ids)))
-      .then((snap) => {
-        if (!active || snap.empty) return;
-        preloadedUnitsRef.current = snap.docs.map((d) => ({
-          id: d.id,
-          name: String(d.get("name") ?? d.get("unitName") ?? ""),
-          unitTypeId: String(d.get("unitTypeId") ?? d.id),
-          status: String(d.get("status") ?? "available"),
-          maxGuests: Number(d.get("maxGuests") ?? 2),
-        }));
-      })
-      .catch(() => undefined);
+    const canonicalId = property.id || propertyId;
+    const preloadPromise = (async () => {
+      if (firestore) {
+        try {
+          const snap = await getDocs(
+            query(collection(firestore, "propertyUnits"), where("propertyId", "in", ids)),
+          );
+          if (!snap.empty) {
+            const units = snap.docs.map((d) => ({
+              id: d.id,
+              name: String(d.get("name") ?? d.get("unitName") ?? ""),
+              unitTypeId: String(d.get("unitTypeId") ?? d.id),
+              status: String(d.get("status") ?? "available"),
+              maxGuests: Number(d.get("maxGuests") ?? 2),
+            }));
+            if (active) preloadedUnitsRef.current = units;
+            return units;
+          }
+        } catch {
+          // fall through to unitDetails background preload
+        }
+      }
+      if (firebaseFunctions) {
+        try {
+          const catRes = await httpsCallable<
+            { action: string; propertyId: string },
+            {
+              units: {
+                id?: string;
+                unitId?: string;
+                name: string;
+                unitTypeId?: string;
+                maxGuests?: number;
+              }[];
+            }
+          >(
+            firebaseFunctions,
+            "unitDetails",
+          )({ action: "list", propertyId: canonicalId });
+          const units = (catRes.data?.units ?? [])
+            .filter((u) => Boolean(u.id || u.unitId))
+            .map((u) => {
+              const uid = String(u.id || u.unitId);
+              return {
+                id: uid,
+                name: String(u.name ?? ""),
+                unitTypeId: String(u.unitTypeId ?? uid),
+                status: "available",
+                maxGuests: Number(u.maxGuests ?? 2),
+              };
+            });
+          if (active && units.length > 0) preloadedUnitsRef.current = units;
+          return units;
+        } catch {
+          // handled at submit fallback if needed
+        }
+      }
+      return [];
+    })();
+    preloadedUnitsPromiseRef.current = preloadPromise;
     return () => {
       active = false;
     };
@@ -529,7 +622,7 @@ export function CheckoutPage({
       setError("Enter a valid 10-digit Indian mobile number starting with 6-9.");
       return;
     }
-    if (!isPhoneVerified(guest.phone, user?.phoneNumber)) {
+    if (!isPhoneVerified(guest.phone, user?.phoneNumber, verifiedPhones)) {
       setError("Please verify your mobile number with OTP before continuing to payment.");
       return;
     }
@@ -617,11 +710,14 @@ export function CheckoutPage({
           !isValidId(unitId) ||
           multiUnitSelections.some((s) => !isValidId(s.unitId)))
       ) {
-        // 1. Direct Firestore resolution for propertyUnits (reuses background preload when available)
-        if (firestore) {
+        // 1. Direct Firestore / preloaded unit resolution (avoids extra roundtrip at Pay click)
+        if (firestore || preloadedUnitsPromiseRef.current) {
           try {
             let liveUnits = preloadedUnitsRef.current ?? [];
-            if (!liveUnits.length) {
+            if (!liveUnits.length && preloadedUnitsPromiseRef.current) {
+              liveUnits = await preloadedUnitsPromiseRef.current.catch(() => []);
+            }
+            if (!liveUnits.length && firestore) {
               const propertyIdQuery = [canonicalPropertyId, propertyId, property?.slug].filter(
                 (id): id is string => Boolean(id) && typeof id === "string",
               );
@@ -1257,6 +1353,7 @@ export function CheckoutPage({
                   <PhoneOtpVerifier
                     phone={guest.phone}
                     authPhone={user?.phoneNumber}
+                    verifiedPhones={verifiedPhones}
                     onVerified={() => {
                       if (
                         error?.toLowerCase().includes("mobile") ||

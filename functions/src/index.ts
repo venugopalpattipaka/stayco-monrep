@@ -627,12 +627,23 @@ type RazorpayWebhookPayload = {
   payload?: { payment?: { entity?: RazorpayPaymentEntity } };
 };
 
+let cachedRootRazorpay: { keyId: string; keySecret: string; instance: Razorpay } | null = null;
+
 function razorpay() {
-  const keyId = process.env.RAZORPAY_KEY_ID;
-  const keySecret = process.env.RAZORPAY_KEY_SECRET;
+  const keyId = process.env.RAZORPAY_KEY_ID?.trim();
+  const keySecret = process.env.RAZORPAY_KEY_SECRET?.trim();
   if (!keyId || !keySecret)
     throw new HttpsError("failed-precondition", "Payments are not configured.");
-  return new Razorpay({ key_id: keyId, key_secret: keySecret });
+  if (
+    cachedRootRazorpay &&
+    cachedRootRazorpay.keyId === keyId &&
+    cachedRootRazorpay.keySecret === keySecret
+  ) {
+    return cachedRootRazorpay.instance;
+  }
+  const instance = new Razorpay({ key_id: keyId, key_secret: keySecret });
+  cachedRootRazorpay = { keyId, keySecret, instance };
+  return instance;
 }
 
 function paymentSignatureIsValid(

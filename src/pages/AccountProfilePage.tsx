@@ -1,5 +1,5 @@
 import { FormField } from "@/components/FormField";
-import { PhoneOtpVerifier, isPhoneVerified } from "@/components/PhoneOtpVerifier";
+import { PhoneOtpVerifier, isPhoneVerified, markPhoneVerified } from "@/components/PhoneOtpVerifier";
 import { OwnerShell } from "@/layouts/OwnerShell";
 import { MobileAppShell } from "@/mobile/MobileAppShell";
 import { isNativePlatform } from "@/platform";
@@ -25,28 +25,55 @@ const interestOptions = [
 ];
 
 export function AccountProfilePage() {
-  const { user, profileComplete, refreshProfileCompletion, roles } = useAuth();
+  const { user, profileComplete, profileData, verifiedPhones, refreshProfileCompletion, roles } =
+    useAuth();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const onboarding = params.get("onboarding") === "1";
   const returnTo = params.get("redirect")?.startsWith("/") ? params.get("redirect")! : "/search";
-  const [name, setName] = useState(
-    user?.displayName && user.displayName !== "Guest" ? user.displayName : "",
+  const initialDisplayName = profileData?.displayName ?? user?.displayName ?? "";
+  const [name, setName] = useState(initialDisplayName === "Guest" ? "" : initialDisplayName);
+  const [guestRecordId, setGuestRecordId] = useState(profileData?.guestRecordId ?? "");
+  const [staffRecordId, setStaffRecordId] = useState(profileData?.staffRecordId ?? "");
+  const [dateOfBirth, setDateOfBirth] = useState(profileData?.dateOfBirth ?? "");
+  const [mobileNumber, setMobileNumber] = useState(
+    profileData?.mobileNumber || user?.phoneNumber || "",
   );
-  const [guestRecordId, setGuestRecordId] = useState("");
-  const [staffRecordId, setStaffRecordId] = useState("");
-  const [dateOfBirth, setDateOfBirth] = useState("");
-  const [mobileNumber, setMobileNumber] = useState(user?.phoneNumber ?? "");
-  const [alternateMobileNumber, setAlternateMobileNumber] = useState("");
+  const [alternateMobileNumber, setAlternateMobileNumber] = useState(
+    profileData?.alternateMobileNumber ?? "",
+  );
   const [preferredContactMethod, setPreferredContactMethod] = useState<
     "email" | "mobile" | "alternative_mobile"
-  >("email");
-  const [interests, setInterests] = useState<string[]>([]);
+  >(profileData?.preferredContactMethod ?? "email");
+  const [interests, setInterests] = useState<string[]>(profileData?.interests ?? []);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
-  const [profileLoading, setProfileLoading] = useState(true);
+  const hydratedProfileRef = useRef(false);
+
   useEffect(() => {
-    if (!user) return;
+    if (!profileData || hydratedProfileRef.current) return;
+    hydratedProfileRef.current = true;
+    setGuestRecordId(profileData.guestRecordId ?? "");
+    setStaffRecordId(profileData.staffRecordId ?? "");
+    const displayName = profileData.displayName ?? user?.displayName ?? "";
+    if (displayName && displayName !== "Guest") setName((prev) => prev || displayName);
+    if (profileData.dateOfBirth) setDateOfBirth((prev) => prev || profileData.dateOfBirth!);
+    if (profileData.mobileNumber || user?.phoneNumber) {
+      setMobileNumber((prev) => prev || profileData.mobileNumber || user?.phoneNumber || "");
+    }
+    if (profileData.alternateMobileNumber) {
+      setAlternateMobileNumber((prev) => prev || profileData.alternateMobileNumber!);
+    }
+    if (profileData.preferredContactMethod) {
+      setPreferredContactMethod(profileData.preferredContactMethod);
+    }
+    if (profileData.interests?.length) {
+      setInterests((prev) => (prev.length ? prev : profileData.interests!));
+    }
+  }, [profileData, user?.displayName, user?.phoneNumber]);
+
+  useEffect(() => {
+    if (!user || profileData) return;
     void getProfileDetails()
       .then((profile) => {
         setGuestRecordId(profile.guestRecordId ?? "");
@@ -59,9 +86,8 @@ export function AccountProfilePage() {
         setPreferredContactMethod(profile.preferredContactMethod ?? "email");
         setInterests(profile.interests ?? []);
       })
-      .catch(() => undefined)
-      .finally(() => setProfileLoading(false));
-  }, [user]);
+      .catch(() => undefined);
+  }, [profileData, user]);
   if (!user) return null;
   return (
     <AccountShell title="Profile">
@@ -79,7 +105,7 @@ export function AccountProfilePage() {
       ) : guestRecordId ? (
         <p className="mb-4 text-sm font-semibold">Guest ID: {guestRecordId}</p>
       ) : null}
-      {!profileComplete && !profileLoading ? <ProfileWelcome userId={user.uid} /> : null}
+      {!profileComplete ? <ProfileWelcome userId={user.uid} /> : null}
       <form
         className="space-y-4"
         onSubmit={(event) => {
@@ -98,7 +124,7 @@ export function AccountProfilePage() {
             toast.error(msg);
             return;
           }
-          if (!isPhoneVerified(result.data.mobileNumber, user?.phoneNumber)) {
+          if (!isPhoneVerified(result.data.mobileNumber, user?.phoneNumber, verifiedPhones)) {
             const msg = "Please verify your mobile number with OTP before saving.";
             setError(msg);
             toast.error(msg);
@@ -106,6 +132,7 @@ export function AccountProfilePage() {
           }
           void saveProfile(result.data)
             .then(async () => {
+              markPhoneVerified(result.data.mobileNumber, { skipFirestoreSync: true });
               setError("");
               await refreshProfileCompletion();
               if (onboarding) {
@@ -172,6 +199,7 @@ export function AccountProfilePage() {
               <PhoneOtpVerifier
                 phone={mobileNumber}
                 authPhone={user?.phoneNumber}
+                verifiedPhones={verifiedPhones}
                 onVerified={() => setError("")}
               />
             </FormField>
@@ -267,8 +295,12 @@ function ProfileWelcome({ userId }: { userId: string }) {
       /* The prompt still works when browser storage is unavailable. */
     }
     const dialog = dialogRef.current;
-    dialog?.showModal();
-    return () => dialog?.close();
+    if (dialog && !dialog.open) {
+      dialog.showModal();
+    }
+    return () => {
+      if (dialog?.open) dialog.close();
+    };
   }, [storageKey]);
   const dismiss = () => {
     try {
@@ -312,7 +344,7 @@ function ProfileWelcome({ userId }: { userId: string }) {
         id="profile-welcome-description"
         className="mt-2 text-sm leading-6 text-[var(--color-muted-text)]"
       >
-        Complete your profile with your name and email address before you continue.
+        Complete your profile with your name and verified mobile number before you continue.
       </p>
       <button
         autoFocus

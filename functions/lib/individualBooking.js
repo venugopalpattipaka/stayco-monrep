@@ -540,14 +540,17 @@ class IndividualBookingService {
         }
         return results;
     }
-    async create(raw) {
+    async create(raw, options) {
         const multi = multiCreateSchema.safeParse(raw);
         if (multi.success)
-            return this.createMultiple(multi.data);
+            return this.createMultiple(multi.data, options);
         const input = exports.individualCreateSchema.parse(raw);
         const bookingId = `iu_${(0, node_crypto_1.createHash)("sha256").update(`${this.actor.uid}:${input.idempotencyKey}`).digest("hex").slice(0, 32)}`;
         const ref = this.db.doc(`bookings/${bookingId}`);
         const fingerprint = JSON.stringify(input);
+        const preclaim = Boolean(options?.preclaimOrder);
+        let freshClaimAmountPaise = null;
+        let existingReadyOrder;
         await this.db.runTransaction(async (tx) => {
             const existing = await tx.get(ref);
             if (existing.exists) {
@@ -555,7 +558,8 @@ class IndividualBookingService {
                     existing.get("requestFingerprint") !== fingerprint)
                     throw new https_1.HttpsError("already-exists", "Booking request differs from its original submission.");
                 const holdExpiresAt = existing.get("holdExpiresAt");
-                const isExpired = !["payment_pending", "payment_processing"].includes(String(existing.get("status"))) ||
+                const existingStatus = String(existing.get("status") ?? "");
+                const isExpired = !["payment_pending", "payment_processing"].includes(existingStatus) ||
                     (holdExpiresAt instanceof firestore_1.Timestamp && holdExpiresAt.toMillis() <= this.now());
                 if (isExpired && !existing.get("razorpayPaymentId")) {
                     // The previous hold on this booking attempt expired before payment completed.
@@ -572,7 +576,7 @@ class IndividualBookingService {
                     tx.update(ref, {
                         status: "payment_pending",
                         holdExpiresAt: expiresAt,
-                        orderState: firestore_1.FieldValue.delete(),
+                        ...(preclaim ? { orderState: "creating" } : { orderState: firestore_1.FieldValue.delete() }),
                         razorpayOrderId: firestore_1.FieldValue.delete(),
                         updatedAt: stamp(),
                     });
@@ -586,7 +590,16 @@ class IndividualBookingService {
                         createdAt: stamp(),
                         updatedAt: stamp(),
                     }, { merge: true });
+                    if (preclaim) {
+                        freshClaimAmountPaise = Math.round(Number(existing.get("totalAmount") ?? 0) * 100);
+                    }
                     return;
+                }
+                if (preclaim && !isExpired && existing.get("razorpayOrderId")) {
+                    existingReadyOrder = {
+                        orderId: String(existing.get("razorpayOrderId")),
+                        amount: Math.round(Number(existing.get("totalAmount") ?? 0) * 100),
+                    };
                 }
                 return;
             }
@@ -645,6 +658,7 @@ class IndividualBookingService {
                 currency: "INR",
                 status: "payment_pending",
                 paymentStatus: "pending",
+                ...(preclaim ? { orderState: "creating" } : {}),
                 cancellationPolicySnapshot: quote.cancellationPolicySnapshot,
                 checkOutTime: quote.cancellationPolicySnapshot.checkOutTime,
                 holdExpiresAt: expiresAt,
@@ -661,13 +675,24 @@ class IndividualBookingService {
                 createdAt: stamp(),
                 updatedAt: stamp(),
             });
+            if (preclaim) {
+                freshClaimAmountPaise = Math.round(quote.total * 100);
+            }
         });
-        return { bookingId, mode: "instant" };
+        return {
+            bookingId,
+            mode: "instant",
+            ...(freshClaimAmountPaise ? { freshClaimAmountPaise } : {}),
+            ...(existingReadyOrder ? { existingReadyOrder } : {}),
+        };
     }
-    async createMultiple(input) {
+    async createMultiple(input, options) {
         const bookingId = `iu_${(0, node_crypto_1.createHash)("sha256").update(`${this.actor.uid}:${input.idempotencyKey}`).digest("hex").slice(0, 32)}`;
         const ref = this.db.doc(`bookings/${bookingId}`);
         const fingerprint = JSON.stringify(input);
+        const preclaim = Boolean(options?.preclaimOrder);
+        let freshClaimAmountPaise = null;
+        let existingReadyOrder;
         await this.db.runTransaction(async (tx) => {
             const existing = await tx.get(ref);
             if (existing.exists) {
@@ -695,7 +720,7 @@ class IndividualBookingService {
                     tx.update(ref, {
                         status: "payment_pending",
                         holdExpiresAt: expiresAt,
-                        orderState: firestore_1.FieldValue.delete(),
+                        ...(preclaim ? { orderState: "creating" } : { orderState: firestore_1.FieldValue.delete() }),
                         razorpayOrderId: firestore_1.FieldValue.delete(),
                         updatedAt: stamp(),
                     });
@@ -716,7 +741,16 @@ class IndividualBookingService {
                         createdAt: stamp(),
                         updatedAt: stamp(),
                     }, { merge: true });
+                    if (preclaim) {
+                        freshClaimAmountPaise = Math.round(Number(existing.get("totalAmount") ?? 0) * 100);
+                    }
                     return;
+                }
+                if (preclaim && !isExpired && existing.get("razorpayOrderId")) {
+                    existingReadyOrder = {
+                        orderId: String(existing.get("razorpayOrderId")),
+                        amount: Math.round(Number(existing.get("totalAmount") ?? 0) * 100),
+                    };
                 }
                 return;
             }
@@ -768,6 +802,7 @@ class IndividualBookingService {
                 updatedAt: stamp(),
             });
             const first = input.unitSelections[0];
+            const finalMultiTotal = quotes.reduce((total, quote) => total + quote.total, 0) + addOnsNetTotal;
             tx.create(ref, {
                 ...input,
                 propertyId: resolvedPropertyId,
@@ -785,7 +820,7 @@ class IndividualBookingService {
                 quantity: input.unitSelections.length,
                 bookingMode: "instant",
                 requestFingerprint: fingerprint,
-                totalAmount: quotes.reduce((total, quote) => total + quote.total, 0) + addOnsNetTotal,
+                totalAmount: finalMultiTotal,
                 quote: quotes.map((quote) => quote.breakdown),
                 ...(addOnResult.lines.length
                     ? {
@@ -796,6 +831,7 @@ class IndividualBookingService {
                 currency: "INR",
                 status: "payment_pending",
                 paymentStatus: "pending",
+                ...(preclaim ? { orderState: "creating" } : {}),
                 cancellationPolicySnapshot: quotes[0].cancellationPolicySnapshot,
                 checkOutTime: quotes[0].cancellationPolicySnapshot.checkOutTime,
                 holdExpiresAt: expiresAt,
@@ -818,8 +854,90 @@ class IndividualBookingService {
                 createdAt: stamp(),
                 updatedAt: stamp(),
             });
+            if (preclaim) {
+                freshClaimAmountPaise = Math.round(finalMultiTotal * 100);
+            }
         });
-        return { bookingId, mode: "instant" };
+        return {
+            bookingId,
+            mode: "instant",
+            ...(freshClaimAmountPaise ? { freshClaimAmountPaise } : {}),
+            ...(existingReadyOrder ? { existingReadyOrder } : {}),
+        };
+    }
+    /**
+     * Fast single-pass hold creation + Razorpay order preparation.
+     * Atomically claims orderState="creating" inside Transaction #1 so fresh instant bookings skip
+     * Transaction #2 and persist the created Razorpay order with a single batch commit.
+     */
+    async createWithPayment(raw) {
+        const created = await this.create(raw, { preclaimOrder: true });
+        if (created.existingReadyOrder) {
+            return {
+                bookingId: created.bookingId,
+                mode: created.mode,
+                orderId: created.existingReadyOrder.orderId,
+                amount: created.existingReadyOrder.amount,
+                currency: "INR",
+            };
+        }
+        const amountPaise = created.freshClaimAmountPaise;
+        if (!amountPaise || amountPaise <= 0) {
+            const payment = await this.startPayment(created.bookingId);
+            return { ...created, ...payment };
+        }
+        const ref = this.db.doc(`bookings/${created.bookingId}`);
+        let order;
+        try {
+            order = await this.gateway.createOrder(created.bookingId, amountPaise);
+        }
+        catch (err) {
+            if (this.gateway.findOrderByReceipt) {
+                const recovered = await this.gateway
+                    .findOrderByReceipt(created.bookingId)
+                    .catch(() => null);
+                if (recovered) {
+                    order = recovered;
+                }
+                else {
+                    await ref.update({ orderState: null, updatedAt: stamp() }).catch(() => { });
+                    throw err;
+                }
+            }
+            else {
+                await ref.update({ orderState: null, updatedAt: stamp() }).catch(() => { });
+                throw err;
+            }
+        }
+        if (order.amount !== amountPaise || order.currency !== "INR") {
+            throw new https_1.HttpsError("internal", "Payment order requires reconciliation.");
+        }
+        const batch = this.db.batch();
+        batch.update(ref, {
+            razorpayOrderId: order.id,
+            orderState: "ready",
+            status: "payment_processing",
+            updatedAt: stamp(),
+        });
+        batch.set(this.db.doc(`payments/${created.bookingId}`), {
+            bookingId: created.bookingId,
+            guestId: this.actor.uid,
+            inventoryVersion: 2,
+            status: "pending",
+            amount: order.amount,
+            currency: "INR",
+            razorpayOrderId: order.id,
+            createdAt: stamp(),
+            updatedAt: stamp(),
+        });
+        await batch.commit();
+        return {
+            bookingId: created.bookingId,
+            mode: "instant",
+            orderId: order.id,
+            amount: order.amount,
+            currency: "INR",
+        };
     }
     async startPayment(bookingId) {
         validation_js_1.documentIdSchema.parse(bookingId);

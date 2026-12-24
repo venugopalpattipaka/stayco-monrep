@@ -14,6 +14,8 @@ import type { UserRole } from "@/types/firestore";
 import { signInWithCustomToken, signOut } from "firebase/auth";
 import { httpsCallable } from "firebase/functions";
 import { clearSupervisorPropertyCache } from "@/services/propertyStaffService";
+import { clearLocalLoginSession } from "@/lib/localAuthCache";
+import { clearAccountVerifiedPhones } from "@/lib/verifiedPhones";
 
 export type SeededCallbackSession = {
   uid: string;
@@ -286,6 +288,8 @@ export async function signOutAcrossApplications(
   }
 
   seededCallbackSession = null;
+  clearLocalLoginSession();
+  clearAccountVerifiedPhones({ clearStorage: true });
   clearSupervisorPropertyCache();
   if (typeof window !== "undefined") {
     try {

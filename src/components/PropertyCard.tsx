@@ -1,6 +1,8 @@
+import { SmartImage } from "@/components/SmartImage";
 import { WishlistButton } from "@/features/wishlist/WishlistButton";
 import type { Property } from "@/types/property";
 import { formatINR, withCommission } from "@/utils/format";
+import { DEFAULT_STAY_FALLBACK_IMAGE, preloadMediaImage } from "@/utils/mediaUrl";
 import { ArrowRight, Bath, Bed, Check, MapPin, Star, Users, Zap } from "lucide-react";
 import { Link } from "react-router-dom";
 
@@ -11,21 +13,6 @@ type PropertyCardProps = {
   priority?: boolean;
 };
 
-function getOptimizedThumbnail(src?: string): string {
-  if (!src) return "";
-  if (src.includes("images.unsplash.com")) {
-    return src.replace(/w=\d+/, "w=640").replace(/q=\d+/, "q=75");
-  }
-  return src;
-}
-
-function getResponsiveSrcSet(src?: string): string | undefined {
-  if (!src || !src.includes("images.unsplash.com")) return undefined;
-  return [400, 640, 960]
-    .map((width) => `${src.replace(/w=\d+/, `w=${width}`).replace(/q=\d+/, "q=75")} ${width}w`)
-    .join(", ");
-}
-
 export function PropertyCard({
   property,
   mode = "grid",
@@ -34,12 +21,19 @@ export function PropertyCard({
 }: PropertyCardProps) {
   const propertyLink = `/properties/${property.slug}${search}`;
   const displayedNightlyPrice = withCommission(property.pricePerNight, property.serviceFeePercent);
-  const cardImage = getOptimizedThumbnail(property.images[0]);
-  const cardSrcSet = getResponsiveSrcSet(property.images[0]);
+  const coverImage = property.images[0];
+  const warmPropertyMedia = () => {
+    preloadMediaImage(coverImage, 1200);
+    if (property.images[1]) preloadMediaImage(property.images[1], 800);
+  };
 
   if (mode === "list") {
     return (
-      <article className="group flex min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white p-3 shadow-xs transition-all duration-300 hover:border-slate-300 hover:shadow-md sm:flex-row sm:gap-4 sm:p-4 md:gap-5">
+      <article
+        onMouseEnter={warmPropertyMedia}
+        onFocus={warmPropertyMedia}
+        className="group flex min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white p-3 shadow-xs transition-all duration-300 hover:border-slate-300 hover:shadow-md sm:flex-row sm:gap-4 sm:p-4 md:gap-5"
+      >
         {/* Left Column: Image with Overlays */}
         <div className="relative aspect-[16/10] w-full shrink-0 overflow-hidden rounded-xl bg-slate-100 sm:aspect-[4/3] sm:w-56 md:w-64 lg:w-72">
           <Link
@@ -48,14 +42,14 @@ export function PropertyCard({
             tabIndex={-1}
             aria-hidden="true"
           >
-            <img
-              src={cardImage}
-              srcSet={cardSrcSet}
-              sizes="(max-width: 640px) 100vw, 288px"
+            <SmartImage
+              src={coverImage}
+              fallbackSrc={DEFAULT_STAY_FALLBACK_IMAGE}
               alt={property.title}
-              loading={priority ? "eager" : "lazy"}
-              fetchPriority={priority ? "high" : undefined}
-              decoding={priority ? "sync" : "async"}
+              widthHint={640}
+              responsive
+              sizes="(max-width: 640px) 100vw, 288px"
+              priority={priority}
               className="h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-105"
             />
           </Link>
@@ -180,8 +174,6 @@ export function PropertyCard({
                 <ArrowRight className="h-3.5 w-3.5 transition-transform duration-200 group-hover:translate-x-0.5" />
               </span>
             </Link>
-
-
           </div>
         </div>
       </article>
@@ -189,7 +181,11 @@ export function PropertyCard({
   }
 
   return (
-    <article className="group relative flex h-full min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs transition-all duration-300 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-lg">
+    <article
+      onMouseEnter={warmPropertyMedia}
+      onFocus={warmPropertyMedia}
+      className="group relative flex h-full min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs transition-all duration-300 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-lg"
+    >
       {/* Image Container with Badges */}
       <div className="relative aspect-[4/3] w-full overflow-hidden bg-slate-100">
         <Link
@@ -198,14 +194,14 @@ export function PropertyCard({
           tabIndex={-1}
           aria-hidden="true"
         >
-          <img
-            src={cardImage}
-            srcSet={cardSrcSet}
-            sizes="(max-width: 768px) 100vw, (max-width: 1280px) 50vw, 33vw"
+          <SmartImage
+            src={coverImage}
+            fallbackSrc={DEFAULT_STAY_FALLBACK_IMAGE}
             alt={property.title}
-            loading={priority ? "eager" : "lazy"}
-            fetchPriority={priority ? "high" : undefined}
-            decoding={priority ? "sync" : "async"}
+            widthHint={640}
+            responsive
+            sizes="(max-width: 768px) 100vw, (max-width: 1280px) 50vw, 33vw"
+            priority={priority}
             className="h-full w-full object-cover transition-transform duration-500 ease-out group-hover:scale-105"
           />
         </Link>

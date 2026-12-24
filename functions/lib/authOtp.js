@@ -379,10 +379,19 @@ async function finalizeOtpSignIn(params) {
     const shouldIssueHandoff = Boolean(callerOrigin) &&
         defaultDestination.origin !== callerOrigin &&
         (0, environmentSafety_js_1.isAllowedAppOrigin)(defaultDestination.origin);
+    const profileComplete = profile.exists ? profile.data()?.profileComplete !== false : false;
+    const normalizedPhoneDigits = phoneNumber ? phoneNumber.replace(/\D/g, "").slice(-10) : "";
+    const existingVerifiedPhones = Array.isArray(profile.data()?.verifiedPhones)
+        ? profile.data().verifiedPhones.filter((value) => typeof value === "string")
+        : [];
+    const nextVerifiedPhones = normalizedPhoneDigits && /^[6-9]\d{9}$/.test(normalizedPhoneDigits)
+        ? Array.from(new Set([...existingVerifiedPhones, normalizedPhoneDigits])).slice(-10)
+        : null;
     const [, token, handoff] = await Promise.all([
         userRef.set({
             ...(email ? { email, emailVerified: true } : {}),
             ...(phoneNumber ? { mobileNumber: phoneNumber } : {}),
+            ...(nextVerifiedPhones ? { verifiedPhones: nextVerifiedPhones } : {}),
             displayName: fallbackDisplayName,
             photoURL: account.photoURL ?? null,
             status: "active",
@@ -412,7 +421,7 @@ async function finalizeOtpSignIn(params) {
                 authorizedApps,
                 role: userRole,
                 roles: userRoles,
-                profileComplete: profile.exists ? profile.data()?.profileComplete !== false : false,
+                profileComplete,
                 targetApp: defaultDestination.app,
                 redirectPath: defaultDestination.path,
             })
@@ -421,6 +430,7 @@ async function finalizeOtpSignIn(params) {
     return {
         token,
         isNewUser,
+        profileComplete,
         role: userRole,
         roles: userRoles,
         destination: {

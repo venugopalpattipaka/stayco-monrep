@@ -49,13 +49,14 @@ function setCors(response: ResponseLike, origin: unknown) {
     response.setHeader("Access-Control-Allow-Origin", requestOrigin);
     response.setHeader("Vary", "Origin");
   }
-  response.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
+  response.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type, Cache-Control");
   response.setHeader("Access-Control-Allow-Methods", "DELETE, OPTIONS, POST");
 }
 
 function publicBaseUrl() {
   const value = process.env.R2_PUBLIC_BASE_URL?.trim().replace(/\/$/, "");
-  if (!value || !/^https:\/\//.test(value)) throw new Error("R2_PUBLIC_BASE_URL is not configured.");
+  if (!value || !/^https:\/\//.test(value))
+    throw new Error("R2_PUBLIC_BASE_URL is not configured.");
   return value;
 }
 
@@ -182,6 +183,7 @@ export const mediaUpload = onRequest(
         response.status(400).json({ error: "Images must be smaller than 10 MB." });
         return;
       }
+      const cacheControlHeader = "public, max-age=31536000, immutable";
       const uploadUrl = await getSignedUrl(
         client,
         new PutObjectCommand({
@@ -189,6 +191,7 @@ export const mediaUpload = onRequest(
           Key: key,
           ContentType: contentType,
           ContentLength: size,
+          CacheControl: cacheControlHeader,
         }),
         { expiresIn: 600 },
       );
@@ -196,7 +199,10 @@ export const mediaUpload = onRequest(
         uploadUrl,
         path: key,
         url: publicObjectUrl(key),
-        headers: { "Content-Type": contentType },
+        headers: {
+          "Content-Type": contentType,
+          "Cache-Control": cacheControlHeader,
+        },
       });
     } catch (error) {
       console.error("R2 media gateway failed", error);
