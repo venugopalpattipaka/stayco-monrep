@@ -267,7 +267,7 @@ export function BookingDetailsPage() {
   const [booking, setBooking] = useState<BookingView | null | undefined>(undefined);
   const [clientProperty, setClientProperty] = useState<BookingProperty | null>(null);
   const [authoritativeProperty, setAuthoritativeProperty] = useState<BookingProperty | null>(null);
-  const property: BookingProperty | null =
+  const mergedProperty: BookingProperty | null =
     clientProperty || authoritativeProperty
       ? {
           ...(clientProperty ?? {}),
@@ -278,6 +278,14 @@ export function BookingDetailsPage() {
           },
         }
       : null;
+  const property: BookingProperty | null = mergedProperty
+    ? {
+        ...mergedProperty,
+        images: normalizePropertyImages(authoritativeProperty?.images, clientProperty?.images),
+        latitude: toFiniteNumber(mergedProperty.latitude),
+        longitude: toFiniteNumber(mergedProperty.longitude),
+      }
+    : null;
   const [paymentRecord, setPaymentRecord] = useState<PaymentRecord | null>(null);
   const [refundRecord, setRefundRecord] = useState<RefundRecord | null>(null);
   const [backendEvents, setBackendEvents] = useState<TimelineEvent[]>([]);
@@ -565,7 +573,17 @@ export function BookingDetailsPage() {
 
   const bookingRef = booking.bookingReference || booking.id;
   const status = bookingStatus(booking.status);
-  const effectivePaymentStatus = paymentRecord?.status ?? booking.paymentStatus ?? "pending";
+  const rawPaymentStatus = paymentRecord?.status ?? booking.paymentStatus ?? "pending";
+  const effectivePaymentStatus =
+    rawPaymentStatus !== "paid" &&
+    rawPaymentStatus !== "failed" &&
+    !["refunded", "refund_pending", "partially_refunded"].includes(rawPaymentStatus) &&
+    (booking.status === "confirmed" ||
+      booking.status === "completed" ||
+      Boolean(booking.razorpayPaymentId) ||
+      Boolean(paymentRecord?.razorpayPaymentId))
+      ? "paid"
+      : rawPaymentStatus;
   const isInvoiceAvailable = Boolean(
     booking &&
     (booking.status === "confirmed" ||
@@ -1327,6 +1345,31 @@ export function BookingDetailsPage() {
                           <span>{fullAddress || location}</span>
                         </p>
                       ) : null}
+                      {hasCoords ? (
+                        <p className="mt-1 flex items-start gap-1.5 text-xs sm:text-sm text-slate-600">
+                          <MapPin
+                            className="mt-0.5 h-4 w-4 shrink-0 text-amber-600"
+                            aria-hidden="true"
+                          />
+                          <span>
+                            <strong className="font-semibold text-slate-800">GPS Coordinates:</strong>{" "}
+                            {property!.latitude}, {property!.longitude}
+                            {directionsUrl ? (
+                              <>
+                                {" · "}
+                                <a
+                                  href={directionsUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="booking-print-hide font-semibold text-[#1b2e4b] underline"
+                                >
+                                  View on map
+                                </a>
+                              </>
+                            ) : null}
+                          </span>
+                        </p>
+                      ) : null}
                       {property?.slug ? (
                         <div className="booking-print-hide mt-2.5 flex flex-wrap items-center gap-4">
                           {isHostPortal && isMultiDomainRoutingEnabled() ? (
@@ -1893,14 +1936,7 @@ export function BookingDetailsPage() {
                               aria-hidden="true"
                             />
                             <span>
-                              {hasCoords ? (
-                                <>
-                                  <strong>GPS Coordinates:</strong> N {property!.latitude}, E{" "}
-                                  {property!.longitude}
-                                </>
-                              ) : (
-                                "Get directions on Google Maps"
-                              )}
+                              Get directions on Google Maps
                             </span>
                           </a>
                         </p>
@@ -2627,4 +2663,29 @@ function bookingStatus(status: string) {
       className: "border-white/25 bg-white/10 text-white",
     }
   );
+}
+
+function toFiniteNumber(value: unknown): number | undefined {
+  if (value === null || value === undefined || value === "") return undefined;
+  const n = Number(value);
+  return Number.isFinite(n) ? n : undefined;
+}
+
+function normalizePropertyImages(...sources: Array<unknown>): string[] {
+  for (const source of sources) {
+    if (!Array.isArray(source)) continue;
+    const urls = source
+      .map((item): string => {
+        if (typeof item === "string") return item;
+        if (item && typeof item === "object") {
+          const o = item as { url?: unknown; src?: unknown; downloadURL?: unknown };
+          const v = o.url ?? o.src ?? o.downloadURL;
+          return typeof v === "string" ? v : "";
+        }
+        return "";
+      })
+      .filter((u) => u.trim().length > 0);
+    if (urls.length) return urls;
+  }
+  return [];
 }
