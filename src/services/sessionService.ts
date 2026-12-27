@@ -14,7 +14,7 @@ import type { UserRole } from "@/types/firestore";
 import { signInWithCustomToken, signOut } from "firebase/auth";
 import { httpsCallable } from "firebase/functions";
 import { clearSupervisorPropertyCache } from "@/services/propertyStaffService";
-import { clearLocalLoginSession } from "@/lib/localAuthCache";
+import { clearLocalLoginSession, clearProfileWelcomeDismissal } from "@/lib/localAuthCache";
 import { clearAccountVerifiedPhones } from "@/lib/verifiedPhones";
 
 export type SeededCallbackSession = {
@@ -126,6 +126,7 @@ export type ExchangedHandoffResult = {
   targetApp: AppKey;
   role: UserRole;
   roles: UserRole[];
+  profileComplete: boolean;
 };
 
 const inFlightHandoffExchanges = new Map<string, Promise<ExchangedHandoffResult>>();
@@ -222,11 +223,13 @@ export async function exchangeCrossDomainHandoff(handoff: string): Promise<Excha
       }
     }
 
+    clearProfileWelcomeDismissal(result.data.uid);
     return {
       redirectPath: sanitizeRedirectPath(result.data.redirectPath) || "/",
       targetApp: result.data.targetApp,
       role: result.data.role,
       roles: result.data.roles,
+      profileComplete: result.data.profileComplete !== false,
     };
   })().catch((err) => {
     inFlightHandoffExchanges.delete(handoff);

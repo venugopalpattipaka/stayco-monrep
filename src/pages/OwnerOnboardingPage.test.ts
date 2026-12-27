@@ -16,7 +16,8 @@ vi.mock("@/services/ownerService", () => ({
       status: "pending",
       propertyProfile: {
         name: "Test stay",
-        description: "A test property",
+        description:
+          "Peaceful private farmstay with shaded gardens, veranda seating, and modern family amenities.",
         basePrice: "900",
         latitude: 17.98,
         longitude: 79.6,

@@ -1,5 +1,6 @@
 import { firebaseAuth, firestore, isFirebaseConfigured } from "@/lib/firebase";
 import { ownerApplicationSchema, ownerPropertySchema } from "@/services/validation";
+import { validateIndiaCoordinates } from "../../functions/src/domain/indiaLocation";
 import type { OwnerPropertyDraft } from "@/types/firestore";
 import {
   addDoc,
@@ -262,6 +263,10 @@ export async function submitOwnerProperty(
         return issue.message;
       });
 
+  if (draft.latitude != null || draft.longitude != null) {
+    const coordCheck = validateIndiaCoordinates(draft.latitude, draft.longitude);
+    if (!coordCheck.valid) validationMessages.push(coordCheck.message);
+  }
   if (!draft.images.length) validationMessages.push("Add at least one image before submitting.");
   if (validationMessages.length)
     throw new Error(`Please fix the following: ${[...new Set(validationMessages)].join(" ")}`);

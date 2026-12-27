@@ -202,12 +202,19 @@ export class IndividualBookingService {
       couponCode?: string;
       selectedAddOns?: z.infer<typeof selectedAddOnsSchema>;
     },
+    preloaded?: {
+      propertyDoc: FirebaseFirestore.DocumentSnapshot;
+      typeDoc: FirebaseFirestore.DocumentSnapshot;
+      unitDoc: FirebaseFirestore.DocumentSnapshot;
+    },
   ) {
-    const [propertyDocInit, typeDocInit, unitDocInit] = await Promise.all([
-      tx.get(this.db.doc(`properties/${input.propertyId}`)),
-      tx.get(this.db.doc(`unitTypes/${input.unitTypeId}`)),
-      tx.get(this.db.doc(`propertyUnits/${input.unitId}`)),
-    ]);
+    const [propertyDocInit, typeDocInit, unitDocInit] = preloaded
+      ? [preloaded.propertyDoc, preloaded.typeDoc, preloaded.unitDoc]
+      : await Promise.all([
+          tx.get(this.db.doc(`properties/${input.propertyId}`)),
+          tx.get(this.db.doc(`unitTypes/${input.unitTypeId}`)),
+          tx.get(this.db.doc(`propertyUnits/${input.unitId}`)),
+        ]);
     let propertyDoc = propertyDocInit;
     let typeDoc = typeDocInit;
     let unitDoc = unitDocInit;
@@ -665,7 +672,12 @@ export class IndividualBookingService {
     let freshClaimAmountPaise: number | null = null;
     let existingReadyOrder: { orderId: string; amount: number } | undefined;
     await this.db.runTransaction(async (tx) => {
-      const existing = await tx.get(ref);
+      const [existing, propertyDoc, typeDoc, unitDoc] = await Promise.all([
+        tx.get(ref),
+        tx.get(this.db.doc(`properties/${input.propertyId}`)),
+        tx.get(this.db.doc(`unitTypes/${input.unitTypeId}`)),
+        tx.get(this.db.doc(`propertyUnits/${input.unitId}`)),
+      ]);
       if (existing.exists) {
         if (
           existing.get("guestId") !== this.actor.uid ||
@@ -732,7 +744,7 @@ export class IndividualBookingService {
         }
         return;
       }
-      const quote = await this.quote(tx, input);
+      const quote = await this.quote(tx, input, { propertyDoc, typeDoc, unitDoc });
       const resolvedPropertyId = quote.propertyId;
       let snapshotPhone = quote.propertyContact.phone;
       let snapshotEmail = quote.propertyContact.email;

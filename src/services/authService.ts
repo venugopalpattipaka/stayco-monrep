@@ -14,6 +14,7 @@ import {
   signInWithPhoneNumber,
   signOut,
   updateProfile,
+  verifyBeforeUpdateEmail,
   type User,
 } from "firebase/auth";
 import { doc, getDoc, serverTimestamp, setDoc } from "firebase/firestore";
@@ -160,6 +161,12 @@ export function readableAuthError(error: unknown) {
     "auth/invalid-api-key":
       "The sign-in service configuration is invalid. Please contact StayCo support.",
     "auth/too-many-requests": "Too many attempts. Please wait and try again.",
+    "auth/requires-recent-login":
+      "For security, please sign out and sign in again before changing your email address.",
+    "auth/expired-action-code":
+      "That verification link has expired. Request a new verification email and try again.",
+    "auth/invalid-action-code":
+      "That verification link is invalid or was already used. Request a new verification email.",
     "permission-denied":
       "Your account profile update was blocked by security rules. Please refresh and sign in again.",
   };
@@ -391,7 +398,20 @@ export async function verifyEmailOtp(email: string, code: string, routing?: OtpR
   const user = canDeferLocalSignIn
     ? (firebaseAuth!.currentUser as User)
     : (await signInWithCustomToken(firebaseAuth!, result.data.token)).user;
-  const profileComplete = result.data.profileComplete ?? !result.data.isNewUser;
+  let profileComplete: boolean;
+  let hydratedDoc: Record<string, unknown> | undefined;
+  if (typeof result.data.profileComplete === "boolean") {
+    profileComplete = result.data.profileComplete;
+  } else if (!canDeferLocalSignIn && user?.uid && firestore) {
+    const snap = await Promise.resolve(getDoc(doc(firestore, "users", user.uid))).catch(() => null);
+    hydratedDoc =
+      snap && typeof snap.exists === "function" && snap.exists()
+        ? (snap.data() as Record<string, unknown>)
+        : undefined;
+    profileComplete = hydratedDoc ? hydratedDoc.profileComplete !== false : !result.data.isNewUser;
+  } else {
+    profileComplete = !result.data.isNewUser;
+  }
   if (!canDeferLocalSignIn && user?.uid) {
     const resolvedRoles = (
       Array.isArray(result.data.roles)
@@ -405,8 +425,21 @@ export async function verifyEmailOtp(email: string, code: string, routing?: OtpR
       roles: resolvedRoles,
       profileComplete,
       isNewUser: result.data.isNewUser,
+      ...(Array.isArray(hydratedDoc?.verifiedPhones)
+        ? {
+            verifiedPhones: (hydratedDoc!.verifiedPhones as unknown[]).filter(
+              (v): v is string => typeof v === "string",
+            ),
+          }
+        : {}),
       profileData: {
-        displayName: user.displayName ?? email.trim().split("@")[0] ?? "Guest",
+        displayName:
+          (typeof hydratedDoc?.displayName === "string" ? hydratedDoc.displayName : undefined) ??
+          user.displayName ??
+          email.trim().split("@")[0] ??
+          "Guest",
+        mobileNumber:
+          typeof hydratedDoc?.mobileNumber === "string" ? hydratedDoc.mobileNumber : undefined,
         profileComplete,
       },
     });
@@ -660,7 +693,24 @@ export async function confirmPhoneSignUp(
     markPhoneVerified(targetPhone, { skipFirestoreSync: true });
     if (!canDeferLocalSignIn && user?.uid) {
       const normalizedPhone = normalizeIndianMobile(targetPhone);
-      const profileComplete = result.data.profileComplete ?? !result.data.isNewUser;
+      let profileComplete: boolean;
+      let hydratedDoc: Record<string, unknown> | undefined;
+      if (typeof result.data.profileComplete === "boolean") {
+        profileComplete = result.data.profileComplete;
+      } else if (firestore) {
+        const snap = await Promise.resolve(getDoc(doc(firestore, "users", user.uid))).catch(
+          () => null,
+        );
+        hydratedDoc =
+          snap && typeof snap.exists === "function" && snap.exists()
+            ? (snap.data() as Record<string, unknown>)
+            : undefined;
+        profileComplete = hydratedDoc
+          ? hydratedDoc.profileComplete !== false
+          : !result.data.isNewUser;
+      } else {
+        profileComplete = !result.data.isNewUser;
+      }
       const resolvedRoles = (
         Array.isArray(result.data.roles)
           ? result.data.roles
@@ -675,6 +725,8 @@ export async function confirmPhoneSignUp(
         isNewUser: result.data.isNewUser,
         ...(normalizedPhone ? { verifiedPhones: [normalizedPhone] } : {}),
         profileData: {
+          displayName:
+            typeof hydratedDoc?.displayName === "string" ? hydratedDoc.displayName : undefined,
           mobileNumber: targetPhone,
           profileComplete,
           ...(normalizedPhone ? { verifiedPhones: [normalizedPhone] } : {}),
@@ -706,10 +758,72 @@ export async function resetPassword(email: string) {
   required();
   await sendPasswordResetEmail(firebaseAuth!, email);
 }
+const EMAIL_VERIFICATION_COOLDOWN_MS = 60_000;
+let lastVerificationEmailSentAtMs = 0;
+
+export function getVerificationCooldownRemainingSec(): number {
+  const remaining = EMAIL_VERIFICATION_COOLDOWN_MS - (Date.now() - lastVerificationEmailSentAtMs);
+  return remaining > 0 ? Math.ceil(remaining / 1000) : 0;
+}
+
 export async function sendVerification() {
   required();
-  if (!firebaseAuth!.currentUser) throw new Error("Sign in before requesting verification.");
-  await sendEmailVerification(firebaseAuth!.currentUser);
+  const user = firebaseAuth!.currentUser;
+  if (!user) throw new Error("Sign in before requesting verification.");
+  if (!user.email) throw new Error("Add an email address before requesting verification.");
+  if (user.emailVerified) {
+    throw new Error("Your email address is already verified.");
+  }
+  const cooldown = getVerificationCooldownRemainingSec();
+  if (cooldown > 0) {
+    throw new Error(`Please wait ${cooldown}s before requesting another verification email.`);
+  }
+  await sendEmailVerification(user);
+  lastVerificationEmailSentAtMs = Date.now();
+}
+
+export async function requestEmailChangeVerification(newEmail: string) {
+  required();
+  const user = firebaseAuth!.currentUser;
+  if (!user) throw new Error("Sign in before updating your email address.");
+  const trimmed = newEmail.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+    throw new Error("Enter a valid email address.");
+  }
+  if (user.email && user.email.trim().toLowerCase() === trimmed) {
+    throw new Error("Enter a different email address than your current one.");
+  }
+  const cooldown = getVerificationCooldownRemainingSec();
+  if (cooldown > 0) {
+    throw new Error(`Please wait ${cooldown}s before requesting another verification email.`);
+  }
+  await verifyBeforeUpdateEmail(user, trimmed);
+  lastVerificationEmailSentAtMs = Date.now();
+}
+
+export async function refreshEmailVerificationStatus(): Promise<{
+  email: string;
+  emailVerified: boolean;
+}> {
+  required();
+  const user = firebaseAuth!.currentUser;
+  if (!user) throw new Error("Sign in before checking verification status.");
+  await user.reload();
+  await user.getIdToken(true);
+  if (firebaseFunctions) {
+    const result = await httpsCallable<
+      Record<string, never>,
+      { email: string; emailVerified: boolean }
+    >(
+      firebaseFunctions,
+      "syncEmailVerificationStatus",
+    )({});
+    return result.data;
+  }
+  return {
+    email: user.email ?? "",
+    emailVerified: Boolean(user.email) && user.emailVerified === true,
+  };
 }
 export async function signOutUser() {
   required();
@@ -765,19 +879,53 @@ export async function saveProfile(profile: ProfileDetails) {
   required();
   const user = firebaseAuth!.currentUser;
   if (!user) throw new Error("Sign in before editing your profile.");
-  const verifiedList = getAllKnownVerifiedPhones(profile.mobileNumber);
+  const verifiedList = getAllKnownVerifiedPhones(profile.mobileNumber).slice(-10);
   if (profile.mobileNumber) {
     markPhoneVerified(profile.mobileNumber, { skipFirestoreSync: true });
   }
   await updateProfile(user, { displayName: profile.displayName });
-  await setDoc(
-    doc(firestore!, "users", user.uid),
-    {
-      ...profile,
-      ...(verifiedList.length ? { verifiedPhones: verifiedList } : {}),
-      profileComplete: true,
-      updatedAt: serverTimestamp(),
-    },
-    { merge: true },
-  );
+  const userRef = doc(firestore!, "users", user.uid);
+  const existing = await getDoc(userRef).catch(() => null);
+  const corePayload = {
+    displayName: profile.displayName.trim(),
+    dateOfBirth: profile.dateOfBirth,
+    mobileNumber: profile.mobileNumber.trim(),
+    alternateMobileNumber: profile.alternateMobileNumber.trim(),
+    preferredContactMethod: profile.preferredContactMethod,
+    interests: profile.interests,
+    profileComplete: true,
+    updatedAt: serverTimestamp(),
+  };
+  const payload = {
+    ...corePayload,
+    ...(verifiedList.length ? { verifiedPhones: verifiedList } : {}),
+  };
+
+  if (existing && !existing.exists()) {
+    await setDoc(userRef, {
+      email: user.email ?? "",
+      photoURL: user.photoURL ?? null,
+      role: "guest",
+      ...payload,
+      createdAt: serverTimestamp(),
+    });
+    clearLocalLoginSession();
+    return;
+  }
+
+  try {
+    await setDoc(userRef, payload, { merge: true });
+    clearLocalLoginSession();
+  } catch (error) {
+    const code =
+      error && typeof error === "object" && "code" in error
+        ? String((error as { code: unknown }).code)
+        : "";
+    if (code === "permission-denied" && verifiedList.length > 0) {
+      await setDoc(userRef, corePayload, { merge: true });
+      clearLocalLoginSession();
+      return;
+    }
+    throw error;
+  }
 }

@@ -7,7 +7,14 @@ import { useAuth } from "@/features/auth/AuthProvider";
 import { useHostWorkspace } from "@/features/auth/useHostWorkspace";
 import { adminNavigation } from "@/lib/adminNavigation";
 import { hasStaffPermission, isStaffRole } from "@/lib/roles";
-import { readableAuthError, getProfileDetails, saveProfile } from "@/services/authService";
+import {
+  getProfileDetails,
+  readableAuthError,
+  refreshEmailVerificationStatus,
+  requestEmailChangeVerification,
+  saveProfile,
+  sendVerification,
+} from "@/services/authService";
 import { profileSchema } from "@/services/validation";
 import { useEffect, useRef, useState } from "react";
 import { NavLink, useNavigate, useSearchParams } from "react-router-dom";
@@ -48,7 +55,30 @@ export function AccountProfilePage() {
   const [interests, setInterests] = useState<string[]>(profileData?.interests ?? []);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
+  const [emailVerifiedState, setEmailVerifiedState] = useState(
+    Boolean(user?.email && user?.emailVerified),
+  );
+  const [displayedEmail, setDisplayedEmail] = useState(user?.email ?? "");
+  const [verificationBusy, setVerificationBusy] = useState(false);
+  const [verificationNotice, setVerificationNotice] = useState("");
+  const [verificationError, setVerificationError] = useState("");
+  const [resendCooldownSec, setResendCooldownSec] = useState(0);
+  const [editingEmail, setEditingEmail] = useState(false);
+  const [nextEmailInput, setNextEmailInput] = useState("");
   const hydratedProfileRef = useRef(false);
+
+  useEffect(() => {
+    setDisplayedEmail(user?.email ?? "");
+    setEmailVerifiedState(Boolean(user?.email && user?.emailVerified));
+  }, [user?.email, user?.emailVerified]);
+
+  useEffect(() => {
+    if (resendCooldownSec <= 0) return;
+    const timer = window.setInterval(() => {
+      setResendCooldownSec((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [resendCooldownSec]);
 
   useEffect(() => {
     if (!profileData || hydratedProfileRef.current) return;
@@ -178,12 +208,167 @@ export function AccountProfilePage() {
           <h2 className="text-lg font-semibold text-[var(--color-navy)]">Contact details</h2>
           <div className="mt-4 grid gap-4 sm:grid-cols-2">
             <FormField id="profile-email" label="Email address">
-              <input
-                id="profile-email"
-                value={user.email ?? ""}
-                disabled
-                className="w-full rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 text-sm text-[var(--color-muted-text)]"
-              />
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <input
+                    id="profile-email"
+                    value={displayedEmail}
+                    disabled
+                    placeholder="No email linked"
+                    className="min-w-0 flex-1 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] px-4 py-3 text-sm text-[var(--color-muted-text)]"
+                  />
+                  {displayedEmail ? (
+                    <span
+                      data-testid="email-verification-badge"
+                      className={`inline-flex shrink-0 items-center rounded-full px-2.5 py-1 text-xs font-semibold ${
+                        emailVerifiedState
+                          ? "bg-emerald-50 text-emerald-800 border border-emerald-200"
+                          : "bg-amber-50 text-amber-800 border border-amber-200"
+                      }`}
+                    >
+                      {emailVerifiedState ? "Verified" : "Not verified"}
+                    </span>
+                  ) : null}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  {displayedEmail && !emailVerifiedState ? (
+                    <>
+                      <button
+                        type="button"
+                        disabled={verificationBusy || resendCooldownSec > 0}
+                        onClick={async () => {
+                          setVerificationBusy(true);
+                          setVerificationError("");
+                          setVerificationNotice("");
+                          try {
+                            await sendVerification();
+                            setResendCooldownSec(60);
+                            const msg =
+                              "Verification email sent. Open the link in your inbox, then click Refresh status.";
+                            setVerificationNotice(msg);
+                            toast.success("Verification email sent!");
+                          } catch (reason) {
+                            const msg = readableAuthError(reason);
+                            setVerificationError(msg);
+                            toast.error(msg);
+                          } finally {
+                            setVerificationBusy(false);
+                          }
+                        }}
+                        className="rounded-lg bg-[#1b2e4b] px-3 py-1.5 font-semibold text-white transition hover:bg-[#243d64] disabled:cursor-not-allowed disabled:opacity-50"
+                      >
+                        {resendCooldownSec > 0
+                          ? `Resend in ${resendCooldownSec}s`
+                          : verificationNotice
+                            ? "Resend verification email"
+                            : "Verify email"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={verificationBusy}
+                        onClick={async () => {
+                          setVerificationBusy(true);
+                          setVerificationError("");
+                          try {
+                            const synced = await refreshEmailVerificationStatus();
+                            setDisplayedEmail(synced.email);
+                            setEmailVerifiedState(synced.emailVerified);
+                            await refreshProfileCompletion();
+                            if (synced.emailVerified) {
+                              setVerificationNotice("Your email address is now verified.");
+                              toast.success("Email verified!");
+                            } else {
+                              setVerificationNotice(
+                                "Email is not verified yet. Open the verification link in your inbox and try again.",
+                              );
+                            }
+                          } catch (reason) {
+                            const msg = readableAuthError(reason);
+                            setVerificationError(msg);
+                            toast.error(msg);
+                          } finally {
+                            setVerificationBusy(false);
+                          }
+                        }}
+                        className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+                      >
+                        Refresh status
+                      </button>
+                    </>
+                  ) : null}
+
+                  <button
+                    type="button"
+                    disabled={verificationBusy}
+                    onClick={() => {
+                      setEditingEmail((open) => !open);
+                      setNextEmailInput("");
+                      setVerificationError("");
+                    }}
+                    className="font-semibold text-[#1b2e4b] underline underline-offset-2 hover:text-[#243d64]"
+                  >
+                    {editingEmail ? "Cancel email change" : displayedEmail ? "Change email" : "Add & verify email"}
+                  </button>
+                </div>
+
+                {editingEmail ? (
+                  <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 space-y-2">
+                    <label htmlFor="profile-new-email" className="block text-xs font-semibold text-slate-700">
+                      New email address
+                    </label>
+                    <div className="flex flex-wrap gap-2">
+                      <input
+                        id="profile-new-email"
+                        type="email"
+                        value={nextEmailInput}
+                        onChange={(event) => setNextEmailInput(event.target.value)}
+                        placeholder="you@example.com"
+                        className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-900 outline-none focus:border-[#1b2e4b]"
+                      />
+                      <button
+                        type="button"
+                        disabled={verificationBusy || !nextEmailInput.trim() || resendCooldownSec > 0}
+                        onClick={async () => {
+                          setVerificationBusy(true);
+                          setVerificationError("");
+                          setVerificationNotice("");
+                          try {
+                            await requestEmailChangeVerification(nextEmailInput);
+                            setResendCooldownSec(60);
+                            setEditingEmail(false);
+                            setEmailVerifiedState(false);
+                            setVerificationNotice(
+                              `Verification link sent to ${nextEmailInput.trim()}. Your email will update once you confirm the link.`,
+                            );
+                            toast.success("Verification link sent to your new email!");
+                          } catch (reason) {
+                            const msg = readableAuthError(reason);
+                            setVerificationError(msg);
+                            toast.error(msg);
+                          } finally {
+                            setVerificationBusy(false);
+                          }
+                        }}
+                        className="rounded-lg bg-[#1b2e4b] px-3.5 py-2 text-xs font-semibold text-white disabled:opacity-50"
+                      >
+                        Send verification link
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+
+                {verificationNotice ? (
+                  <p role="status" className="text-xs font-medium text-emerald-700">
+                    {verificationNotice}
+                  </p>
+                ) : null}
+                {verificationError ? (
+                  <p role="alert" className="text-xs font-medium text-rose-700">
+                    {verificationError}
+                  </p>
+                ) : null}
+              </div>
             </FormField>
             <FormField id="profile-mobile" label="Mobile number (required)">
               <input
@@ -290,7 +475,9 @@ function ProfileWelcome({ userId }: { userId: string }) {
   const storageKey = `stayco:profile-welcome:${userId}`;
   useEffect(() => {
     try {
-      if (localStorage.getItem(storageKey)) return;
+      // Clear any legacy localStorage dismissal from older builds so logout/login resets properly.
+      localStorage.removeItem(storageKey);
+      if (sessionStorage.getItem(storageKey)) return;
     } catch {
       /* The prompt still works when browser storage is unavailable. */
     }
@@ -304,7 +491,7 @@ function ProfileWelcome({ userId }: { userId: string }) {
   }, [storageKey]);
   const dismiss = () => {
     try {
-      localStorage.setItem(storageKey, "seen");
+      sessionStorage.setItem(storageKey, "seen");
     } catch {
       /* Storage is optional. */
     }

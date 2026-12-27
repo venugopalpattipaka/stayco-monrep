@@ -50,14 +50,91 @@ function readablePropertySlug(value: Record<string, unknown>, fallback: string) 
 function normalizePropertySlug(value: string) {
   return value.toLowerCase().replace(/[^a-z0-9]/g, "");
 }
-function matches(property: Property, filters: SearchFilters) {
-  const displayedPrice = withCommission(property.pricePerNight, property.serviceFeePercent);
+function normalizeCategory(value: unknown): string {
+  return String(value ?? "")
+    .trim()
+    .toLowerCase();
+}
+
+function hasWeekendNight(checkIn: string, checkOut: string): boolean {
+  if (!checkIn || !checkOut || checkOut <= checkIn) return false;
+  for (
+    let cursor = new Date(`${checkIn}T00:00:00Z`), end = new Date(`${checkOut}T00:00:00Z`);
+    cursor < end;
+    cursor.setUTCDate(cursor.getUTCDate() + 1)
+  ) {
+    const day = cursor.getUTCDay();
+    if (day === 5 || day === 6 || day === 0) return true;
+  }
+  return false;
+}
+
+function effectivePropertyPrices(property: Property, filters: SearchFilters): number[] {
+  const weekendActive = hasWeekendNight(filters.checkIn, filters.checkOut);
+  const candidates: number[] = [];
+  if (property.units && property.units.length > 0) {
+    for (const unit of property.units) {
+      const base = withCommission(unit.pricePerNight, property.serviceFeePercent);
+      if (base > 0) candidates.push(base);
+      if (weekendActive && property.weekendPremium && property.weekendPremium > 0) {
+        candidates.push(Math.round(base * (1 + property.weekendPremium / 100)));
+      }
+    }
+  }
+  const basePropPrice = withCommission(property.pricePerNight, property.serviceFeePercent);
+  if (!candidates.length || basePropPrice > 0) {
+    candidates.push(basePropPrice);
+    if (weekendActive) {
+      if (property.weekendNightlyRate && property.weekendNightlyRate > 0) {
+        candidates.push(withCommission(property.weekendNightlyRate, property.serviceFeePercent));
+      } else if (property.weekendPremium && property.weekendPremium > 0) {
+        candidates.push(Math.round(basePropPrice * (1 + property.weekendPremium / 100)));
+      }
+    }
+  }
+  return candidates;
+}
+
+function matchesUnitOrPropertyCriteria(property: Property, filters: SearchFilters): boolean {
+  const weekendActive = hasWeekendNight(filters.checkIn, filters.checkOut);
+  const priceMatches = (price: number) =>
+    (filters.minPrice === null || price >= filters.minPrice) &&
+    (filters.maxPrice === null || price <= filters.maxPrice);
+
+  if (property.units && property.units.length > 0) {
+    // At least one bookable unit must satisfy bathrooms, bedrooms, and price range
+    // (never sum bathrooms from separate independent units together).
+    return property.units.some((unit) => {
+      const unitBathrooms = Number(unit.bathrooms ?? property.bathrooms ?? 0);
+      const unitBedrooms = Number(unit.bedrooms ?? property.bedrooms ?? 0);
+      const unitPrice = withCommission(unit.pricePerNight, property.serviceFeePercent);
+      const weekendUnitPrice =
+        weekendActive && property.weekendPremium && property.weekendPremium > 0
+          ? Math.round(unitPrice * (1 + property.weekendPremium / 100))
+          : unitPrice;
+      const unitMatchesPrice = priceMatches(unitPrice) || priceMatches(weekendUnitPrice);
+      const unitMatchesBathrooms =
+        !filters.bathrooms || (Number.isFinite(unitBathrooms) && unitBathrooms >= filters.bathrooms);
+      const unitMatchesBedrooms =
+        !filters.bedrooms || (Number.isFinite(unitBedrooms) && unitBedrooms >= filters.bedrooms);
+      return unitMatchesPrice && unitMatchesBathrooms && unitMatchesBedrooms;
+    });
+  }
+
+  const prices = effectivePropertyPrices(property, filters);
+  const matchesPrice = prices.some(priceMatches);
+  const matchesBathrooms =
+    !filters.bathrooms || Number(property.bathrooms ?? 0) >= filters.bathrooms;
+  const matchesBedrooms = !filters.bedrooms || Number(property.bedrooms ?? 0) >= filters.bedrooms;
+  return matchesPrice && matchesBathrooms && matchesBedrooms;
+}
+
+export function matchesSearchFilters(property: Property, filters: SearchFilters) {
   return (
     (!filters.guests || property.guests >= filters.guests) &&
-    (!filters.types.length || filters.types.includes(property.type)) &&
-    (!filters.minPrice || displayedPrice >= filters.minPrice) &&
-    (!filters.maxPrice || displayedPrice <= filters.maxPrice) &&
-    (!filters.bedrooms || property.bedrooms >= filters.bedrooms) &&
+    (!filters.types.length ||
+      filters.types.some((t) => normalizeCategory(t) === normalizeCategory(property.type))) &&
+    matchesUnitOrPropertyCriteria(property, filters) &&
     (!filters.starRatings.length ||
       (property.starRating !== undefined &&
         filters.starRatings.includes(Math.round(property.starRating)))) &&
@@ -75,6 +152,7 @@ function matches(property: Property, filters: SearchFilters) {
     (!filters.instantBook || property.instantBook)
   );
 }
+const matches = matchesSearchFilters;
 function sort(items: Property[], sortBy: SearchFilters["sort"]) {
   return sortBy === "price-low"
     ? [...items].sort(
@@ -112,7 +190,12 @@ export function toProperty(
   id: string,
   value: OwnerPropertyDraft & Record<string, unknown>,
 ): Property {
-  const imageUrls = value.images?.map((image) => image.url) ?? [];
+  const rawImages = Array.isArray(value.images) ? value.images : [];
+  const coverEntry = rawImages.find((image) => image?.isCover);
+  const orderedImages = coverEntry
+    ? [coverEntry, ...rawImages.filter((image) => image !== coverEntry)]
+    : rawImages;
+  const imageUrls = orderedImages.map((image) => image.url).filter(Boolean);
   const addressDetails =
     value.addressDetails && typeof value.addressDetails === "object"
       ? (value.addressDetails as Record<string, unknown>)
@@ -153,7 +236,10 @@ export function toProperty(
     : undefined;
   const unitCapacity =
     units?.reduce((total, unit) => total + unit.maxGuests * unit.quantity, 0) ?? 0;
-  const basePrice = Number(value.basePrice ?? 0);
+  const rawBasePrice = Number(value.basePrice ?? 0);
+  const minUnitPrice =
+    units && units.length > 0 ? Math.min(...units.map((unit) => unit.pricePerNight)) : 0;
+  const basePrice = rawBasePrice > 0 ? rawBasePrice : minUnitPrice;
   const configuredWeekendRate =
     typeof value.weekendNightlyRate === "number"
       ? value.weekendNightlyRate
@@ -249,23 +335,43 @@ async function filterAvailable(
   const liveItems = cityFiltered.filter(
     (property) => property.individualUnitBookingEnabled === true || property.inventoryVersion === 2,
   );
-  const [availability, liveResult] = await Promise.all([
+  const fetchLiveAvailableIds = async (): Promise<Set<string> | null> => {
+    if (!liveItems.length) return null;
+    const availableSet = new Set<string>();
+    const batches: string[][] = [];
+    for (let i = 0; i < liveItems.length; i += 30) {
+      batches.push(liveItems.slice(i, i + 30).map((p) => p.id));
+    }
+    const results = await Promise.all(
+      batches.map((batch) =>
+        Promise.race([
+          listAvailableProperties({
+            propertyIds: batch,
+            checkIn: filters.checkIn,
+            checkOut: filters.checkOut,
+            guests: Math.max(1, filters.guests ?? 1),
+            minBathrooms: filters.bathrooms,
+            minBedrooms: filters.bedrooms,
+            minPrice: filters.minPrice,
+            maxPrice: filters.maxPrice,
+          }),
+          new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 10_000)),
+        ]).catch(() => null),
+      ),
+    );
+    if (results.some((res) => res === null)) return null;
+    for (const res of results) {
+      res?.propertyIds.forEach((id) => availableSet.add(id));
+    }
+    return availableSet;
+  };
+  const [availability, liveAvailableIds] = await Promise.all([
     getPropertiesAvailability(
       cityFiltered.map((property) => property.id),
       filters.checkIn,
       filters.checkOut,
     ),
-    liveItems.length
-      ? Promise.race([
-          listAvailableProperties({
-            propertyIds: liveItems.map((property) => property.id),
-            checkIn: filters.checkIn,
-            checkOut: filters.checkOut,
-            guests: Math.max(1, filters.guests ?? 1),
-          }),
-          new Promise<null>((resolve) => window.setTimeout(() => resolve(null), 4000)),
-        ]).catch(() => null)
-      : Promise.resolve(null),
+    fetchLiveAvailableIds(),
   ]);
 
   const available: Property[] = [];
@@ -283,9 +389,9 @@ async function filterAvailable(
       continue;
     }
 
-    // For individual unit inventory, if live search responded with available IDs, respect it
-    if (liveResult?.propertyIds && liveItems.some((item) => item.id === property.id)) {
-      if (!liveResult.propertyIds.includes(property.id)) {
+    // For individual unit inventory, enforce authoritative live availability & unit-level filters
+    if (liveAvailableIds !== null && liveItems.some((item) => item.id === property.id)) {
+      if (!liveAvailableIds.has(property.id)) {
         blocked.push(property);
         continue;
       }
@@ -338,34 +444,56 @@ function cachePropertyResult(slugKey: string, prop: Property | null): Property |
 export const firestorePropertyRepository: PropertyRepository = {
   async search(filters, cursor) {
     if (!firestore) return { items: [], cursor: null };
-    const constraints: QueryConstraint[] = [
-      where("status", "==", "published"),
-      where("approvalStatus", "==", "approved"),
-      orderBy("publishedAt", "desc"),
-      limit(24),
-    ];
-    if (cursor) constraints.push(startAfter(cursor));
-    const [result, serviceCities] = await Promise.all([
-      getDocs(query(collection(firestore, "properties"), ...constraints)),
-      getEnabledServiceCities().catch(() => fallbackServiceCities),
-    ]);
-    const candidates = sort(
-      result.docs
-        .map((item) => {
-          const prop = toProperty(
-            item.id,
-            item.data() as OwnerPropertyDraft & Record<string, unknown>,
-          );
-          cachePropertyResult(prop.slug, prop);
-          return prop;
-        })
-        .filter((property) => matches(property, filters)),
-      filters.sort,
+    const hasActiveFilters = Boolean(
+      filters.destination.trim() ||
+        filters.types.length ||
+        filters.minPrice !== null ||
+        filters.maxPrice !== null ||
+        filters.bedrooms !== null ||
+        filters.bathrooms !== null ||
+        filters.starRatings.length ||
+        filters.reviewScores.length ||
+        filters.amenities.length ||
+        filters.instantBook ||
+        (filters.checkIn && filters.checkOut),
     );
+    const pageSize = hasActiveFilters ? 50 : 24;
+    const maxPages = hasActiveFilters ? 6 : 1;
+    const serviceCities = await getEnabledServiceCities().catch(() => fallbackServiceCities);
+
+    const collectedCandidates: Property[] = [];
+    let currentCursor = cursor;
+    let hasMoreDocs = false;
+
+    for (let page = 0; page < maxPages; page += 1) {
+      const constraints: QueryConstraint[] = [
+        where("status", "==", "published"),
+        where("approvalStatus", "==", "approved"),
+        orderBy("publishedAt", "desc"),
+        limit(pageSize),
+      ];
+      if (currentCursor) constraints.push(startAfter(currentCursor));
+      const result = await getDocs(query(collection(firestore, "properties"), ...constraints));
+      for (const item of result.docs) {
+        const prop = toProperty(
+          item.id,
+          item.data() as OwnerPropertyDraft & Record<string, unknown>,
+        );
+        cachePropertyResult(prop.slug, prop);
+        if (matches(prop, filters)) {
+          collectedCandidates.push(prop);
+        }
+      }
+      hasMoreDocs = result.docs.length >= pageSize;
+      currentCursor = hasMoreDocs ? (result.docs[result.docs.length - 1] ?? undefined) : undefined;
+      if (!hasMoreDocs || collectedCandidates.length >= 24) break;
+    }
+
+    const candidates = sort(collectedCandidates, filters.sort);
     const { items, blocked } = await filterAvailable(candidates, filters, serviceCities);
     return {
       items,
-      cursor: result.docs.length >= 24 ? (result.docs[result.docs.length - 1] ?? null) : null,
+      cursor: hasMoreDocs ? (currentCursor ?? null) : null,
       blockedCount: blocked.length,
       blockedProperties: blocked.map((p) => ({ id: p.id, title: p.title, location: p.location })),
     };

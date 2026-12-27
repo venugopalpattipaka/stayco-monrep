@@ -4,6 +4,7 @@ import {
   calculateAddOnUnitTotal,
   canonicalAddOnTitle,
   formatAddOnPricingLabel,
+  resolveEffectiveAddOnMaxQuantity,
   type AddOnCategory,
   type PropertyAddOn,
   type SelectedAddOnInput,
@@ -45,7 +46,7 @@ export function GuestAddOnsSelector({
   const qtyById = new Map(selected.map((s) => [s.addOnId, s.quantity]));
 
   const updateQuantity = (addOn: PropertyAddOn, nextQty: number) => {
-    const maxAllowed = addOn.maxQuantity ?? 5;
+    const maxAllowed = resolveEffectiveAddOnMaxQuantity(addOn);
     const clamped = Math.max(0, Math.min(maxAllowed, nextQty));
     const filtered = selected.filter((item) => item.addOnId !== addOn.id);
     if (clamped > 0) {
@@ -56,7 +57,8 @@ export function GuestAddOnsSelector({
   };
 
   const totalExtra = activeAddOns.reduce((sum, item) => {
-    const qty = qtyById.get(item.id) ?? 0;
+    const rawQty = qtyById.get(item.id) ?? 0;
+    const qty = Math.min(rawQty, resolveEffectiveAddOnMaxQuantity(item));
     if (!qty) return sum;
     return sum + calculateAddOnUnitTotal(item, qty, { nights, guests });
   }, 0);
@@ -96,9 +98,9 @@ export function GuestAddOnsSelector({
 
       <div className="mt-3 space-y-2.5">
         {activeAddOns.map((item) => {
-          const qty = qtyById.get(item.id) ?? 0;
+          const maxQty = resolveEffectiveAddOnMaxQuantity(item);
+          const qty = Math.min(qtyById.get(item.id) ?? 0, maxQty);
           const isSelected = qty > 0;
-          const maxQty = item.maxQuantity ?? 5;
           const lineAmount = isSelected
             ? calculateAddOnUnitTotal(item, qty, { nights, guests })
             : calculateAddOnUnitTotal(item, 1, { nights, guests });
@@ -132,6 +134,9 @@ export function GuestAddOnsSelector({
                     <span className="text-slate-500">
                       {formatAddOnPricingLabel(item.pricingType)}
                     </span>
+                    {maxQty > 1 ? (
+                      <span className="text-slate-400">· Max {maxQty}</span>
+                    ) : null}
                     {isSelected && lineAmount !== item.price ? (
                       <span className="font-bold text-emerald-700">
                         · Total {formatINR(lineAmount)}

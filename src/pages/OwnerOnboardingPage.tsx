@@ -2,6 +2,12 @@ import { FormField } from "@/components/FormField";
 import { HostAddOnsEditor } from "@/components/HostAddOnsEditor";
 import HostLocationFields from "@/components/HostLocationFields";
 import type { PropertyAddOn } from "../../functions/src/domain/addOns";
+import {
+  MIN_PROPERTY_DESCRIPTION_LENGTH,
+  countTrimmedDescriptionChars,
+  validatePropertyDescription,
+} from "../../functions/src/domain/propertyValidation";
+import { validateIndiaCoordinates } from "../../functions/src/domain/indiaLocation";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { uploadOwnerApplicationImage, validatePropertyImage } from "@/services/imageUploadService";
 import {
@@ -214,6 +220,8 @@ export function OwnerOnboardingPage() {
     Array<{ id: string; status: string; propertyProfile?: Record<string, unknown> }>
   >([]);
   const fileInput = useRef<HTMLInputElement>(null);
+  const coverFileInput = useRef<HTMLInputElement>(null);
+  const skipHydrateApplicationIdRef = useRef<string | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
   const editingId = searchParams.get("application");
 
@@ -248,6 +256,10 @@ export function OwnerOnboardingPage() {
     void listOwnerApplications(user.uid)
       .then((items) => {
         setApplications(items);
+        if (editingId && skipHydrateApplicationIdRef.current === editingId) {
+          skipHydrateApplicationIdRef.current = null;
+          return;
+        }
         const editingApplication = items.find((item) => item.id === editingId);
         if (editingApplication && ["draft", "pending"].includes(editingApplication.status)) {
           const profile = editingApplication.propertyProfile as Partial<PropertyApplication> & {
@@ -357,19 +369,34 @@ export function OwnerOnboardingPage() {
     setCustomAmenity("");
   };
 
-  const uploadPhotos = async (files: FileList | File[] | null) => {
+  const uploadPhotos = async (
+    files: FileList | File[] | null,
+    mode: "cover" | "gallery" = "gallery",
+  ) => {
     if (!files || !user || isUploading) return;
-    const selected = Array.from(files).slice(0, Math.max(0, 4 - property.images.length));
+    const rawFiles = Array.from(files);
+    if (!rawFiles.length) return;
+    const selected =
+      mode === "cover"
+        ? rawFiles.slice(0, 1)
+        : rawFiles.slice(0, Math.max(0, 4 - property.images.length));
     if (!selected.length) {
       setError("You can upload up to four photos.");
       return;
     }
+    const preservedScrollY = typeof window !== "undefined" ? window.scrollY : null;
     setIsUploading(true);
     setError("");
     try {
       const applicationId =
         editingId ?? (await saveOwnerApplicationDraft(user.uid, applicationProfile));
-      if (!editingId) setSearchParams({ application: applicationId, plan: selectedPlanId, cycle: selectedBillingCycle }, { replace: true });
+      if (!editingId) {
+        skipHydrateApplicationIdRef.current = applicationId;
+        setSearchParams(
+          { application: applicationId, plan: selectedPlanId, cycle: selectedBillingCycle },
+          { replace: true },
+        );
+      }
       const uploaded: OwnerPropertyImage[] = [];
       const failed: string[] = [];
       for (const file of selected) {
@@ -392,10 +419,32 @@ export function OwnerOnboardingPage() {
         }
       }
       if (!uploaded.length && failed.length) throw new Error(failed.join(" "));
-      const images = [...property.images, ...uploaded].map((image, index) => ({
-        ...image,
-        isCover: index === 0,
-      }));
+      if (!uploaded.length) return;
+
+      // Preserve existing gallery order strictly:
+      // - "cover" places or replaces ONLY the designated cover photo at slot 0.
+      // - "gallery" appends new photos after existing images without changing cover or order.
+      let images: OwnerPropertyImage[];
+      if (mode === "cover") {
+        const coverPhoto: OwnerPropertyImage = { ...uploaded[0], isCover: true };
+        const existingGallery = property.images.length
+          ? property.images.slice(1).map((img) => ({ ...img, isCover: false }))
+          : [];
+        images = [coverPhoto, ...existingGallery];
+      } else {
+        const existingHasCover = property.images.some((img) => img.isCover);
+        images = [
+          ...property.images,
+          ...uploaded.map((img, idx) => ({
+            ...img,
+            isCover: !existingHasCover && property.images.length === 0 && idx === 0,
+          })),
+        ];
+        if (!images.some((img) => img.isCover) && images.length > 0) {
+          images[0] = { ...images[0], isCover: true };
+        }
+      }
+
       update({ images, selectedPhotoCount: images.length });
       await saveOwnerApplicationDraft(
         user.uid,
@@ -406,13 +455,45 @@ export function OwnerOnboardingPage() {
       setStatus(
         `${images.length} photo${images.length === 1 ? "" : "s"} saved.${failed.length ? ` ${failed.join(" ")}` : ""}`,
       );
-      toast.success("Photos saved successfully!");
+      toast.success(
+        mode === "cover" ? "Cover photo saved successfully!" : "Photos saved successfully!",
+      );
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not upload photos.");
       toast.error(reason instanceof Error ? reason.message : "Photo upload failed.");
     } finally {
       setIsUploading(false);
+      if (preservedScrollY !== null && typeof window !== "undefined") {
+        requestAnimationFrame(() => {
+          if (Math.abs(window.scrollY - preservedScrollY) > 40) {
+            window.scrollTo({ top: preservedScrollY, behavior: "instant" as ScrollBehavior });
+          }
+        });
+      }
     }
+  };
+
+  const removeOnboardingPhoto = (index: number) => {
+    const next = property.images.filter((_, idx) => idx !== index);
+    const normalized = next.map((img, idx) => ({
+      ...img,
+      isCover: next.some((item) => item.isCover) ? Boolean(img.isCover) : idx === 0,
+    }));
+    update({ images: normalized, selectedPhotoCount: normalized.length });
+  };
+
+  const reorderGalleryPhoto = (fromIndex: number, toIndex: number) => {
+    if (
+      fromIndex < 1 ||
+      toIndex < 1 ||
+      fromIndex >= property.images.length ||
+      toIndex >= property.images.length
+    ) {
+      return;
+    }
+    const next = [...property.images];
+    [next[fromIndex], next[toIndex]] = [next[toIndex], next[fromIndex]];
+    update({ images: next });
   };
 
   // If already an active owner and not intentionally submitting a new property
@@ -460,10 +541,19 @@ export function OwnerOnboardingPage() {
       toast.error("Add a property name.");
       return;
     }
-    if (!property.description.trim()) {
-      setError("Add a short description so the review team can understand your property.");
-      toast.error("Add a short description so the review team can understand your property.");
+    const descriptionError = validatePropertyDescription(property.description);
+    if (descriptionError) {
+      setError(descriptionError);
+      toast.error(descriptionError);
       return;
+    }
+    if (property.latitude != null || property.longitude != null) {
+      const coordCheck = validateIndiaCoordinates(property.latitude, property.longitude);
+      if (!coordCheck.valid) {
+        setError(coordCheck.message);
+        toast.error(coordCheck.message);
+        return;
+      }
     }
     if (
       property.hasMultipleUnits &&
@@ -938,17 +1028,37 @@ export function OwnerOnboardingPage() {
               Tell guests about your place
             </h2>
             <div className="mt-3">
-              <FormField id="property-description" label="Description *">
-                <textarea
-                  id="property-description"
-                  required
-                  rows={3}
-                  value={property.description}
-                  placeholder="Describe the property, surroundings, and unique experiences..."
-                  onChange={(event) => update({ description: event.target.value })}
-                  className="w-full resize-none rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2 text-xs sm:text-sm text-slate-800 outline-none focus:border-[#1b2e4b] focus:bg-white placeholder:text-slate-400"
-                />
-              </FormField>
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <label htmlFor="property-description" className="text-xs font-bold text-slate-700">
+                  Description *
+                </label>
+                <span
+                  data-testid="property-description-count"
+                  className={`text-[11px] font-medium ${
+                    countTrimmedDescriptionChars(property.description) >=
+                    MIN_PROPERTY_DESCRIPTION_LENGTH
+                      ? "text-emerald-700"
+                      : "text-amber-700"
+                  }`}
+                >
+                  {countTrimmedDescriptionChars(property.description)} /{" "}
+                  {MIN_PROPERTY_DESCRIPTION_LENGTH} min characters
+                </span>
+              </div>
+              <textarea
+                id="property-description"
+                required
+                rows={3}
+                value={property.description}
+                placeholder="Describe the property, surroundings, and unique experiences (at least 50 characters)..."
+                onChange={(event) => update({ description: event.target.value })}
+                className="w-full resize-none rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2 text-xs sm:text-sm text-slate-800 outline-none focus:border-[#1b2e4b] focus:bg-white placeholder:text-slate-400"
+              />
+              {property.description.length > 0 && validatePropertyDescription(property.description) ? (
+                <p role="alert" className="mt-1 text-xs font-medium text-rose-700">
+                  {validatePropertyDescription(property.description)}
+                </p>
+              ) : null}
             </div>
 
             <div className="mt-4">
@@ -1331,13 +1441,27 @@ export function OwnerOnboardingPage() {
             </div>
             
             <input
+              ref={coverFileInput}
+              className="hidden"
+              tabIndex={-1}
+              type="file"
+              accept="image/*"
+              aria-label="Upload cover photo"
+              onChange={(event) => {
+                void uploadPhotos(event.target.files, "cover");
+                event.currentTarget.value = "";
+              }}
+            />
+            <input
               ref={fileInput}
-              className="sr-only"
+              className="hidden"
+              tabIndex={-1}
               type="file"
               accept="image/*"
               multiple
+              aria-label="Upload gallery photos"
               onChange={(event) => {
-                void uploadPhotos(event.target.files);
+                void uploadPhotos(event.target.files, "gallery");
                 event.currentTarget.value = "";
               }}
             />
@@ -1378,32 +1502,106 @@ export function OwnerOnboardingPage() {
             <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
               {Array.from({ length: 4 }, (_, index) => {
                 const image = property.images[index];
+                const isCoverSlot = index === 0;
                 return (
-                  <button
-                    key={index}
-                    type="button"
-                    disabled={isUploading || property.images.length >= 4}
-                    title={property.images.length >= 4 ? "Maximum 4 photos reached" : undefined}
-                    onClick={() => fileInput.current?.click()}
-                    className={`relative grid aspect-square place-items-center overflow-hidden rounded-xl border-2 border-dashed p-2 text-center transition ${index === 0 ? "border-[#1b2e4b] bg-slate-50" : "border-slate-200 bg-white hover:border-slate-300"}`}
+                  <div
+                    key={image?.id ?? `slot-${index}`}
+                    className={`relative flex flex-col overflow-hidden rounded-xl border-2 transition ${
+                      isCoverSlot
+                        ? "border-[#1b2e4b] bg-slate-50"
+                        : "border-dashed border-slate-200 bg-white hover:border-slate-300"
+                    }`}
                   >
+                    <button
+                      type="button"
+                      disabled={isUploading || (!isCoverSlot && !image && property.images.length >= 4)}
+                      title={
+                        isCoverSlot
+                          ? image
+                            ? "Change cover photo"
+                            : "Upload cover photo"
+                          : property.images.length >= 4 && !image
+                            ? "Maximum 4 photos reached"
+                            : "Add gallery photo"
+                      }
+                      onClick={() => {
+                        if (isCoverSlot) {
+                          coverFileInput.current?.click();
+                        } else {
+                          fileInput.current?.click();
+                        }
+                      }}
+                      className="relative grid aspect-square w-full place-items-center overflow-hidden p-2 text-center"
+                    >
+                      {image ? (
+                        <>
+                          <img
+                            src={image.url}
+                            alt={image.name}
+                            className="absolute inset-0 h-full w-full object-cover"
+                          />
+                          {isCoverSlot ? (
+                            <span className="absolute left-1.5 top-1.5 rounded-full bg-[#1b2e4b] px-2 py-0.5 text-[10px] font-semibold text-white">
+                              Cover
+                            </span>
+                          ) : null}
+                        </>
+                      ) : (
+                        <span>
+                          <span className="block text-xl text-slate-800" aria-hidden="true">
+                            &#128247;
+                          </span>
+                          <span className="mt-1 block text-[11px] font-semibold text-slate-700">
+                            {isCoverSlot ? "Cover photo" : "Add photo"}
+                          </span>
+                        </span>
+                      )}
+                    </button>
                     {image ? (
-                      <img
-                        src={image.url}
-                        alt={image.name}
-                        className="absolute inset-0 h-full w-full object-cover"
-                      />
-                    ) : (
-                      <span>
-                        <span className="block text-xl text-slate-800" aria-hidden="true">
-                          &#128247;
-                        </span>
-                        <span className="mt-1 block text-[11px] font-semibold text-slate-700">
-                          {index === 0 ? "Cover photo" : "Add photo"}
-                        </span>
-                      </span>
-                    )}
-                  </button>
+                      <div className="flex items-center justify-between gap-1 border-t border-slate-100 bg-white px-2 py-1 text-[10px] font-semibold">
+                        {isCoverSlot ? (
+                          <button
+                            type="button"
+                            disabled={isUploading}
+                            onClick={() => coverFileInput.current?.click()}
+                            className="text-[#1b2e4b] hover:underline"
+                          >
+                            Replace
+                          </button>
+                        ) : (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              aria-label={`Move photo ${index + 1} left`}
+                              disabled={index <= 1}
+                              onClick={() => reorderGalleryPhoto(index, index - 1)}
+                              className="rounded px-1 text-slate-700 hover:bg-slate-100 disabled:opacity-35"
+                            >
+                              ←
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Move photo ${index + 1} right`}
+                              disabled={index >= property.images.length - 1}
+                              onClick={() => reorderGalleryPhoto(index, index + 1)}
+                              className="rounded px-1 text-slate-700 hover:bg-slate-100 disabled:opacity-35"
+                            >
+                              →
+                            </button>
+                          </div>
+                        )}
+                        <button
+                          type="button"
+                          aria-label={`Remove photo ${index + 1}`}
+                          disabled={isUploading}
+                          onClick={() => removeOnboardingPhoto(index)}
+                          className="text-rose-700 hover:underline"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    ) : null}
+                  </div>
                 );
               })}
             </div>
@@ -1480,7 +1678,11 @@ export function OwnerOnboardingPage() {
                 </button>
               )}
               <button
-                disabled={isSubmitting}
+                disabled={
+                  isSubmitting ||
+                  !property.name.trim() ||
+                  Boolean(validatePropertyDescription(property.description))
+                }
                 type="submit"
                 className="min-h-11 flex-1 rounded-xl bg-[#f58a20] px-4 py-2.5 text-xs sm:text-sm font-bold !text-white hover:bg-[#dc7617] transition shadow-xs disabled:cursor-not-allowed disabled:opacity-50"
               >

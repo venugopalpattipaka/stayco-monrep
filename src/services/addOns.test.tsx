@@ -325,4 +325,93 @@ describe("Stay Add-ons domain & UI", () => {
     ]);
     expect(normalized.map((item) => item.title)).toEqual(["Bonfire Setup", "Barbeque Grill Setup"]);
   });
+
+  it("enforces maxQuantity=1 for Bonfire Setup and Barbeque Grill Setup even on legacy data, while honoring host-assigned maxQuantity for Extra Mattress & Bedding", () => {
+    const legacyCatalog: PropertyAddOn[] = [
+      {
+        id: "bonfire",
+        title: "Bonfire Setup",
+        price: 1000,
+        pricingType: "per_stay",
+        maxQuantity: 2,
+        enabled: true,
+      },
+      {
+        id: "bbq_kit",
+        title: "Barbeque Grill Setup",
+        price: 1500,
+        pricingType: "per_stay",
+        maxQuantity: 2,
+        enabled: true,
+      },
+      {
+        id: "extra_mattress",
+        title: "Extra Mattress & Bedding",
+        price: 750,
+        pricingType: "per_night",
+        maxQuantity: 4,
+        enabled: true,
+      },
+    ];
+
+    const normalized = normalizePropertyAddOns(legacyCatalog);
+    expect(normalized.find((a) => a.id === "bonfire")?.maxQuantity).toBe(1);
+    expect(normalized.find((a) => a.id === "bbq_kit")?.maxQuantity).toBe(1);
+    expect(normalized.find((a) => a.id === "extra_mattress")?.maxQuantity).toBe(4);
+
+    // Server/quote clamping: bonfire & bbq clamped to 1, extra mattress honors host max (4)
+    const quote = calculateSelectedAddOns(
+      legacyCatalog,
+      [
+        { addOnId: "bonfire", quantity: 2 },
+        { addOnId: "bbq_kit", quantity: 2 },
+        { addOnId: "extra_mattress", quantity: 5 },
+      ],
+      { nights: 1, guests: 2 },
+    );
+    expect(quote.lines.find((l) => l.id === "bonfire")?.quantity).toBe(1);
+    expect(quote.lines.find((l) => l.id === "bbq_kit")?.quantity).toBe(1);
+    expect(quote.lines.find((l) => l.id === "extra_mattress")?.quantity).toBe(4);
+
+    // Guest UI: Bonfire & BBQ show 1-time Added toggle (no Increase button), Extra Mattress allows stepping up to host max (4)
+    const onChange = vi.fn();
+    render(
+      <GuestAddOnsSelector
+        addOns={legacyCatalog}
+        selected={[
+          { addOnId: "bonfire", quantity: 1 },
+          { addOnId: "bbq_kit", quantity: 1 },
+          { addOnId: "extra_mattress", quantity: 3 },
+        ]}
+        nights={1}
+        guests={2}
+        onChange={onChange}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: "Increase Bonfire Setup" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Increase Barbeque Grill Setup" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Remove Bonfire Setup" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Remove Barbeque Grill Setup" })).toBeTruthy();
+    const increaseMattress = screen.getByRole("button", {
+      name: "Increase Extra Mattress & Bedding",
+    }) as HTMLButtonElement;
+    expect(increaseMattress.disabled).toBe(false);
+    fireEvent.click(increaseMattress);
+    expect(onChange).toHaveBeenCalledWith(
+      expect.arrayContaining([{ addOnId: "extra_mattress", quantity: 4 }]),
+    );
+
+    // Host UI: Bonfire shows fixed 1, Extra Mattress allows editing maxQuantity
+    cleanup();
+    const onHostChange = vi.fn();
+    render(<HostAddOnsEditor addOns={normalized} onChange={onHostChange} />);
+    expect(screen.getAllByText("Max: 1 (fixed)")).toHaveLength(2);
+    const mattressMaxInput = screen.getByLabelText("Add-on max quantity 3");
+    fireEvent.change(mattressMaxInput, { target: { value: "8" } });
+    expect(onHostChange).toHaveBeenCalledWith(
+      expect.arrayContaining([
+        expect.objectContaining({ id: "extra_mattress", maxQuantity: 8 }),
+      ]),
+    );
+  });
 });

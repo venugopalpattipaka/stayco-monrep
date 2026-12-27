@@ -17,6 +17,7 @@ import { collection, doc, getDoc, getDocs, query, where } from "firebase/firesto
 import { firebaseFunctions, firestore } from "@/lib/firebase";
 import { useEffect, useRef, useState } from "react";
 import { Modal } from "@/components/Modal";
+import { invalidatePropertySearchCache } from "@/hooks/usePropertySearch";
 import { publicPropertyRepository } from "@/services/propertyService";
 import { validateCoupon } from "@/services/couponService";
 import { calculateQuote } from "@/services/pricing";
@@ -86,19 +87,19 @@ export function CheckoutPage({
       const saved = JSON.parse(sessionStorage.getItem(checkoutDraftKey) ?? "null");
       return saved?.guest && typeof saved.guest === "object"
         ? {
-            fullName:
-              typeof saved.guest.fullName === "string" && saved.guest.fullName
-                ? saved.guest.fullName
-                : fallback.fullName,
-            email:
-              typeof saved.guest.email === "string" && saved.guest.email
-                ? saved.guest.email
-                : fallback.email,
-            phone:
-              typeof saved.guest.phone === "string" && saved.guest.phone
-                ? saved.guest.phone
-                : fallback.phone,
-          }
+          fullName:
+            typeof saved.guest.fullName === "string" && saved.guest.fullName
+              ? saved.guest.fullName
+              : fallback.fullName,
+          email:
+            typeof saved.guest.email === "string" && saved.guest.email
+              ? saved.guest.email
+              : fallback.email,
+          phone:
+            typeof saved.guest.phone === "string" && saved.guest.phone
+              ? saved.guest.phone
+              : fallback.phone,
+        }
         : fallback;
     } catch {
       return fallback;
@@ -194,6 +195,7 @@ export function CheckoutPage({
     sessionStorage.setItem(checkoutDraftKey, JSON.stringify({ guest, accepted, couponCode }));
   }, [checkoutDraftKey, guest, accepted, couponCode]);
   const [error, setError] = useState<string | null>(null);
+  const [availabilityConflict, setAvailabilityConflict] = useState(false);
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState("");
   const [slow, setSlow] = useState(false);
@@ -212,9 +214,9 @@ export function CheckoutPage({
       const parsed = JSON.parse(raw);
       return Array.isArray(parsed)
         ? parsed.filter(
-            (item): item is SelectedAddOnInput =>
-              typeof item?.addOnId === "string" && Number(item?.quantity) > 0,
-          )
+          (item): item is SelectedAddOnInput =>
+            typeof item?.addOnId === "string" && Number(item?.quantity) > 0,
+        )
         : [];
     } catch {
       return [];
@@ -250,7 +252,7 @@ export function CheckoutPage({
   const isRequestBookingMode = params.get("bookingMode") === "request";
   useEffect(() => {
     if (!isRequestBookingMode) {
-      void loadRazorpay().catch(() => {});
+      void loadRazorpay().catch(() => { });
     }
   }, [isRequestBookingMode]);
   useEffect(() => {
@@ -264,58 +266,40 @@ export function CheckoutPage({
     );
     if (!isIndividual) return;
     let active = true;
-    const ids = Array.from(
-      new Set([property.id, propertyId, property.slug].filter((id): id is string => Boolean(id))),
-    );
-    if (!ids.length) return;
     const canonicalId = property.id || propertyId;
+    const paramCheckIn = params.get("checkIn") ?? "";
+    const paramCheckOut = params.get("checkOut") ?? "";
+    const paramGuests = Math.max(1, Number(params.get("guests") ?? 2) || 2);
+    if (!paramCheckIn || !paramCheckOut) return;
     const preloadPromise = (async () => {
-      if (firestore) {
-        try {
-          const snap = await getDocs(
-            query(collection(firestore, "propertyUnits"), where("propertyId", "in", ids)),
-          );
-          if (!snap.empty) {
-            const units = snap.docs.map((d) => ({
-              id: d.id,
-              name: String(d.get("name") ?? d.get("unitName") ?? ""),
-              unitTypeId: String(d.get("unitTypeId") ?? d.id),
-              status: String(d.get("status") ?? "available"),
-              maxGuests: Number(d.get("maxGuests") ?? 2),
-            }));
-            if (active) preloadedUnitsRef.current = units;
-            return units;
-          }
-        } catch {
-          // fall through to unitDetails background preload
-        }
-      }
+      // Query the warm individualBooking("list") endpoint (minInstances: 1, 30s cached).
+      // Guests cannot read `propertyUnits` directly under Firestore rules, so skipping
+      // the doomed Firestore query avoids an unnecessary permission-denied round-trip.
       if (firebaseFunctions) {
         try {
-          const catRes = await httpsCallable<
-            { action: string; propertyId: string },
-            {
-              units: {
-                id?: string;
-                unitId?: string;
-                name: string;
-                unitTypeId?: string;
-                maxGuests?: number;
-              }[];
-            }
-          >(
-            firebaseFunctions,
-            "unitDetails",
-          )({ action: "list", propertyId: canonicalId });
-          const units = (catRes.data?.units ?? [])
-            .filter((u) => Boolean(u.id || u.unitId))
+          const available = await individualCommand<{
+            units: {
+              unitId?: string;
+              unitTypeId?: string;
+              unitName?: string;
+              available?: boolean;
+              maxGuests?: number;
+            }[];
+          }>("list", {
+            propertyId: canonicalId,
+            checkIn: paramCheckIn,
+            checkOut: paramCheckOut,
+            guests: paramGuests,
+          });
+          const units = (available.units ?? [])
+            .filter((u) => Boolean(u.unitId))
             .map((u) => {
-              const uid = String(u.id || u.unitId);
+              const uid = String(u.unitId);
               return {
                 id: uid,
-                name: String(u.name ?? ""),
+                name: String(u.unitName ?? ""),
                 unitTypeId: String(u.unitTypeId ?? uid),
-                status: "available",
+                status: u.available === false ? "unavailable" : "available",
                 maxGuests: Number(u.maxGuests ?? 2),
               };
             });
@@ -335,7 +319,7 @@ export function CheckoutPage({
   useEffect(() => {
     let active = true;
     if (bookingMode === "instant") {
-      void loadRazorpay().catch(() => {});
+      void loadRazorpay().catch(() => { });
     }
     if (
       initialProperty &&
@@ -484,16 +468,16 @@ export function CheckoutPage({
           name: unit.name,
           quantity: Number(unit.quantity),
           ...(typeof unit.unitId === "string" &&
-          unit.unitId &&
-          unit.unitId !== "undefined" &&
-          unit.unitId !== "null" &&
-          unit.unitId !== unit.name
+            unit.unitId &&
+            unit.unitId !== "undefined" &&
+            unit.unitId !== "null" &&
+            unit.unitId !== unit.name
             ? { unitId: unit.unitId }
             : {}),
           ...(typeof unit.unitTypeId === "string" &&
-          unit.unitTypeId &&
-          unit.unitTypeId !== "undefined" &&
-          unit.unitTypeId !== "null"
+            unit.unitTypeId &&
+            unit.unitTypeId !== "undefined" &&
+            unit.unitTypeId !== "null"
             ? { unitTypeId: unit.unitTypeId }
             : {}),
           ...(Number.isFinite(Number(unit.pricePerNight))
@@ -568,8 +552,8 @@ export function CheckoutPage({
     selectedUnits.length && selectedUnits.every((unit) => unit.pricePerNight != null)
       ? selectedUnits.reduce((total, unit) => total + (unit.pricePerNight ?? 0) * unit.quantity, 0)
       : (Number.isFinite(Number(params.get("unitPrice"))) && Number(params.get("unitPrice")) > 0
-          ? Number(params.get("unitPrice"))
-          : Number(property?.pricePerNight ?? 0)) * selectedUnitCount;
+        ? Number(params.get("unitPrice"))
+        : Number(property?.pricePerNight ?? 0)) * selectedUnitCount;
   const unitsAmount = singleStayQuote ? singleStayQuote.accommodation : unitRateAmount * nights;
   const extraGuestAmount = singleStayQuote ? singleStayQuote.extraGuestFee : 0;
   const cleaningCharges = Math.max(0, Number(property?.cleaningFee ?? 0));
@@ -581,33 +565,33 @@ export function CheckoutPage({
   const expandedUnitLines =
     selectedUnits.length && selectedUnits.every((unit) => unit.pricePerNight != null)
       ? selectedUnits.flatMap((unit) =>
-          Array.from({ length: Math.max(1, unit.quantity) }, () => ({
-            nightlyTariffPerUnit: Number(unit.pricePerNight ?? 0),
-            taxableAmount: Number(unit.pricePerNight ?? 0) * nights,
-          })),
-        )
+        Array.from({ length: Math.max(1, unit.quantity) }, () => ({
+          nightlyTariffPerUnit: Number(unit.pricePerNight ?? 0),
+          taxableAmount: Number(unit.pricePerNight ?? 0) * nights,
+        })),
+      )
       : [];
   const gstSummary =
     expandedUnitLines.length === 1
       ? calculateSlabGstForUnits([
-          {
-            nightlyTariffPerUnit:
-              nights > 0
-                ? (unitsAmount + extraGuestAmount) / nights
-                : expandedUnitLines[0].nightlyTariffPerUnit,
-            taxableAmount: unitsAmount + extraGuestAmount + addOnsAmount,
-          },
-        ])
+        {
+          nightlyTariffPerUnit:
+            nights > 0
+              ? (unitsAmount + extraGuestAmount) / nights
+              : expandedUnitLines[0].nightlyTariffPerUnit,
+          taxableAmount: unitsAmount + extraGuestAmount + addOnsAmount,
+        },
+      ])
       : expandedUnitLines.length > 1
         ? calculateSlabGstForUnits(expandedUnitLines, extraGuestAmount + addOnsAmount)
         : calculateSlabGstForUnits([
-            {
-              nightlyTariffPerUnit:
-                (unitsAmount + extraGuestAmount) /
-                Math.max(1, nights * Math.max(1, selectedUnitCount)),
-              taxableAmount: unitsAmount + extraGuestAmount + addOnsAmount,
-            },
-          ]);
+          {
+            nightlyTariffPerUnit:
+              (unitsAmount + extraGuestAmount) /
+              Math.max(1, nights * Math.max(1, selectedUnitCount)),
+            taxableAmount: unitsAmount + extraGuestAmount + addOnsAmount,
+          },
+        ]);
   const gstAmount = gstSummary.taxes;
   const totalAmount = unitsAmount + extraGuestAmount + cleaningCharges + addOnsAmount + gstAmount;
   const discountAmount = couponPercent ? Math.floor((totalAmount * couponPercent) / 100) : 0;
@@ -650,9 +634,10 @@ export function CheckoutPage({
     if (!property || !isRulesSatisfied || busy) return;
     setBusy(true);
     setError(null);
+    setAvailabilityConflict(false);
     try {
       const razorpayPromise =
-        bookingMode === "instant" ? loadRazorpay().catch(() => {}) : Promise.resolve();
+        bookingMode === "instant" ? loadRazorpay().catch(() => { }) : Promise.resolve();
       const effectivePropertyId = property?.id || propertyId;
       const isIndividualProperty = Boolean(
         property?.individualUnitBookingEnabled === true ||
@@ -692,9 +677,9 @@ export function CheckoutPage({
           Array.from({ length: unit.quantity }, () =>
             isValidId(unit.unitId) && unit.unitId !== unit.name
               ? {
-                  unitId: unit.unitId,
-                  unitTypeId: isValidId(unit.unitTypeId) ? unit.unitTypeId : unit.unitId,
-                }
+                unitId: unit.unitId,
+                unitTypeId: isValidId(unit.unitTypeId) ? unit.unitTypeId : unit.unitId,
+              }
               : null,
           ),
         )
@@ -710,32 +695,12 @@ export function CheckoutPage({
           !isValidId(unitId) ||
           multiUnitSelections.some((s) => !isValidId(s.unitId)))
       ) {
-        // 1. Direct Firestore / preloaded unit resolution (avoids extra roundtrip at Pay click)
-        if (firestore || preloadedUnitsPromiseRef.current) {
+        // 1. Reuse already-preloaded units from warm individualBooking("list") call
+        if (preloadedUnitsRef.current?.length || preloadedUnitsPromiseRef.current) {
           try {
             let liveUnits = preloadedUnitsRef.current ?? [];
             if (!liveUnits.length && preloadedUnitsPromiseRef.current) {
               liveUnits = await preloadedUnitsPromiseRef.current.catch(() => []);
-            }
-            if (!liveUnits.length && firestore) {
-              const propertyIdQuery = [canonicalPropertyId, propertyId, property?.slug].filter(
-                (id): id is string => Boolean(id) && typeof id === "string",
-              );
-              const unitsSnap = await getDocs(
-                query(
-                  collection(firestore, "propertyUnits"),
-                  where("propertyId", "in", propertyIdQuery),
-                ),
-              );
-              if (!unitsSnap.empty) {
-                liveUnits = unitsSnap.docs.map((d) => ({
-                  id: d.id,
-                  name: String(d.get("name") ?? d.get("unitName") ?? ""),
-                  unitTypeId: String(d.get("unitTypeId") ?? d.id),
-                  status: String(d.get("status") ?? "available"),
-                  maxGuests: Number(d.get("maxGuests") ?? 2),
-                }));
-              }
             }
             if (liveUnits.length > 0) {
               const availableUnits = liveUnits.filter((u) => u.status === "available");
@@ -772,64 +737,8 @@ export function CheckoutPage({
           }
         }
 
-        // 2. Resolve real unit IDs via unitDetails Cloud Function
-        let catalogueUnits: { id: string; name: string; unitTypeId?: string }[] = [];
+        // 2. Fallback via warm individualCommand("list") before touching cold unitDetails
         if ((!unitId || multiUnitSelections.length !== targetTotal) && firebaseFunctions) {
-          try {
-            const catRes = await httpsCallable<
-              { action: string; propertyId: string },
-              { units: { id: string; name: string; unitTypeId?: string }[] }
-            >(
-              firebaseFunctions,
-              "unitDetails",
-            )({ action: "list", propertyId: canonicalPropertyId });
-            catalogueUnits = (catRes.data?.units ?? []).filter(
-              (u) => Boolean(u.id) || Boolean((u as { unitId?: string }).unitId),
-            );
-          } catch {
-            // continue to fallback
-          }
-        }
-
-        if (catalogueUnits.length > 0 && (!unitId || multiUnitSelections.length !== targetTotal)) {
-          if (selectedUnits.length > 0) {
-            multiUnitSelections = [];
-            for (const selectedUnit of selectedUnits) {
-              const match =
-                catalogueUnits.find(
-                  (u) =>
-                    u.name.toLowerCase() === selectedUnit.name.toLowerCase() ||
-                    u.id === selectedUnit.unitId,
-                ) || catalogueUnits[0];
-              if (match) {
-                const uid = match.id || (match as { unitId?: string }).unitId!;
-                const utid =
-                  match.unitTypeId || (match as { unitTypeId?: string }).unitTypeId || uid;
-                for (let i = 0; i < selectedUnit.quantity; i++) {
-                  multiUnitSelections.push({ unitId: uid, unitTypeId: utid });
-                }
-              }
-            }
-          }
-          if (!isValidId(unitId)) {
-            const firstMatch =
-              (selectedUnits.length > 0 &&
-                catalogueUnits.find(
-                  (u) => u.name.toLowerCase() === selectedUnits[0].name.toLowerCase(),
-                )) ||
-              catalogueUnits[0];
-            if (firstMatch) {
-              unitId = firstMatch.id || (firstMatch as { unitId?: string }).unitId!;
-              unitTypeId =
-                firstMatch.unitTypeId ||
-                (firstMatch as { unitTypeId?: string }).unitTypeId ||
-                unitId;
-            }
-          }
-        }
-
-        // 3. Secondary fallback via individualCommand("list")
-        if (!unitId && multiUnitSelections.length === 0) {
           const available = await individualCommand<{
             units: {
               unitId?: string;
@@ -872,7 +781,7 @@ export function CheckoutPage({
           }
         }
 
-        // 4. Fallback to property.units array if documents are not created yet
+        // 3. Fallback to property.units array if documents are not created yet
         if ((!unitId || multiUnitSelections.length !== targetTotal) && property?.units?.length) {
           const submitted = property.units;
           if (selectedUnits.length > 0) {
@@ -1037,19 +946,43 @@ export function CheckoutPage({
       });
     } catch (reason) {
       removeSessionMirror("stayco-pending-payment");
-      const errMessage =
+      const rawMessage =
         reason instanceof Error ? reason.message : "We could not start this booking.";
+      const errCode =
+        reason && typeof reason === "object" && "code" in reason
+          ? String((reason as { code: unknown }).code)
+          : "";
       const isDismissed =
-        errMessage.toLowerCase().includes("cancelled") ||
-        errMessage.toLowerCase().includes("not completed") ||
-        errMessage.toLowerCase().includes("dismiss");
+        rawMessage.toLowerCase().includes("cancelled") ||
+        rawMessage.toLowerCase().includes("not completed") ||
+        rawMessage.toLowerCase().includes("dismiss");
       if (isDismissed) {
         rotateRequestKey();
         setError("Payment was cancelled. You can retry when ready.");
         setRulesOpen(false);
         return;
       }
-      setError(errMessage);
+
+      const isInventoryConflict =
+        errCode === "functions/aborted" ||
+        errCode === "aborted" ||
+        /inventory is no longer available|were just booked|unit is unavailable|no longer available|\b409\b/i.test(
+          rawMessage,
+        );
+      if (isInventoryConflict) {
+        invalidatePropertySearchCache();
+        rotateRequestKey();
+        setRulesOpen(false);
+        setAvailabilityConflict(true);
+        const friendlyConflict =
+          "Availability has changed — this stay or unit is no longer available for your selected dates. You have not been charged. Please choose different dates or search available stays.";
+        setError(friendlyConflict);
+        toast.error(friendlyConflict);
+        return;
+      }
+
+      const cleanErrorMessage = rawMessage.replace(/\s*\[\d{3}\]\s*$/, "").trim();
+      setError(cleanErrorMessage);
       if (params.get("unitId")) return;
       const checkoutPath = `/checkout/${propertyId}?${params.toString()}`;
       navigate(
@@ -1057,7 +990,7 @@ export function CheckoutPage({
         {
           replace: true,
           state: {
-            error: errMessage,
+            error: cleanErrorMessage,
           },
         },
       );
@@ -1073,9 +1006,8 @@ export function CheckoutPage({
   }
   return (
     <div
-      className={`min-h-screen bg-[var(--color-surface,#f8fafc)]/50 ${
-        isNativePlatform() ? "pb-28 pt-2" : "pb-16 pt-4 sm:pt-6"
-      }`}
+      className={`min-h-screen bg-[var(--color-surface,#f8fafc)]/50 ${isNativePlatform() ? "pb-28 pt-2" : "pb-16 pt-4 sm:pt-6"
+        }`}
     >
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
         {/* Top Header: Back Link (web) + Security Badge */}
@@ -1225,11 +1157,10 @@ export function CheckoutPage({
         <form
           id="checkout-form"
           onSubmit={submit}
-          className={`grid items-start ${
-            isNativePlatform()
+          className={`grid items-start ${isNativePlatform()
               ? "gap-3.5"
               : "gap-8 lg:grid-cols-[1fr_380px] xl:grid-cols-[1fr_420px]"
-          }`}
+            }`}
         >
           {/* Left Column: Form Details & Policies (Compact Low-Scroll Layout) */}
           <div className="space-y-4">
@@ -1618,14 +1549,29 @@ export function CheckoutPage({
                     />
                     <div className="flex-1">
                       <p className="font-semibold text-red-800">{error}</p>
-                      {error.toLowerCase().includes("select an available unit") && (
+                      {availabilityConflict ? (
+                        <div className="mt-2 flex flex-wrap items-center gap-3">
+                          <Link
+                            to={`/properties/${property?.slug || propertyId}?guests=${guests}#availability`}
+                            className="inline-flex rounded-lg bg-[#1b2e4b] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#243d64]"
+                          >
+                            Change dates
+                          </Link>
+                          <Link
+                            to={`/search?guests=${guests}`}
+                            className="inline-flex rounded-lg border border-red-300 bg-white px-3 py-1.5 text-xs font-semibold text-red-900 hover:bg-red-100/50"
+                          >
+                            Search available stays
+                          </Link>
+                        </div>
+                      ) : error.toLowerCase().includes("select an available unit") ? (
                         <Link
                           to={`/properties/${property?.slug || propertyId}?checkIn=${encodeURIComponent(checkIn)}&checkOut=${encodeURIComponent(checkOut)}&guests=${guests}#availability`}
                           className="mt-1.5 inline-block text-xs font-semibold text-red-900 underline hover:text-black"
                         >
                           Return to property and choose an available unit
                         </Link>
-                      )}
+                      ) : null}
                     </div>
                   </div>
                 </div>
@@ -1636,11 +1582,10 @@ export function CheckoutPage({
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-bold text-slate-700">Cancellation policy:</span>
                   <span
-                    className={`font-semibold px-2.5 py-0.5 rounded-full border text-[11px] ${
-                      (property?.cancellationPolicy || "").toLowerCase().includes("strict")
+                    className={`font-semibold px-2.5 py-0.5 rounded-full border text-[11px] ${(property?.cancellationPolicy || "").toLowerCase().includes("strict")
                         ? "text-amber-800 bg-amber-50 border-amber-200"
                         : "text-emerald-700 bg-emerald-50 border-emerald-200"
-                    }`}
+                      }`}
                   >
                     {property?.cancellationPolicy || "Flexible"}
                   </span>
@@ -1801,9 +1746,8 @@ function Field({
           placeholder={placeholder}
           autoComplete={autoComplete}
           onChange={(event) => onChange(event.target.value)}
-          className={`focus-ring block w-full rounded-xl border border-slate-300 bg-white py-2.5 text-sm font-normal text-slate-900 transition placeholder:text-slate-400 focus:border-[var(--color-navy)] focus:ring-2 focus:ring-[var(--color-navy)]/20 ${
-            Icon ? "pl-10 pr-3.5" : "px-3.5"
-          }`}
+          className={`focus-ring block w-full rounded-xl border border-slate-300 bg-white py-2.5 text-sm font-normal text-slate-900 transition placeholder:text-slate-400 focus:border-[var(--color-navy)] focus:ring-2 focus:ring-[var(--color-navy)]/20 ${Icon ? "pl-10 pr-3.5" : "px-3.5"
+            }`}
         />
       </div>
     </label>

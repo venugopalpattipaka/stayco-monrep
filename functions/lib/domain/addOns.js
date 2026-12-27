@@ -2,6 +2,8 @@
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.ADDON_TEMPLATES = exports.selectedAddOnsSchema = exports.selectedAddOnInputSchema = exports.propertyAddOnSchema = exports.addOnCategories = exports.addOnPricingTypes = void 0;
 exports.canonicalAddOnTitle = canonicalAddOnTitle;
+exports.isSingleUseAddOn = isSingleUseAddOn;
+exports.resolveEffectiveAddOnMaxQuantity = resolveEffectiveAddOnMaxQuantity;
 exports.formatAddOnPricingLabel = formatAddOnPricingLabel;
 exports.normalizePropertyAddOns = normalizePropertyAddOns;
 exports.calculateAddOnUnitTotal = calculateAddOnUnitTotal;
@@ -40,7 +42,7 @@ exports.ADDON_TEMPLATES = [
         description: "Private evening firewood & seating setup for your group",
         price: 1000,
         pricingType: "per_stay",
-        maxQuantity: 2,
+        maxQuantity: 1,
         category: "experience",
         enabled: true,
     },
@@ -50,7 +52,7 @@ exports.ADDON_TEMPLATES = [
         description: "Charcoal grill, skewers & setup ready by the lawn",
         price: 1500,
         pricingType: "per_stay",
-        maxQuantity: 2,
+        maxQuantity: 1,
         category: "food",
         enabled: true,
     },
@@ -128,6 +130,20 @@ function canonicalAddOnTitle(title, id) {
     }
     return trimmed;
 }
+function isSingleUseAddOn(id, title) {
+    const normalizedId = (id ?? "").trim().toLowerCase();
+    const canonical = canonicalAddOnTitle(title ?? "", id);
+    return (normalizedId === "bonfire" ||
+        normalizedId === "bbq_kit" ||
+        canonical === "Bonfire Setup" ||
+        canonical === "Barbeque Grill Setup");
+}
+function resolveEffectiveAddOnMaxQuantity(addOn) {
+    if (isSingleUseAddOn(addOn.id, addOn.title))
+        return 1;
+    const maxQtyRaw = Number(addOn.maxQuantity);
+    return Number.isInteger(maxQtyRaw) && maxQtyRaw >= 1 && maxQtyRaw <= 20 ? maxQtyRaw : 5;
+}
 function formatAddOnPricingLabel(pricingType) {
     switch (pricingType) {
         case "per_night":
@@ -160,11 +176,15 @@ function normalizePropertyAddOns(raw) {
             continue;
         seen.add(id);
         const maxQtyRaw = Number(candidate.maxQuantity);
-        const maxQuantity = Number.isInteger(maxQtyRaw) && maxQtyRaw >= 1 && maxQtyRaw <= 20 ? maxQtyRaw : 5;
         const category = exports.addOnCategories.includes(candidate.category)
             ? candidate.category
             : "other";
         const canonicalTitle = canonicalAddOnTitle(title, id);
+        const maxQuantity = resolveEffectiveAddOnMaxQuantity({
+            id,
+            title: canonicalTitle,
+            maxQuantity: Number.isInteger(maxQtyRaw) && maxQtyRaw >= 1 && maxQtyRaw <= 20 ? maxQtyRaw : undefined,
+        });
         normalized.push({
             id,
             title: canonicalTitle.slice(0, 80),
@@ -207,7 +227,7 @@ function calculateSelectedAddOns(rawCatalog, rawSelections, context) {
         if (!item)
             continue;
         const qty = Math.max(1, Math.round(Number(selection.quantity) || 0));
-        const maxAllowed = item.maxQuantity ?? 5;
+        const maxAllowed = resolveEffectiveAddOnMaxQuantity(item);
         const prev = mergedQuantities.get(item.id) ?? 0;
         mergedQuantities.set(item.id, Math.min(maxAllowed, prev + qty));
     }

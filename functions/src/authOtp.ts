@@ -739,3 +739,39 @@ export const verifyMobileOtp = onCall(
     });
   },
 );
+
+/**
+ * Trusted server-side sync of Firebase Authentication emailVerified status into Firestore.
+ * Never accepts a client-supplied emailVerified boolean; always reads Firebase Admin Auth directly.
+ */
+export const syncEmailVerificationStatus = onCall(
+  { region: "asia-south1", memory: "256MiB", timeoutSeconds: 15, maxInstances: 10 },
+  async (request) => {
+    if (!request.auth?.uid) {
+      throw new HttpsError("unauthenticated", "Sign in to verify your email status.");
+    }
+    const uid = request.auth.uid;
+    const authUser = await getAuth().getUser(uid);
+    if (authUser.disabled) {
+      throw new HttpsError("permission-denied", "This account has been disabled.");
+    }
+    const authoritativeEmail = authUser.email ?? "";
+    const authoritativeVerified = Boolean(authoritativeEmail) && authUser.emailVerified === true;
+
+    await getFirestore()
+      .doc(`users/${uid}`)
+      .set(
+        {
+          email: authoritativeEmail,
+          emailVerified: authoritativeVerified,
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true },
+      );
+
+    return {
+      email: authoritativeEmail,
+      emailVerified: authoritativeVerified,
+    };
+  },
+);

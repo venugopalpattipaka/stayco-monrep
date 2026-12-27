@@ -53,6 +53,28 @@ export function memoryFirestore() {
     records,
     doc,
     collection: query,
+    batch: () => {
+      const writes: (() => void)[] = [];
+      return {
+        set: (ref: any, data: any, options?: any) => {
+          writes.push(() =>
+            records.set(ref.path, options?.merge ? { ...records.get(ref.path), ...data } : data),
+          );
+        },
+        update: (ref: any, data: any) => {
+          writes.push(() => {
+            if (!records.has(ref.path)) throw new Error("Missing document");
+            records.set(ref.path, { ...records.get(ref.path), ...data });
+          });
+        },
+        delete: (ref: any) => {
+          writes.push(() => records.delete(ref.path));
+        },
+        commit: async () => {
+          writes.forEach((write) => write());
+        },
+      };
+    },
     runTransaction: async <T>(callback: (tx: any) => Promise<T>) => {
       const writes: (() => void)[] = [];
       const tx = {

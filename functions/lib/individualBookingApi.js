@@ -747,6 +747,10 @@ exports.individualBooking = (0, https_1.onCall)({
                 checkIn: zod_1.z.string(),
                 checkOut: zod_1.z.string(),
                 guests: zod_1.z.number().int().positive(),
+                minBathrooms: zod_1.z.number().int().positive().nullable().optional(),
+                minBedrooms: zod_1.z.number().int().positive().nullable().optional(),
+                minPrice: zod_1.z.number().nonnegative().nullable().optional(),
+                maxPrice: zod_1.z.number().nonnegative().nullable().optional(),
             })
                 .strict()
                 .parse(command.input);
@@ -757,6 +761,10 @@ exports.individualBooking = (0, https_1.onCall)({
                 input.checkIn,
                 input.checkOut,
                 input.guests,
+                input.minBathrooms ?? "",
+                input.minBedrooms ?? "",
+                input.minPrice ?? "",
+                input.maxPrice ?? "",
             ].join(":");
             const cachedSearch = availabilitySearchCache.get(searchCacheKey);
             if (cachedSearch && cachedSearch.expiresAt > Date.now())
@@ -772,7 +780,7 @@ exports.individualBooking = (0, https_1.onCall)({
             }))).filter((id) => Boolean(id)));
             if (!eligibleProperties.size) {
                 const data = { propertyIds: [] };
-                availabilitySearchCache.set(searchCacheKey, { data, expiresAt: Date.now() + 5000 });
+                availabilitySearchCache.set(searchCacheKey, { data, expiresAt: Date.now() + 2000 });
                 return data;
             }
             const units = await (0, firestore_1.getFirestore)()
@@ -789,14 +797,44 @@ exports.individualBooking = (0, https_1.onCall)({
                 unitId: unit.id,
                 unitTypeId: String(unit.get("unitTypeId")),
             }));
-            const flags = await service.availabilityFlags(selections);
+            const { flags, documents } = await service.availabilityResolution(selections);
             const availablePropertyIds = new Set();
             flags.forEach((available, index) => {
-                if (available)
-                    availablePropertyIds.add(selections[index].propertyId);
+                if (!available)
+                    return;
+                const sel = selections[index];
+                const propData = documents.get(`properties/${sel.propertyId}`)?.data() ?? {};
+                const typeData = documents.get(`unitTypes/${sel.unitTypeId}`)?.data() ?? {};
+                const unitData = documents.get(`propertyUnits/${sel.unitId}`)?.data() ?? {};
+                // Enforce unit-level bathroom filter against the actual available bookable unit
+                if (typeof input.minBathrooms === "number" && input.minBathrooms > 0) {
+                    const unitBathrooms = Number(unitData.bathrooms ?? typeData.bathrooms ?? propData.bathrooms ?? 0);
+                    if (!Number.isFinite(unitBathrooms) || unitBathrooms < input.minBathrooms)
+                        return;
+                }
+                // Enforce unit-level bedroom filter against the actual available bookable unit
+                if (typeof input.minBedrooms === "number" && input.minBedrooms > 0) {
+                    const unitBedrooms = Number(unitData.bedrooms ?? typeData.bedrooms ?? propData.bedrooms ?? 0);
+                    if (!Number.isFinite(unitBedrooms) || unitBedrooms < input.minBedrooms)
+                        return;
+                }
+                // Enforce price filter against the actual available bookable unit's nightly rate
+                if ((typeof input.minPrice === "number" && input.minPrice > 0) ||
+                    (typeof input.maxPrice === "number" && input.maxPrice > 0)) {
+                    const baseUnitPrice = Number(unitData.priceOverride ??
+                        unitData.pricePerNight ??
+                        typeData.pricePerNight ??
+                        propData.basePrice ??
+                        0);
+                    if (typeof input.minPrice === "number" && baseUnitPrice < input.minPrice)
+                        return;
+                    if (typeof input.maxPrice === "number" && baseUnitPrice > input.maxPrice)
+                        return;
+                }
+                availablePropertyIds.add(sel.propertyId);
             });
             const data = { propertyIds: [...availablePropertyIds] };
-            availabilitySearchCache.set(searchCacheKey, { data, expiresAt: Date.now() + 5000 });
+            availabilitySearchCache.set(searchCacheKey, { data, expiresAt: Date.now() + 2000 });
             return data;
         }
         if (command.action === "availability")
@@ -805,6 +843,9 @@ exports.individualBooking = (0, https_1.onCall)({
             const startedAt = Date.now();
             try {
                 const result = await service.createWithPayment(command.input);
+                // Invalidate in-memory availability caches immediately when inventory is held
+                availabilitySearchCache.clear();
+                availabilityListCache.clear();
                 (0, logger_1.info)("individualBooking.hold", { durationMs: Date.now() - startedAt, success: true });
                 return {
                     ...result,

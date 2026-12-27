@@ -54,7 +54,7 @@ export const ADDON_TEMPLATES: PropertyAddOn[] = [
     description: "Private evening firewood & seating setup for your group",
     price: 1000,
     pricingType: "per_stay",
-    maxQuantity: 2,
+    maxQuantity: 1,
     category: "experience",
     enabled: true,
   },
@@ -64,7 +64,7 @@ export const ADDON_TEMPLATES: PropertyAddOn[] = [
     description: "Charcoal grill, skewers & setup ready by the lawn",
     price: 1500,
     pricingType: "per_stay",
-    maxQuantity: 2,
+    maxQuantity: 1,
     category: "food",
     enabled: true,
   },
@@ -146,6 +146,25 @@ export function canonicalAddOnTitle(title: string, id?: string): string {
   return trimmed;
 }
 
+export function isSingleUseAddOn(id?: string, title?: string): boolean {
+  const normalizedId = (id ?? "").trim().toLowerCase();
+  const canonical = canonicalAddOnTitle(title ?? "", id);
+  return (
+    normalizedId === "bonfire" ||
+    normalizedId === "bbq_kit" ||
+    canonical === "Bonfire Setup" ||
+    canonical === "Barbeque Grill Setup"
+  );
+}
+
+export function resolveEffectiveAddOnMaxQuantity(
+  addOn: Pick<PropertyAddOn, "id" | "title" | "maxQuantity">,
+): number {
+  if (isSingleUseAddOn(addOn.id, addOn.title)) return 1;
+  const maxQtyRaw = Number(addOn.maxQuantity);
+  return Number.isInteger(maxQtyRaw) && maxQtyRaw >= 1 && maxQtyRaw <= 20 ? maxQtyRaw : 5;
+}
+
 export function formatAddOnPricingLabel(pricingType: AddOnPricingType): string {
   switch (pricingType) {
     case "per_night":
@@ -179,13 +198,17 @@ export function normalizePropertyAddOns(raw: unknown): PropertyAddOn[] {
     seen.add(id);
 
     const maxQtyRaw = Number(candidate.maxQuantity);
-    const maxQuantity =
-      Number.isInteger(maxQtyRaw) && maxQtyRaw >= 1 && maxQtyRaw <= 20 ? maxQtyRaw : 5;
     const category = addOnCategories.includes(candidate.category as AddOnCategory)
       ? (candidate.category as AddOnCategory)
       : "other";
 
     const canonicalTitle = canonicalAddOnTitle(title, id);
+    const maxQuantity = resolveEffectiveAddOnMaxQuantity({
+      id,
+      title: canonicalTitle,
+      maxQuantity:
+        Number.isInteger(maxQtyRaw) && maxQtyRaw >= 1 && maxQtyRaw <= 20 ? maxQtyRaw : undefined,
+    });
 
     normalized.push({
       id,
@@ -239,7 +262,7 @@ export function calculateSelectedAddOns(
     const item = byId.get(selection.addOnId);
     if (!item) continue;
     const qty = Math.max(1, Math.round(Number(selection.quantity) || 0));
-    const maxAllowed = item.maxQuantity ?? 5;
+    const maxAllowed = resolveEffectiveAddOnMaxQuantity(item);
     const prev = mergedQuantities.get(item.id) ?? 0;
     mergedQuantities.set(item.id, Math.min(maxAllowed, prev + qty));
   }

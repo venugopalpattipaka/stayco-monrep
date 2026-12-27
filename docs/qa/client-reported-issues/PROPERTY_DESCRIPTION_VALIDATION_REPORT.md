@@ -1,0 +1,29 @@
+# 1. Property Description Validation Report
+
+- **Status:** FIXED
+- **Client Issue:** Property description accepted even 1 character (e.g. `A`).
+- **Root Cause:**
+  - `src/pages/OwnerOnboardingPage.tsx` only checked `!property.description.trim()`.
+  - `src/components/onboarding/SimplifiedHostOnboarding.tsx` and `src/components/AdminPropertyEditModal.tsx` had no minimum length validation.
+  - `src/services/validation.ts` (`ownerPropertySchema`) used `.min(30)` instead of 50.
+  - Backend Cloud Functions (`functions/src/index.ts`) and `firestore.rules` did not enforce a 50-character minimum.
+- **Files Inspected:** `src/services/validation.ts`, `src/pages/OwnerOnboardingPage.tsx`, `src/features/owner/OwnerPropertyForm.tsx`, `src/components/AdminPropertyEditModal.tsx`, `src/components/onboarding/SimplifiedHostOnboarding.tsx`, `functions/src/index.ts`, `firestore.rules`.
+- **Files Modified:**
+  - `functions/src/domain/propertyValidation.ts` (new shared validator: `MIN_PROPERTY_DESCRIPTION_LENGTH = 50`, `countTrimmedDescriptionChars`, `validatePropertyDescription`, Unicode-aware code-point counting after `trim()`)
+  - `src/services/validation.ts`
+  - `src/pages/OwnerOnboardingPage.tsx`
+  - `src/features/owner/OwnerPropertyForm.tsx`
+  - `src/components/AdminPropertyEditModal.tsx`
+  - `src/components/onboarding/SimplifiedHostOnboarding.tsx`
+  - `functions/src/index.ts` (`property_update` and `property_status` approve/publish)
+  - `firestore.rules` (enforces `description.trim().size() >= 50` when `status == 'submitted'`)
+- **Implementation Details:**
+  - Displays live character count (`X / 50 min characters`) and clear validation message `"Property description must contain at least 50 characters."` across all property forms.
+  - Disables Submit/Update buttons when description is invalid while retaining backend & Firestore rules enforcement.
+  - Existing published production properties were NOT modified; any legacy published property with `< 50` characters is grandfathered until edited or re-published, at which point the 50-char requirement applies.
+- **Tests Added & Executed:**
+  - `src/services/clientIssuesRegression.test.tsx` (empty, `A`, 10 chars, 49 chars, 50 chars, 80 chars, whitespace-only, leading/trailing spaces, multiline, Unicode Telugu, >5000 chars, `ownerPropertySchema`) — PASS
+  - `src/pages/ClientIssuesUi.test.tsx` (`AdminPropertyEditModal` live counter, alert, disabled submit until 50 chars) — PASS
+  - `src/pages/OwnerOnboardingPage.test.ts` — PASS
+  - `src/services/validation.test.ts` — PASS
+- **Remaining Risks:** Deploy updated `firestore.rules` and Cloud Functions to staging/production so backend enforcement is active everywhere.

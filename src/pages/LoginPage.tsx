@@ -82,7 +82,8 @@ function GoogleIcon({ className = "h-4 w-4" }: { className?: string }) {
 }
 
 export function LoginPage() {
-  const { isConfigured, isLoading, roles, permissions, authorizedApps, user } = useAuth();
+  const { isConfigured, isLoading, roles, permissions, authorizedApps, user, profileComplete } =
+    useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const isSignup = location.pathname.includes("/signup");
@@ -125,13 +126,10 @@ export function LoginPage() {
       authorizedApps: effectiveAuthorizedApps,
     });
 
-  const requiresOnboardingForPath = (path: string) =>
-    /^\/(checkout|booking|booking-result|booking-invoice|tickets)(\/|$)/.test(path);
-
   const shouldRedirectToProfileOnboarding = (
     effectiveRoles: readonly UserRole[],
     destinationPath: string,
-    hintNewUser?: boolean,
+    _hintNewUser?: boolean,
     hintProfileComplete?: boolean,
   ) => {
     const isPlainGuest =
@@ -140,15 +138,9 @@ export function LoginPage() {
       !effectiveRoles.includes("supervisor");
     if (!isPlainGuest || destinationPath.startsWith("/account/profile")) return false;
     const localSession = peekLocalLoginSession();
-    const isFirstTimeGuest = hintNewUser ?? localSession?.isNewUser ?? false;
-    const isIncomplete =
-      hintProfileComplete !== undefined
-        ? !hintProfileComplete
-        : localSession
-          ? !localSession.profileComplete
-          : false;
-    if (isFirstTimeGuest && isIncomplete) return true;
-    return isIncomplete && requiresOnboardingForPath(destinationPath);
+    if (hintProfileComplete !== undefined) return !hintProfileComplete;
+    if (localSession) return !localSession.profileComplete;
+    return Boolean(user) && !profileComplete;
   };
 
   const onboardingPath = (path: string) =>
@@ -267,7 +259,7 @@ export function LoginPage() {
         );
       }
     }
-  }, [fallbackTarget.path, isLoading, navigate, user]);
+  }, [fallbackTarget.app, fallbackTarget.path, isLoading, navigate, profileComplete, user]);
 
   useEffect(() => {
     if (step !== "code" || typeof document === "undefined" || isNativePlatform()) return;
@@ -388,7 +380,12 @@ export function LoginPage() {
           const destPath = destination.path || "/";
           navigate(
             destination.app === "guest" &&
-              shouldRedirectToProfileOnboarding(["guest"], destPath)
+              shouldRedirectToProfileOnboarding(
+                ["guest"],
+                destPath,
+                res.isNewUser,
+                (res as { profileComplete?: boolean }).profileComplete,
+              )
               ? onboardingPath(destPath)
               : destPath,
             { replace: true },
@@ -421,7 +418,12 @@ export function LoginPage() {
           const destPath = destination.path || "/";
           navigate(
             destination.app === "guest" &&
-              shouldRedirectToProfileOnboarding(["guest"], destPath)
+              shouldRedirectToProfileOnboarding(
+                ["guest"],
+                destPath,
+                res.isNewUser,
+                (res as { profileComplete?: boolean }).profileComplete,
+              )
               ? onboardingPath(destPath)
               : destPath,
             { replace: true },

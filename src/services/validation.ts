@@ -1,4 +1,11 @@
 import { z } from "zod";
+import {
+  MAX_PROPERTY_DESCRIPTION_LENGTH,
+  MIN_PROPERTY_DESCRIPTION_LENGTH,
+  PROPERTY_DESCRIPTION_MAX_ERROR,
+  PROPERTY_DESCRIPTION_MIN_ERROR,
+  countTrimmedDescriptionChars,
+} from "../../functions/src/domain/propertyValidation";
 
 export const signUpSchema = z.object({
   displayName: z.string().trim().min(2, "Enter your name."),
@@ -43,7 +50,17 @@ export const ownerApplicationSchema = z.object({
 export const ownerPropertySchema = z.object({
   category: z.string().min(1, "Choose a property category."),
   name: z.string().trim().min(3, "Enter a property name."),
-  description: z.string().trim().min(30, "Describe the stay in at least 30 characters."),
+  description: z
+    .string()
+    .trim()
+    .refine(
+      (value) => countTrimmedDescriptionChars(value) >= MIN_PROPERTY_DESCRIPTION_LENGTH,
+      PROPERTY_DESCRIPTION_MIN_ERROR,
+    )
+    .refine(
+      (value) => countTrimmedDescriptionChars(value) <= MAX_PROPERTY_DESCRIPTION_LENGTH,
+      PROPERTY_DESCRIPTION_MAX_ERROR,
+    ),
   address: z.string().trim().min(5, "Enter an address."),
   city: z.string().trim().min(2, "Enter a city."),
   state: z.string().trim().min(2, "Enter a state."),

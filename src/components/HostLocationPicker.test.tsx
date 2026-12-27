@@ -48,7 +48,27 @@ it("does not save blank coordinates or request device location automatically", (
   expect(getCurrentPosition).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Set pin" }));
   expect(onChange).not.toHaveBeenCalled();
-  expect(screen.getByRole("alert").textContent).toContain("Enter a latitude");
+  expect(screen.getByRole("alert").textContent).toBe(
+    "Please select a property location in India before setting the map pin.",
+  );
   fireEvent.click(screen.getByRole("button", { name: "Use my current location" }));
   expect(getCurrentPosition).toHaveBeenCalledOnce();
+});
+
+it("rejects coordinates outside India and accepts valid Indian cities and islands", () => {
+  const onChange = vi.fn();
+  render(<HostLocationPicker latitude={null} longitude={null} onChange={onChange} />);
+
+  // Reject neighboring country (Lahore, Pakistan)
+  fireEvent.change(screen.getByLabelText("Latitude"), { target: { value: "31.5204" } });
+  fireEvent.change(screen.getByLabelText("Longitude"), { target: { value: "74.3587" } });
+  fireEvent.click(screen.getByRole("button", { name: "Set pin" }));
+  expect(onChange).not.toHaveBeenCalled();
+  expect(screen.getByRole("alert").textContent).toContain("outside India");
+
+  // Accept valid Indian city (Hyderabad)
+  fireEvent.change(screen.getByLabelText("Latitude"), { target: { value: "17.385" } });
+  fireEvent.change(screen.getByLabelText("Longitude"), { target: { value: "78.4867" } });
+  fireEvent.click(screen.getByRole("button", { name: "Set pin" }));
+  expect(onChange).toHaveBeenCalledWith({ latitude: 17.385, longitude: 78.4867 });
 });
