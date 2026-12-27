@@ -5,6 +5,7 @@ import { MobilePropertyCard } from "@/mobile/MobilePropertyCard";
 import { isNativePlatform } from "@/platform";
 import { AccountShell } from "@/pages/AccountProfilePage";
 import { useAuth } from "@/features/auth/AuthProvider";
+import { useWishlist } from "@/features/wishlist/useWishlist";
 import { properties } from "@/data/properties";
 import { getWishlistItems } from "@/services/wishlistService";
 import { toProperty } from "@/services/propertyService";
@@ -16,6 +17,7 @@ import type { OwnerPropertyDraft } from "@/types/firestore";
 
 export function AccountWishlistPage() {
   const { user } = useAuth();
+  const { propertyIds: liveWishlistIds, loaded: liveWishlistLoaded } = useWishlist(user?.uid);
   const [savedProperties, setSavedProperties] = useState<Property[] | null>(null);
   const [error, setError] = useState("");
 
@@ -82,6 +84,13 @@ export function AccountWishlistPage() {
     };
   }, [user]);
 
+  const visibleProperties =
+    savedProperties === null
+      ? null
+      : liveWishlistLoaded
+        ? savedProperties.filter((p) => liveWishlistIds.has(p.id))
+        : savedProperties;
+
   return (
     <AccountShell title="Wishlist">
       {error ? (
@@ -91,14 +100,14 @@ export function AccountWishlistPage() {
         >
           {error}
         </p>
-      ) : savedProperties === null ? (
+      ) : visibleProperties === null ? (
         <div className="grid gap-5 md:grid-cols-2">
           <PropertyCardSkeleton />
           <PropertyCardSkeleton />
         </div>
-      ) : savedProperties.length ? (
+      ) : visibleProperties.length ? (
         <div className={isNativePlatform() ? "space-y-4" : "grid gap-5 md:grid-cols-2"}>
-          {savedProperties.map((property) =>
+          {visibleProperties.map((property) =>
             isNativePlatform() ? (
               <MobilePropertyCard key={property.id} property={property} />
             ) : (

@@ -58,7 +58,9 @@ export function hasUnavailableNight(
         day.date === date &&
         (day.status === "held" ||
           day.status === "booked" ||
+          day.status === "blocked" ||
           day.blockReason === "owner" ||
+          day.blockReason === "admin" ||
           Boolean(day.bookingId)),
     );
 

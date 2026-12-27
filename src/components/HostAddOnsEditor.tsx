@@ -5,6 +5,8 @@ import {
   addOnCategories,
   addOnPricingTypes,
   formatAddOnPricingLabel,
+  isSingleUseAddOn,
+  resolveEffectiveAddOnMaxQuantity,
   type AddOnCategory,
   type AddOnPricingType,
   type PropertyAddOn,
@@ -18,6 +20,7 @@ type HostAddOnsEditorProps = {
 export function HostAddOnsEditor({ addOns, onChange }: HostAddOnsEditorProps) {
   const [customTitle, setCustomTitle] = useState("");
   const [customPrice, setCustomPrice] = useState("");
+  const [customMaxQuantity, setCustomMaxQuantity] = useState("5");
   const [customPricingType, setCustomPricingType] = useState<AddOnPricingType>("per_stay");
   const [customCategory, setCustomCategory] = useState<AddOnCategory>("experience");
   const [customDescription, setCustomDescription] = useState("");
@@ -47,6 +50,7 @@ export function HostAddOnsEditor({ addOns, onChange }: HostAddOnsEditorProps) {
       id = `${id}_${addOns.length + 1}`;
     }
 
+    const parsedMaxQty = Math.min(20, Math.max(1, Math.round(Number(customMaxQuantity) || 5)));
     onChange([
       ...addOns,
       {
@@ -56,13 +60,14 @@ export function HostAddOnsEditor({ addOns, onChange }: HostAddOnsEditorProps) {
         price: Math.round(price),
         pricingType: customPricingType,
         category: customCategory,
-        maxQuantity: 5,
+        maxQuantity: isSingleUseAddOn(id, title) ? 1 : parsedMaxQty,
         enabled: true,
       },
     ]);
 
     setCustomTitle("");
     setCustomPrice("");
+    setCustomMaxQuantity("5");
     setCustomDescription("");
   }
 
@@ -122,12 +127,15 @@ export function HostAddOnsEditor({ addOns, onChange }: HostAddOnsEditorProps) {
       {/* Configured Add-ons Editable List */}
       {addOns.length > 0 ? (
         <div className="space-y-2.5">
-          {addOns.map((item, idx) => (
+          {addOns.map((item, idx) => {
+            const singleUse = isSingleUseAddOn(item.id, item.title);
+            const effectiveMaxQty = resolveEffectiveAddOnMaxQuantity(item);
+            return (
             <div
               key={item.id}
               className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-2.5"
             >
-              <div className="grid gap-2.5 sm:grid-cols-[1.5fr_110px_160px_auto] sm:items-center">
+              <div className="grid gap-2.5 sm:grid-cols-[1.4fr_105px_150px_115px_auto] sm:items-center">
                 <input
                   type="text"
                   aria-label={`Add-on title ${idx + 1}`}
@@ -161,6 +169,27 @@ export function HostAddOnsEditor({ addOns, onChange }: HostAddOnsEditorProps) {
                     </option>
                   ))}
                 </select>
+                {singleUse ? (
+                  <span className="inline-flex items-center justify-center rounded-lg border border-slate-200 bg-slate-100 px-2 py-1.5 text-[11px] font-semibold text-slate-600">
+                    Max: 1 (fixed)
+                  </span>
+                ) : (
+                  <div className="flex items-center overflow-hidden rounded-lg border border-slate-200 bg-white">
+                    <span className="px-2 text-[11px] font-semibold text-slate-500">Max</span>
+                    <input
+                      type="number"
+                      min="1"
+                      max="20"
+                      aria-label={`Add-on max quantity ${idx + 1}`}
+                      value={effectiveMaxQty}
+                      onChange={(e) => {
+                        const parsed = Math.min(20, Math.max(1, Math.round(Number(e.target.value) || 1)));
+                        updateAddOn(idx, { maxQuantity: parsed });
+                      }}
+                      className="w-full py-1.5 pr-2 text-xs font-bold text-slate-900 outline-none"
+                    />
+                  </div>
+                )}
                 <div className="flex items-center justify-end gap-2">
                   <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600 cursor-pointer">
                     <input
@@ -191,7 +220,8 @@ export function HostAddOnsEditor({ addOns, onChange }: HostAddOnsEditorProps) {
                 className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] text-slate-600 outline-none focus:border-[#1b2e4b]"
               />
             </div>
-          ))}
+            );
+          })}
         </div>
       ) : null}
 
@@ -200,7 +230,7 @@ export function HostAddOnsEditor({ addOns, onChange }: HostAddOnsEditorProps) {
         <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
           Add custom extra
         </p>
-        <div className="grid gap-2 sm:grid-cols-4">
+        <div className="grid gap-2 sm:grid-cols-5">
           <input
             type="text"
             aria-label="Custom add-on name"
@@ -217,6 +247,16 @@ export function HostAddOnsEditor({ addOns, onChange }: HostAddOnsEditorProps) {
             value={customPrice}
             onChange={(e) => setCustomPrice(e.target.value)}
             placeholder="Price (INR)"
+            className="rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-1.5 text-xs text-slate-900 outline-none focus:border-[#1b2e4b] focus:bg-white"
+          />
+          <input
+            type="number"
+            min="1"
+            max="20"
+            aria-label="Custom add-on max quantity"
+            value={customMaxQuantity}
+            onChange={(e) => setCustomMaxQuantity(e.target.value)}
+            placeholder="Max qty"
             className="rounded-lg border border-slate-200 bg-slate-50/70 px-3 py-1.5 text-xs text-slate-900 outline-none focus:border-[#1b2e4b] focus:bg-white"
           />
           <select

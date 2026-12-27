@@ -25,8 +25,30 @@ export async function listAvailableProperties(input: {
   checkIn: string;
   checkOut: string;
   guests: number;
+  minBathrooms?: number | null;
+  minBedrooms?: number | null;
+  minPrice?: number | null;
+  maxPrice?: number | null;
 }) {
-  return individualCommand<{ propertyIds: string[] }>("search", input);
+  const payload: Record<string, unknown> = {
+    propertyIds: input.propertyIds,
+    checkIn: input.checkIn,
+    checkOut: input.checkOut,
+    guests: input.guests,
+  };
+  if (typeof input.minBathrooms === "number" && input.minBathrooms > 0) {
+    payload.minBathrooms = input.minBathrooms;
+  }
+  if (typeof input.minBedrooms === "number" && input.minBedrooms > 0) {
+    payload.minBedrooms = input.minBedrooms;
+  }
+  if (typeof input.minPrice === "number" && input.minPrice > 0) {
+    payload.minPrice = input.minPrice;
+  }
+  if (typeof input.maxPrice === "number" && input.maxPrice > 0) {
+    payload.maxPrice = input.maxPrice;
+  }
+  return individualCommand<{ propertyIds: string[] }>("search", payload);
 }
 export type AvailableUnit = {
   unitId: string;

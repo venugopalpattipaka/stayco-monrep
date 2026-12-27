@@ -2,6 +2,12 @@ import { HostAddOnsEditor } from "@/components/HostAddOnsEditor";
 import { Modal } from "@/components/Modal";
 import { adminOperation } from "@/services/operationsService";
 import { normalizePropertyAddOns, type PropertyAddOn } from "../../functions/src/domain/addOns";
+import {
+  MIN_PROPERTY_DESCRIPTION_LENGTH,
+  countTrimmedDescriptionChars,
+  validatePropertyDescription,
+} from "../../functions/src/domain/propertyValidation";
+import { validateIndiaCoordinates } from "../../functions/src/domain/indiaLocation";
 import { useState } from "react";
 import { AlertCircle, Check } from "lucide-react";
 
@@ -129,10 +135,24 @@ export function AdminPropertyEditModal({
       setError("Property name is required.");
       return;
     }
+    const descriptionError = validatePropertyDescription(description);
+    if (descriptionError) {
+      setActiveTab("basic");
+      setError(descriptionError);
+      return;
+    }
     if (!Number.isFinite(numericPrice) || numericPrice <= 0) {
       setActiveTab("basic");
       setError("Enter a valid positive base price per night.");
       return;
+    }
+    if (latitude.trim() || longitude.trim()) {
+      const coordCheck = validateIndiaCoordinates(latitude, longitude);
+      if (!coordCheck.valid) {
+        setActiveTab("location");
+        setError(coordCheck.message);
+        return;
+      }
     }
 
     setSaving(true);
@@ -288,13 +308,29 @@ export function AdminPropertyEditModal({
               </label>
 
               <label className="block text-xs font-semibold text-slate-700">
-                Description
+                <span className="flex items-center justify-between gap-2">
+                  <span>Description *</span>
+                  <span
+                    className={`text-[11px] font-medium ${
+                      countTrimmedDescriptionChars(description) >= MIN_PROPERTY_DESCRIPTION_LENGTH
+                        ? "text-emerald-700"
+                        : "text-amber-700"
+                    }`}
+                  >
+                    {countTrimmedDescriptionChars(description)} / {MIN_PROPERTY_DESCRIPTION_LENGTH} min characters
+                  </span>
+                </span>
                 <textarea
                   rows={4}
                   value={description}
                   onChange={(event) => setDescription(event.target.value)}
                   className={INPUT_CLASS}
                 />
+                {validatePropertyDescription(description) ? (
+                  <span role="alert" className="mt-1 block text-[11px] font-medium text-rose-700">
+                    {validatePropertyDescription(description)}
+                  </span>
+                ) : null}
               </label>
 
               <div className="grid gap-3 sm:grid-cols-4">
@@ -638,9 +674,9 @@ export function AdminPropertyEditModal({
               Cancel
             </button>
             <button
-              disabled={saving}
+              disabled={saving || Boolean(validatePropertyDescription(description))}
               type="submit"
-              className="min-h-[38px] rounded-xl bg-[#1b2e4b] px-5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-[#243d64] disabled:opacity-60"
+              className="min-h-[38px] rounded-xl bg-[#1b2e4b] px-5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-[#243d64] disabled:cursor-not-allowed disabled:opacity-60"
             >
               {saving ? "Updating..." : "Update property"}
             </button>

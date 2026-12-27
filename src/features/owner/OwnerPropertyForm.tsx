@@ -16,6 +16,12 @@ import {
 import { adminOperation } from "@/services/operationsService";
 import { recoverSubmittedUnits } from "@/services/submittedUnits";
 import { submittedUnitsSchema } from "../../../functions/src/domain/submittedUnits";
+import {
+  MIN_PROPERTY_DESCRIPTION_LENGTH,
+  countTrimmedDescriptionChars,
+  validatePropertyDescription,
+} from "../../../functions/src/domain/propertyValidation";
+import { validateIndiaCoordinates } from "../../../functions/src/domain/indiaLocation";
 import HostLocationPicker from "@/components/HostLocationPicker";
 import { HostAddOnsEditor } from "@/components/HostAddOnsEditor";
 import type { OwnerPropertyDraft } from "@/types/firestore";
@@ -236,6 +242,22 @@ export function OwnerPropertyForm({
   }, [dirty]);
   const persist = async (submit = false): Promise<boolean> => {
     if (!user) return false;
+    if (submit || adminMode) {
+      const descErr = validatePropertyDescription(draft.description);
+      if (descErr) {
+        setError(descErr);
+        toast.error(descErr);
+        return false;
+      }
+      if (draft.latitude != null || draft.longitude != null) {
+        const coordCheck = validateIndiaCoordinates(draft.latitude, draft.longitude);
+        if (!coordCheck.valid) {
+          setError(coordCheck.message);
+          toast.error(coordCheck.message);
+          return false;
+        }
+      }
+    }
     setSaving(true);
     setError("");
     try {
@@ -310,11 +332,18 @@ export function OwnerPropertyForm({
       setSaving(false);
     }
   };
-  const uploadFiles = async (files: FileList | File[] | null) => {
+  const uploadFiles = async (
+    files: FileList | File[] | null,
+    mode: "cover" | "gallery" = "gallery",
+  ) => {
     if (!files || !user) return;
+    const rawList = Array.from(files);
+    if (!rawList.length) return;
+    const filesToUpload = mode === "cover" ? rawList.slice(0, 1) : rawList;
+    const preservedScrollY = typeof window !== "undefined" ? window.scrollY : null;
     const draftId = id || (await createOwnerDraft(user.uid));
     if (!id) setId(draftId);
-    for (const file of Array.from(files)) {
+    for (const file of filesToUpload) {
       const validation = validatePropertyImage(file);
       if (validation) {
         setError(validation);
@@ -327,13 +356,33 @@ export function OwnerPropertyForm({
           user.uid,
           draftId,
           file,
-          (progress) =>
-          setMessage(`Uploading ${file.name}: ${progress}%`),
+          (progress) => setMessage(`Uploading ${file.name}: ${progress}%`),
         );
-        setDraft((current) => ({
-          ...current,
-          images: [...current.images, { ...image, isCover: current.images.length === 0 }],
-        }));
+        setDraft((current) => {
+          if (mode === "cover") {
+            const existingCoverIndex = current.images.findIndex((item) => item.isCover);
+            const coverImage = { ...image, isCover: true };
+            if (existingCoverIndex >= 0) {
+              // Replace only the designated cover slot; keep all gallery items in exact positions
+              const nextImages = current.images.map((item, idx) =>
+                idx === existingCoverIndex ? coverImage : { ...item, isCover: false },
+              );
+              return { ...current, images: nextImages };
+            }
+            return {
+              ...current,
+              images: [
+                coverImage,
+                ...current.images.map((item) => ({ ...item, isCover: false })),
+              ],
+            };
+          }
+          const hasCover = current.images.some((item) => item.isCover);
+          return {
+            ...current,
+            images: [...current.images, { ...image, isCover: !hasCover && current.images.length === 0 }],
+          };
+        });
         setDirty(true);
       } catch (reason) {
         setError(
@@ -345,15 +394,26 @@ export function OwnerPropertyForm({
         );
       }
     }
+    if (preservedScrollY !== null && typeof window !== "undefined") {
+      requestAnimationFrame(() => {
+        if (Math.abs(window.scrollY - preservedScrollY) > 40) {
+          window.scrollTo({ top: preservedScrollY, behavior: "instant" as ScrollBehavior });
+        }
+      });
+    }
   };
   const removeImage = async (imageId: string) => {
     const image = draft.images.find((item) => item.id === imageId);
     if (!image) return;
     try {
       await deletePropertyImage(image.path);
+      const remaining = draft.images.filter((item) => item.id !== imageId);
+      const hasCover = remaining.some((item) => item.isCover);
       update(
         "images",
-        draft.images.filter((item) => item.id !== imageId),
+        hasCover
+          ? remaining
+          : remaining.map((item, idx) => ({ ...item, isCover: idx === 0 })),
       );
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not delete image.");
@@ -617,8 +677,8 @@ export function OwnerPropertyForm({
                     navigate("/host/properties");
                   })
                 }
-                disabled={saving}
-                className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded-full bg-amber-500 px-5 py-3 text-sm font-semibold text-white"
+                disabled={saving || Boolean(validatePropertyDescription(draft.description))}
+                className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded-full bg-amber-500 px-5 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
               >
                 Submit for review
               </button>
@@ -633,8 +693,8 @@ export function OwnerPropertyForm({
             <button
               type="button"
               onClick={() => void persist()}
-              disabled={saving}
-              className="inline-flex min-h-[42px] items-center justify-center rounded-xl bg-[#1b2e4b] px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#243d64] outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] disabled:opacity-60 active:scale-98"
+              disabled={saving || Boolean(validatePropertyDescription(draft.description))}
+              className="inline-flex min-h-[42px] items-center justify-center rounded-xl bg-[#1b2e4b] px-6 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-[#243d64] outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] disabled:cursor-not-allowed disabled:opacity-60 active:scale-98"
             >
               {saving ? "Updating..." : "Update property"}
             </button>
@@ -660,8 +720,8 @@ export function OwnerPropertyForm({
                   navigate("/host/properties");
                 })
               }
-              disabled={saving}
-              className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded-full bg-amber-500 px-5 py-3 text-sm font-semibold text-white"
+              disabled={saving || Boolean(validatePropertyDescription(draft.description))}
+              className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded-full bg-amber-500 px-5 py-3 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
             >
               {saving ? "Submitting..." : "Submit for review"}
             </button>
@@ -810,63 +870,124 @@ function toTwelveHour(value: string): [string, string, "AM" | "PM"] {
 function renderCompactImages(
   draft: DraftFields,
   update: <Key extends keyof DraftFields>(key: Key, value: DraftFields[Key]) => void,
-  uploadFiles: (files: FileList | File[] | null) => Promise<void>,
+  uploadFiles: (
+    files: FileList | File[] | null,
+    mode?: "cover" | "gallery",
+  ) => Promise<void>,
   removeImage: (imageId: string) => Promise<void>,
 ) {
+  const coverImage = draft.images.find((item) => item.isCover) ?? draft.images[0] ?? null;
+  const galleryImages = coverImage
+    ? draft.images.filter((item) => item.id !== coverImage.id)
+    : [];
+
+  const moveGalleryImage = (fromIdx: number, toIdx: number) => {
+    if (toIdx < 0 || toIdx >= galleryImages.length) return;
+    const nextGallery = [...galleryImages];
+    [nextGallery[fromIdx], nextGallery[toIdx]] = [nextGallery[toIdx], nextGallery[fromIdx]];
+    update("images", coverImage ? [coverImage, ...nextGallery] : nextGallery);
+  };
+
   return (
-    <section>
+    <section className="space-y-4">
       <h2 className="font-display text-2xl text-slate-900">Photos</h2>
-      <label className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] mt-4 block cursor-pointer rounded-xl border border-dashed border-slate-300 p-5 text-center text-sm font-semibold text-slate-900">
-        <input
-          type="file"
-          accept="image/*"
-          multiple
-          className="sr-only"
-          onChange={(event) => void uploadFiles(event.target.files)}
-        />
-        Choose images (max 10 MB each)
-      </label>
-      <NativePhotoButtons onFiles={uploadFiles} />
+      <div className="grid gap-3 sm:grid-cols-2">
+        <label className="relative block cursor-pointer rounded-xl border-2 border-dashed border-[#1b2e4b]/40 bg-slate-50/70 p-4 text-center text-sm font-semibold text-[#1b2e4b] transition hover:bg-slate-100/70">
+          <input
+            type="file"
+            accept="image/*"
+            tabIndex={-1}
+            className="hidden"
+            onChange={(event) => {
+              void uploadFiles(event.target.files, "cover");
+              event.currentTarget.value = "";
+            }}
+          />
+          {coverImage ? "Replace cover photo (max 10 MB)" : "Upload cover photo (max 10 MB)"}
+        </label>
+        <label className="relative block cursor-pointer rounded-xl border border-dashed border-slate-300 p-4 text-center text-sm font-semibold text-slate-900 transition hover:bg-slate-50">
+          <input
+            type="file"
+            accept="image/*"
+            multiple
+            tabIndex={-1}
+            className="hidden"
+            onChange={(event) => {
+              void uploadFiles(event.target.files, "gallery");
+              event.currentTarget.value = "";
+            }}
+          />
+          Add gallery photos (max 10 MB each)
+        </label>
+      </div>
+      <NativePhotoButtons onFiles={(files) => uploadFiles(files, "gallery")} />
       <div className="mt-4 grid gap-3 sm:grid-cols-3">
-        {draft.images.map((image, index) => (
-          <article
-            key={image.id}
-            className={`overflow-hidden rounded-xl border ${image.isCover ? "border-[#1b2e4b] ring-2 ring-[#1b2e4b]/15" : "border-slate-200"}`}
-          >
-            <div className="relative">
-              <img src={image.url} alt={image.name} className="aspect-[4/3] w-full object-cover" />
-              {image.isCover ? (
-                <span className="absolute left-2 top-2 rounded-full bg-[#1b2e4b] px-2 py-1 text-[10px] font-semibold text-white">
-                  Cover photo
-                </span>
-              ) : null}
-            </div>
-            <div className="flex flex-wrap items-center gap-2 p-2">
-              <button
-                type="button"
-                onClick={() =>
-                  update(
-                    "images",
-                    draft.images.map((item, position) => ({
-                      ...item,
-                      isCover: position === index,
-                    })),
-                  )
-                }
-                className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] text-xs font-semibold text-slate-900"
-              >
-                {image.isCover ? "Cover photo" : "Set as cover"}
-              </button>
-              <button
-                type="button"
-                onClick={() => void removeImage(image.id)}
-                className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] text-xs font-semibold text-red-700"
-              >
-                Remove
-              </button>
-            </div>
-          </article>
-        ))}
+        {draft.images.map((image, index) => {
+          const galleryIndex = galleryImages.findIndex((g) => g.id === image.id);
+          return (
+            <article
+              key={image.id}
+              className={`overflow-hidden rounded-xl border ${image.isCover ? "border-[#1b2e4b] ring-2 ring-[#1b2e4b]/15" : "border-slate-200"}`}
+            >
+              <div className="relative">
+                <img src={image.url} alt={image.name} className="aspect-[4/3] w-full object-cover" />
+                {image.isCover ? (
+                  <span className="absolute left-2 top-2 rounded-full bg-[#1b2e4b] px-2 py-1 text-[10px] font-semibold text-white">
+                    Cover photo
+                  </span>
+                ) : null}
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2 p-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      update(
+                        "images",
+                        draft.images.map((item, position) => ({
+                          ...item,
+                          isCover: position === index,
+                        })),
+                      )
+                    }
+                    className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] text-xs font-semibold text-slate-900"
+                  >
+                    {image.isCover ? "Cover photo" : "Set as cover"}
+                  </button>
+                  {!image.isCover && galleryIndex >= 0 ? (
+                    <span className="inline-flex items-center gap-1">
+                      <button
+                        type="button"
+                        aria-label={`Move ${image.name} left`}
+                        disabled={galleryIndex === 0}
+                        onClick={() => moveGalleryImage(galleryIndex, galleryIndex - 1)}
+                        className="rounded border border-slate-200 px-1.5 py-0.5 text-[11px] font-semibold text-slate-700 disabled:opacity-35"
+                      >
+                        ←
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Move ${image.name} right`}
+                        disabled={galleryIndex === galleryImages.length - 1}
+                        onClick={() => moveGalleryImage(galleryIndex, galleryIndex + 1)}
+                        className="rounded border border-slate-200 px-1.5 py-0.5 text-[11px] font-semibold text-slate-700 disabled:opacity-35"
+                      >
+                        →
+                      </button>
+                    </span>
+                  ) : null}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void removeImage(image.id)}
+                  className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] text-xs font-semibold text-red-700"
+                >
+                  Remove
+                </button>
+              </div>
+            </article>
+          );
+        })}
       </div>
     </section>
   );
@@ -876,7 +997,10 @@ function renderCompactStep(
   step: number,
   draft: DraftFields,
   update: <Key extends keyof DraftFields>(key: Key, value: DraftFields[Key]) => void,
-  uploadFiles: (files: FileList | File[] | null) => Promise<void>,
+  uploadFiles: (
+    files: FileList | File[] | null,
+    mode?: "cover" | "gallery",
+  ) => Promise<void>,
   removeImage: (imageId: string) => Promise<void>,
   customAmenity: string,
   setCustomAmenity: (value: string) => void,
@@ -977,15 +1101,36 @@ function renderCompactStep(
           {input("name", "Property name *")}
           {input("tagline", "Tagline")}
         </div>
-        <FormField id="compact-description" label="Description">
+        <div>
+          <div className="mb-1 flex items-center justify-between gap-2">
+            <label htmlFor="compact-description" className="text-xs font-semibold text-slate-700">
+              Description *
+            </label>
+            <span
+              className={`text-[11px] font-medium ${
+                countTrimmedDescriptionChars(draft.description) >= MIN_PROPERTY_DESCRIPTION_LENGTH
+                  ? "text-emerald-700"
+                  : "text-amber-700"
+              }`}
+            >
+              {countTrimmedDescriptionChars(draft.description)} / {MIN_PROPERTY_DESCRIPTION_LENGTH}{" "}
+              min characters
+            </span>
+          </div>
           <textarea
             id="compact-description"
             rows={4}
             value={draft.description}
             onChange={(event) => update("description", event.target.value)}
+            placeholder="Describe your property in at least 50 characters..."
             className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] w-full resize-none rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm outline-none"
           />
-        </FormField>
+          {draft.description.length > 0 && validatePropertyDescription(draft.description) ? (
+            <p role="alert" className="mt-1 text-xs font-medium text-rose-700">
+              {validatePropertyDescription(draft.description)}
+            </p>
+          ) : null}
+        </div>
       </section>
     );
   if (step === 1)
@@ -1390,33 +1535,76 @@ function renderCompactStep(
     );
   if (step === 7)
     return (
-      <section>
+      <section className="space-y-4">
         <h2 className="font-display text-2xl text-slate-900">Photos</h2>
-        <label className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] mt-4 block cursor-pointer rounded-xl border border-dashed border-slate-300 p-5 text-center text-sm font-semibold text-slate-900">
-          <input
-            type="file"
-            accept="image/*"
-            multiple
-            className="sr-only"
-            onChange={(event) => void uploadFiles(event.target.files)}
-          />
-          Choose images (max 10 MB each)
-        </label>
-        <NativePhotoButtons onFiles={uploadFiles} />
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="relative block cursor-pointer rounded-xl border-2 border-dashed border-[#1b2e4b]/40 bg-slate-50/70 p-4 text-center text-sm font-semibold text-[#1b2e4b]">
+            <input
+              type="file"
+              accept="image/*"
+              tabIndex={-1}
+              className="hidden"
+              onChange={(event) => {
+                void uploadFiles(event.target.files, "cover");
+                event.currentTarget.value = "";
+              }}
+            />
+            Upload cover photo (max 10 MB)
+          </label>
+          <label className="relative block cursor-pointer rounded-xl border border-dashed border-slate-300 p-4 text-center text-sm font-semibold text-slate-900">
+            <input
+              type="file"
+              accept="image/*"
+              multiple
+              tabIndex={-1}
+              className="hidden"
+              onChange={(event) => {
+                void uploadFiles(event.target.files, "gallery");
+                event.currentTarget.value = "";
+              }}
+            />
+            Add gallery photos (max 10 MB each)
+          </label>
+        </div>
+        <NativePhotoButtons onFiles={(files) => uploadFiles(files, "gallery")} />
         <div className="mt-4 grid gap-3 sm:grid-cols-3">
-          {draft.images.map((image) => (
+          {draft.images.map((image, index) => (
             <article
               key={image.id}
-              className="overflow-hidden rounded-xl border border-slate-200"
+              className={`overflow-hidden rounded-xl border ${image.isCover ? "border-[#1b2e4b] ring-2 ring-[#1b2e4b]/15" : "border-slate-200"}`}
             >
-              <img src={image.url} alt={image.name} className="aspect-[4/3] w-full object-cover" />
-              <button
-                type="button"
-                onClick={() => void removeImage(image.id)}
-                className="p-2 text-xs font-semibold text-red-700"
-              >
-                Remove
-              </button>
+              <div className="relative">
+                <img src={image.url} alt={image.name} className="aspect-[4/3] w-full object-cover" />
+                {image.isCover ? (
+                  <span className="absolute left-2 top-2 rounded-full bg-[#1b2e4b] px-2 py-0.5 text-[10px] font-semibold text-white">
+                    Cover photo
+                  </span>
+                ) : null}
+              </div>
+              <div className="flex items-center justify-between gap-2 p-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    update(
+                      "images",
+                      draft.images.map((item, position) => ({
+                        ...item,
+                        isCover: position === index,
+                      })),
+                    )
+                  }
+                  className="text-xs font-semibold text-slate-900"
+                >
+                  {image.isCover ? "Cover photo" : "Set as cover"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void removeImage(image.id)}
+                  className="text-xs font-semibold text-red-700"
+                >
+                  Remove
+                </button>
+              </div>
             </article>
           ))}
         </div>
@@ -1481,7 +1669,10 @@ function renderStep(
   step: number,
   draft: DraftFields,
   update: <Key extends keyof DraftFields>(key: Key, value: DraftFields[Key]) => void,
-  uploadFiles: (files: FileList | File[] | null) => Promise<void>,
+  uploadFiles: (
+    files: FileList | File[] | null,
+    mode?: "cover" | "gallery",
+  ) => Promise<void>,
   removeImage: (imageId: string) => Promise<void>,
 ) {
   const updateField = (key: keyof DraftFields, value: unknown) => {
@@ -1539,15 +1730,36 @@ function renderStep(
   if (step === 1)
     return (
       <div className="space-y-4">
-        <FormField id="description" label="Description">
+        <div>
+          <div className="mb-1 flex items-center justify-between gap-2">
+            <label htmlFor="description" className="text-xs font-semibold text-slate-700">
+              Description *
+            </label>
+            <span
+              className={`text-[11px] font-medium ${
+                countTrimmedDescriptionChars(draft.description) >= MIN_PROPERTY_DESCRIPTION_LENGTH
+                  ? "text-emerald-700"
+                  : "text-amber-700"
+              }`}
+            >
+              {countTrimmedDescriptionChars(draft.description)} / {MIN_PROPERTY_DESCRIPTION_LENGTH}{" "}
+              min characters
+            </span>
+          </div>
           <textarea
             id="description"
             rows={7}
             value={draft.description}
             onChange={(event) => update("description", event.target.value)}
+            placeholder="Describe your property in at least 50 characters..."
             className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm outline-none"
           />
-        </FormField>
+          {draft.description.length > 0 && validatePropertyDescription(draft.description) ? (
+            <p role="alert" className="mt-1 text-xs font-medium text-rose-700">
+              {validatePropertyDescription(draft.description)}
+            </p>
+          ) : null}
+        </div>
       </div>
     );
   if (step === 2)
@@ -1650,17 +1862,36 @@ function renderStep(
   if (step === 9)
     return (
       <div>
-        <label className="outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] block cursor-pointer rounded-2xl border border-dashed border-slate-300 p-6 text-center text-sm font-semibold text-slate-900">
-          <input
-            type="file"
-            accept="image/*"
-            multiple
-            className="sr-only"
-            onChange={(event) => void uploadFiles(event.target.files)}
-          />
-          Choose images (max 10 MB each)
-        </label>
-        <NativePhotoButtons onFiles={uploadFiles} />
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="relative block cursor-pointer rounded-2xl border-2 border-dashed border-[#1b2e4b]/40 bg-slate-50/70 p-5 text-center text-sm font-semibold text-[#1b2e4b]">
+            <input
+              type="file"
+              accept="image/*"
+              tabIndex={-1}
+              className="hidden"
+              onChange={(event) => {
+                void uploadFiles(event.target.files, "cover");
+                event.currentTarget.value = "";
+              }}
+            />
+            Upload cover photo (max 10 MB)
+          </label>
+          <label className="relative block cursor-pointer rounded-2xl border border-dashed border-slate-300 p-5 text-center text-sm font-semibold text-slate-900">
+            <input
+              type="file"
+              accept="image/*"
+              multiple
+              tabIndex={-1}
+              className="hidden"
+              onChange={(event) => {
+                void uploadFiles(event.target.files, "gallery");
+                event.currentTarget.value = "";
+              }}
+            />
+            Add gallery photos (max 10 MB each)
+          </label>
+        </div>
+        <NativePhotoButtons onFiles={(files) => uploadFiles(files, "gallery")} />
         <div className="mt-5 grid gap-3 sm:grid-cols-2">
           {draft.images.map((image, index) => (
             <article

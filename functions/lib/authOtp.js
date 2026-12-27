@@ -1,6 +1,6 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.verifyMobileOtp = exports.requestMobileOtp = exports.verifyEmailOtp = exports.requestEmailOtp = void 0;
+exports.syncEmailVerificationStatus = exports.verifyMobileOtp = exports.requestMobileOtp = exports.verifyEmailOtp = exports.requestEmailOtp = void 0;
 const auth_1 = require("firebase-admin/auth");
 const firestore_1 = require("firebase-admin/firestore");
 const https_1 = require("firebase-functions/https");
@@ -598,4 +598,31 @@ exports.verifyMobileOtp = (0, https_1.onCall)({ region: "asia-south1", memory: "
         currentOrigin: callerOrigin,
         deferLocalToken: parsed.data.deferLocalToken === true,
     });
+});
+/**
+ * Trusted server-side sync of Firebase Authentication emailVerified status into Firestore.
+ * Never accepts a client-supplied emailVerified boolean; always reads Firebase Admin Auth directly.
+ */
+exports.syncEmailVerificationStatus = (0, https_1.onCall)({ region: "asia-south1", memory: "256MiB", timeoutSeconds: 15, maxInstances: 10 }, async (request) => {
+    if (!request.auth?.uid) {
+        throw new https_1.HttpsError("unauthenticated", "Sign in to verify your email status.");
+    }
+    const uid = request.auth.uid;
+    const authUser = await (0, auth_1.getAuth)().getUser(uid);
+    if (authUser.disabled) {
+        throw new https_1.HttpsError("permission-denied", "This account has been disabled.");
+    }
+    const authoritativeEmail = authUser.email ?? "";
+    const authoritativeVerified = Boolean(authoritativeEmail) && authUser.emailVerified === true;
+    await (0, firestore_1.getFirestore)()
+        .doc(`users/${uid}`)
+        .set({
+        email: authoritativeEmail,
+        emailVerified: authoritativeVerified,
+        updatedAt: firestore_1.FieldValue.serverTimestamp(),
+    }, { merge: true });
+    return {
+        email: authoritativeEmail,
+        emailVerified: authoritativeVerified,
+    };
 });

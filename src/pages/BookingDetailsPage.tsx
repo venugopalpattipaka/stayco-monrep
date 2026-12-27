@@ -103,8 +103,8 @@ type BookingView = {
   checkedOutAt?: TimestampLike;
   completedAt?: TimestampLike;
   guestCount:
-    | number
-    | { adults?: number; children?: number; infants?: number; childAges?: number[] };
+  | number
+  | { adults?: number; children?: number; infants?: number; childAges?: number[] };
   adults?: number;
   children?: number;
   infants?: number;
@@ -144,16 +144,16 @@ type BookingView = {
   addOnsTotal?: number;
   couponCode?: string;
   quote?:
-    | (BookingQuote & {
-        addOnsTotal?: number;
-        selectedAddOns?: Array<{ id: string; title: string; quantity: number; amount: number }>;
-      })
-    | Array<
-        BookingQuote & {
-          addOnsTotal?: number;
-          selectedAddOns?: Array<{ id: string; title: string; quantity: number; amount: number }>;
-        }
-      >;
+  | (BookingQuote & {
+    addOnsTotal?: number;
+    selectedAddOns?: Array<{ id: string; title: string; quantity: number; amount: number }>;
+  })
+  | Array<
+    BookingQuote & {
+      addOnsTotal?: number;
+      selectedAddOns?: Array<{ id: string; title: string; quantity: number; amount: number }>;
+    }
+  >;
   cancellationPolicySnapshot?: CancellationPolicySnapshot;
   cancellationFee?: number;
   refundAmount?: number;
@@ -270,21 +270,21 @@ export function BookingDetailsPage() {
   const mergedProperty: BookingProperty | null =
     clientProperty || authoritativeProperty
       ? {
-          ...(clientProperty ?? {}),
-          ...(authoritativeProperty ?? {}),
-          host: {
-            ...(clientProperty?.host ?? {}),
-            ...(authoritativeProperty?.host ?? {}),
-          },
-        }
+        ...(clientProperty ?? {}),
+        ...(authoritativeProperty ?? {}),
+        host: {
+          ...(clientProperty?.host ?? {}),
+          ...(authoritativeProperty?.host ?? {}),
+        },
+      }
       : null;
   const property: BookingProperty | null = mergedProperty
     ? {
-        ...mergedProperty,
-        images: normalizePropertyImages(authoritativeProperty?.images, clientProperty?.images),
-        latitude: toFiniteNumber(mergedProperty.latitude),
-        longitude: toFiniteNumber(mergedProperty.longitude),
-      }
+      ...mergedProperty,
+      images: normalizePropertyImages(authoritativeProperty?.images, clientProperty?.images),
+      latitude: toFiniteNumber(mergedProperty.latitude),
+      longitude: toFiniteNumber(mergedProperty.longitude),
+    }
     : null;
   const [paymentRecord, setPaymentRecord] = useState<PaymentRecord | null>(null);
   const [refundRecord, setRefundRecord] = useState<RefundRecord | null>(null);
@@ -368,16 +368,16 @@ export function BookingDetailsPage() {
           typeof publicProp?.latitude === "number" && Number.isFinite(publicProp.latitude)
             ? publicProp.latitude
             : Number.isFinite(parsedLat) &&
-                rawProp?.latitude !== null &&
-                rawProp?.latitude !== undefined
+              rawProp?.latitude !== null &&
+              rawProp?.latitude !== undefined
               ? parsedLat
               : prev?.latitude,
         longitude:
           typeof publicProp?.longitude === "number" && Number.isFinite(publicProp.longitude)
             ? publicProp.longitude
             : Number.isFinite(parsedLng) &&
-                rawProp?.longitude !== null &&
-                rawProp?.longitude !== undefined
+              rawProp?.longitude !== null &&
+              rawProp?.longitude !== undefined
               ? parsedLng
               : prev?.longitude,
         contactPhone: rawProp?.contactPhone || publicProp?.contactPhone || prev?.contactPhone,
@@ -420,7 +420,7 @@ export function BookingDetailsPage() {
           setCheckInCode(String(snapshot.data().code ?? ""));
         }
       })
-      .catch(() => {});
+      .catch(() => { });
 
     void getDoc(doc(firestore, "bookingCheckInCodes", bookingId))
       .then((snapshot) => {
@@ -576,12 +576,12 @@ export function BookingDetailsPage() {
   const rawPaymentStatus = paymentRecord?.status ?? booking.paymentStatus ?? "pending";
   const effectivePaymentStatus =
     rawPaymentStatus !== "paid" &&
-    rawPaymentStatus !== "failed" &&
-    !["refunded", "refund_pending", "partially_refunded"].includes(rawPaymentStatus) &&
-    (booking.status === "confirmed" ||
-      booking.status === "completed" ||
-      Boolean(booking.razorpayPaymentId) ||
-      Boolean(paymentRecord?.razorpayPaymentId))
+      rawPaymentStatus !== "failed" &&
+      !["refunded", "refund_pending", "partially_refunded"].includes(rawPaymentStatus) &&
+      (booking.status === "confirmed" ||
+        booking.status === "completed" ||
+        Boolean(booking.razorpayPaymentId) ||
+        Boolean(paymentRecord?.razorpayPaymentId))
       ? "paid"
       : rawPaymentStatus;
   const isInvoiceAvailable = Boolean(
@@ -591,7 +591,7 @@ export function BookingDetailsPage() {
       effectivePaymentStatus === "paid" ||
       booking.status === "payment_processing" ||
       (pageLocation.state as { paymentStatus?: string } | null)?.paymentStatus ===
-        "payment_processing" ||
+      "payment_processing" ||
       (pageLocation.state as { paymentStatus?: string } | null)?.paymentStatus === "confirmed" ||
       (booking.totalAmount > 0 && !["cancelled", "refund_pending"].includes(booking.status))),
   );
@@ -632,19 +632,19 @@ export function BookingDetailsPage() {
   const unitNames = (booking.unitName ?? "Selected unit").split(",").map((name) => name.trim());
   const unitRows = booking.unitSelections?.length
     ? booking.unitSelections.map((selection, index) => ({
-        name: selection.unitName ?? unitNames[index] ?? `Unit ${index + 1}`,
-        unitId: selection.unitId ?? "—",
-        unitTypeId: selection.unitTypeId ?? "—",
-        quantity: selection.quantity ?? 1,
-      }))
+      name: selection.unitName ?? unitNames[index] ?? `Unit ${index + 1}`,
+      unitId: selection.unitId ?? "—",
+      unitTypeId: selection.unitTypeId ?? "—",
+      quantity: selection.quantity ?? 1,
+    }))
     : [
-        {
-          name: unitNames[0],
-          unitId: booking.unitId ?? "—",
-          unitTypeId: booking.unitTypeId ?? "—",
-          quantity: booking.quantity ?? 1,
-        },
-      ];
+      {
+        name: unitNames[0],
+        unitId: booking.unitId ?? "—",
+        unitTypeId: booking.unitTypeId ?? "—",
+        quantity: booking.quantity ?? 1,
+      },
+    ];
   const unitCount = unitRows.reduce((sum, unit) => sum + unit.quantity, 0);
   const accommodationAmount = quoteItems.length
     ? quoteItems.reduce((sum, item) => sum + (Number(item?.accommodation ?? 0) || 0), 0)
@@ -742,8 +742,8 @@ export function BookingDetailsPage() {
   const checkOutClock =
     extractTime(
       booking.cancellationPolicySnapshot?.checkOutTime ||
-        booking.checkOutTime ||
-        property?.checkOut,
+      booking.checkOutTime ||
+      property?.checkOut,
     ) || "11:00";
   const checkInTime = formatTime(checkInClock);
   const checkOutTime = formatTime(checkOutClock);
@@ -937,8 +937,8 @@ export function BookingDetailsPage() {
       : booking.status === "confirmed"
         ? "Scheduled"
         : booking.status === "cancelled" ||
-            booking.status === "refunded" ||
-            booking.status === "expired"
+          booking.status === "refunded" ||
+          booking.status === "expired"
           ? "Inactive"
           : "Pending confirmation";
   const checkOutStatusLabel =
@@ -962,9 +962,9 @@ export function BookingDetailsPage() {
     ? property.houseRules.filter((r) => typeof r === "string" && r.trim())
     : typeof property?.houseRules === "string" && property.houseRules.trim()
       ? property.houseRules
-          .split(/\r?\n/)
-          .map((line) => line.trim())
-          .filter(Boolean)
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean)
       : [];
 
   const isCancelledOrRefunded =
@@ -1195,10 +1195,10 @@ export function BookingDetailsPage() {
                                     ? "Booking Cancelled"
                                     : "Booking Details"}
                   </h1>
-                  <p className="mt-1 text-xs sm:text-sm text-slate-200/95">
+                  <p className="mt-1 text-xs sm:text-sm text-slate-400/95">
                     {confirmationSubtitle}
                   </p>
-                  <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-200">
+                  <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-400">
                     <span>
                       <strong className="font-semibold text-white">{propertyName}</strong> ·{" "}
                       {unitSummary}
@@ -1222,7 +1222,7 @@ export function BookingDetailsPage() {
                         <p className="mt-0.5 font-mono text-2xl font-extrabold tracking-[0.18em] text-white">
                           {checkInCode}
                         </p>
-                        <p className="mt-0.5 text-[10px] text-slate-300">
+                        <p className="mt-0.5 text-[10px] text-slate-400">
                           Private credential · hidden in print/PDF
                         </p>
                       </>
@@ -1577,13 +1577,12 @@ export function BookingDetailsPage() {
                       <span>Payment details</span>
                     </h3>
                     <span
-                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                        effectivePaymentStatus === "paid"
-                          ? "bg-emerald-100 text-emerald-800"
-                          : effectivePaymentStatus === "failed"
-                            ? "bg-rose-100 text-rose-800"
-                            : "bg-amber-100 text-amber-800"
-                      }`}
+                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${effectivePaymentStatus === "paid"
+                        ? "bg-emerald-100 text-emerald-800"
+                        : effectivePaymentStatus === "failed"
+                          ? "bg-rose-100 text-rose-800"
+                          : "bg-amber-100 text-amber-800"
+                        }`}
                     >
                       {paymentLabel(effectivePaymentStatus)}
                     </span>
@@ -1666,7 +1665,7 @@ export function BookingDetailsPage() {
                     ) : null}
                   </dl>
                   {effectivePaymentStatus === "pending" ||
-                  effectivePaymentStatus === "processing" ? (
+                    effectivePaymentStatus === "processing" ? (
                     <p className="mt-3 flex items-start gap-2 rounded-xl border border-amber-200/80 bg-amber-50/70 px-3 py-2 text-xs text-amber-900">
                       <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                       <span>
@@ -1682,13 +1681,12 @@ export function BookingDetailsPage() {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <h3 className="inline-flex items-center gap-1.5 text-sm font-bold text-slate-900">
                       <ShieldCheck
-                        className={`h-4 w-4 ${
-                          cancellation.tone === "free"
-                            ? "text-emerald-600"
-                            : cancellation.tone === "partial"
-                              ? "text-amber-600"
-                              : "text-rose-600"
-                        }`}
+                        className={`h-4 w-4 ${cancellation.tone === "free"
+                          ? "text-emerald-600"
+                          : cancellation.tone === "partial"
+                            ? "text-amber-600"
+                            : "text-rose-600"
+                          }`}
                         aria-hidden="true"
                       />
                       <span>Cancellation policy</span>
@@ -1699,13 +1697,12 @@ export function BookingDetailsPage() {
                       </span>
                       {cancellation.policyBadge ? (
                         <span
-                          className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${
-                            cancellation.tone === "free"
-                              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-                              : cancellation.tone === "partial"
-                                ? "border-amber-200 bg-amber-50 text-amber-900"
-                                : "border-slate-200 bg-slate-100 text-slate-800"
-                          }`}
+                          className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${cancellation.tone === "free"
+                            ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                            : cancellation.tone === "partial"
+                              ? "border-amber-200 bg-amber-50 text-amber-900"
+                              : "border-slate-200 bg-slate-100 text-slate-800"
+                            }`}
                         >
                           {cancellation.policyBadge}
                         </span>
@@ -1727,13 +1724,12 @@ export function BookingDetailsPage() {
                   ) : null}
 
                   <div
-                    className={`mt-3 rounded-xl border px-3.5 py-2.5 text-xs ${
-                      cancellation.tone === "free"
-                        ? "border-emerald-200/80 bg-emerald-50/70 text-emerald-950"
-                        : cancellation.tone === "partial"
-                          ? "border-amber-200/80 bg-amber-50/70 text-amber-950"
-                          : "border-rose-200/80 bg-rose-50/60 text-rose-950"
-                    }`}
+                    className={`mt-3 rounded-xl border px-3.5 py-2.5 text-xs ${cancellation.tone === "free"
+                      ? "border-emerald-200/80 bg-emerald-50/70 text-emerald-950"
+                      : cancellation.tone === "partial"
+                        ? "border-amber-200/80 bg-amber-50/70 text-amber-950"
+                        : "border-rose-200/80 bg-rose-50/60 text-rose-950"
+                      }`}
                   >
                     <p className="font-semibold">{cancellation.headline}</p>
                     <p className="mt-0.5 leading-relaxed opacity-90">{cancellation.summary}</p>
@@ -1819,15 +1815,14 @@ export function BookingDetailsPage() {
                       <li key={rule.title} className="flex items-start gap-2">
                         <span
                           aria-hidden="true"
-                          className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${
-                            rule.dot === "green"
-                              ? "bg-emerald-500"
-                              : rule.dot === "amber"
-                                ? "bg-amber-500"
-                                : rule.dot === "red"
-                                  ? "bg-rose-500"
-                                  : "bg-slate-400"
-                          }`}
+                          className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${rule.dot === "green"
+                            ? "bg-emerald-500"
+                            : rule.dot === "amber"
+                              ? "bg-amber-500"
+                              : rule.dot === "red"
+                                ? "bg-rose-500"
+                                : "bg-slate-400"
+                            }`}
                         />
                         <p className="leading-relaxed">
                           <span className="font-semibold text-slate-900">{rule.title}:</span>{" "}
@@ -1999,11 +1994,10 @@ export function BookingDetailsPage() {
                 <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-3">
                   <h2 className="text-base font-bold text-slate-900">Price summary</h2>
                   <span
-                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                      effectivePaymentStatus === "paid"
-                        ? "bg-emerald-100 text-emerald-800"
-                        : "bg-amber-100 text-amber-800"
-                    }`}
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${effectivePaymentStatus === "paid"
+                      ? "bg-emerald-100 text-emerald-800"
+                      : "bg-amber-100 text-amber-800"
+                      }`}
                   >
                     {paymentLabel(effectivePaymentStatus)}
                   </span>
@@ -2251,11 +2245,11 @@ function formatLongDate(value: string) {
   return Number.isNaN(date.getTime())
     ? value
     : new Intl.DateTimeFormat("en-IN", {
-        weekday: "long",
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-      }).format(date);
+      weekday: "long",
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    }).format(date);
 }
 
 function formatShortDay(value: string) {
@@ -2408,8 +2402,8 @@ function getCancellationDetails(
   const freeActive = Boolean(freeUntil && freeUntil.getTime() > now);
   const futurePartialTiers = hasValidArrival
     ? partialTiers.filter(
-        (tier) => arrival.getTime() - tier.hoursBeforeCheckIn * 60 * 60 * 1000 > now,
-      )
+      (tier) => arrival.getTime() - tier.hoursBeforeCheckIn * 60 * 60 * 1000 > now,
+    )
     : [];
 
   type RuleItem = { title: string; detail: string; dot: "green" | "amber" | "red" | "slate" };
@@ -2540,19 +2534,19 @@ function getCancellationDetails(
   const costs =
     freeActive && freeUntil
       ? [
-          { label: `until ${formatDeadline(freeUntil)}`, amount: 0 },
-          ...tiers
-            .filter((tier) => tier.refundPercent < 100)
-            .map((tier) => ({
-              label: `from ${formatDeadline(new Date(arrival.getTime() - tier.hoursBeforeCheckIn * 60 * 60 * 1000))}`,
-              amount: Math.round((total * (100 - tier.refundPercent)) / 100),
-            })),
-        ]
+        { label: `until ${formatDeadline(freeUntil)}`, amount: 0 },
+        ...tiers
+          .filter((tier) => tier.refundPercent < 100)
+          .map((tier) => ({
+            label: `from ${formatDeadline(new Date(arrival.getTime() - tier.hoursBeforeCheckIn * 60 * 60 * 1000))}`,
+            amount: Math.round((total * (100 - tier.refundPercent)) / 100),
+          })),
+      ]
       : futurePartialTiers.length > 0
         ? futurePartialTiers.map((tier) => ({
-            label: `until ${formatDeadline(new Date(arrival.getTime() - tier.hoursBeforeCheckIn * 60 * 60 * 1000))}`,
-            amount: Math.round((total * (100 - tier.refundPercent)) / 100),
-          }))
+          label: `until ${formatDeadline(new Date(arrival.getTime() - tier.hoursBeforeCheckIn * 60 * 60 * 1000))}`,
+          amount: Math.round((total * (100 - tier.refundPercent)) / 100),
+        }))
         : [{ label: "current cancellation fee (non-refundable)", amount: total }];
 
   return { policyBadge: policyLabel, tone, headline, summary, description, rules, costs };

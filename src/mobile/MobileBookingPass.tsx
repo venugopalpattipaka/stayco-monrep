@@ -258,6 +258,26 @@ export function MobileBookingPass({
               <MapPin className="h-3.5 w-3.5 shrink-0 text-[var(--color-amber)]" />
               <span className="truncate">{location || "Address shown in confirmation"}</span>
             </p>
+            {typeof latitude === "number" &&
+            Number.isFinite(latitude) &&
+            typeof longitude === "number" &&
+            Number.isFinite(longitude) ? (
+              <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-[11px] text-slate-200">
+                <span className="font-semibold text-white">GPS:</span>
+                <span>
+                  {latitude}, {longitude}
+                </span>
+                <span>·</span>
+                <a
+                  href={`https://www.google.com/maps?q=${latitude},${longitude}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="font-semibold text-amber-300 underline"
+                >
+                  View on map
+                </a>
+              </p>
+            ) : null}
             {checkInCode && status === "confirmed" ? (
               <div className="mt-2 inline-flex items-center gap-1.5 rounded-lg bg-amber-400/20 px-2.5 py-1 text-xs font-bold text-amber-300 border border-amber-400/30">
                 <span>Check-in Code:</span>

@@ -165,9 +165,8 @@ it("renders canonical add-on titles, property mobile, GPS coordinates, omits zer
   expect(screen.getByText("+91 9876543210")).toBeTruthy();
   expect(screen.queryByRole("link", { name: /\+91 9876543210/i })).toBeNull();
 
-  const gpsLink = screen.getByRole("link", {
-    name: /GPS Coordinates:\s*N 18\.6414,\s*E 72\.8722/i,
-  });
+  expect(screen.getByText(/18\.6414,\s*72\.8722/)).toBeTruthy();
+  const gpsLink = screen.getByRole("link", { name: /View on map/i });
   expect(gpsLink.getAttribute("href")).toBe("https://www.google.com/maps?q=18.6414,72.8722");
 
   expect(screen.queryByText("Cleaning charges")).toBeNull();

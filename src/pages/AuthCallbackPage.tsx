@@ -3,6 +3,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { AlertCircle, Loader2 } from "lucide-react";
 import { exchangeCrossDomainHandoff } from "@/services/sessionService";
 import { buildEntryLoginUrl, getCurrentAppKey } from "@/lib/domainConfig";
+import { isStaffRole } from "@/lib/roles";
 
 function preloadTargetPortalRoutes(appKey: ReturnType<typeof getCurrentAppKey>) {
   const buildRole = import.meta.env.VITE_APP_ROLE || "all";
@@ -37,7 +38,19 @@ export function AuthCallbackPage() {
     void exchangeCrossDomainHandoff(handoff)
       .then((res) => {
         if (!active) return;
-        navigate(res.redirectPath || "/", { replace: true });
+        const destPath = res.redirectPath || "/";
+        const isPlainGuest =
+          !res.roles.some(isStaffRole) &&
+          !res.roles.includes("owner") &&
+          !res.roles.includes("supervisor");
+        const nextPath =
+          res.targetApp === "guest" &&
+          isPlainGuest &&
+          !res.profileComplete &&
+          !destPath.startsWith("/account/profile")
+            ? `/account/profile?onboarding=1&redirect=${encodeURIComponent(destPath)}`
+            : destPath;
+        navigate(nextPath, { replace: true });
       })
       .catch((err) => {
         if (!active) return;

@@ -23,6 +23,8 @@ import {
   normalizePropertyAddOns,
   selectedAddOnsSchema,
 } from "./domain/addOns.js";
+import { validatePropertyDescription } from "./domain/propertyValidation.js";
+import { validateIndiaCoordinates } from "./domain/indiaLocation.js";
 import { setUnitBookingEnabled } from "./unitBookingControl.js";
 import { setupUnitInventory } from "./unitInventorySetup.js";
 import { ensureCustomerReference } from "./customerReferences.js";
@@ -37,7 +39,13 @@ export { individualBooking, processIndividualRefunds } from "./individualBooking
 export { couponCommand } from "./coupons.js";
 import { normalizeCouponCode } from "./coupons.js";
 export { checkInBooking } from "./checkIn.js";
-export { requestEmailOtp, verifyEmailOtp, requestMobileOtp, verifyMobileOtp } from "./authOtp.js";
+export {
+  requestEmailOtp,
+  verifyEmailOtp,
+  requestMobileOtp,
+  verifyMobileOtp,
+  syncEmailVerificationStatus,
+} from "./authOtp.js";
 export {
   resolveAuthorizedSession,
   createAuthHandoff,
@@ -889,13 +897,15 @@ async function startPayment(bookingId: string) {
       .catch(() => undefined);
     throw err;
   }
-  await bookingRef.update({
+  const batch = db.batch();
+  batch.update(bookingRef, {
     status: "payment_processing",
     orderState: "ready",
     razorpayOrderId: order.id,
     updatedAt: FieldValue.serverTimestamp(),
   });
-  await db.collection("payments").doc(bookingId).set(
+  batch.set(
+    db.collection("payments").doc(bookingId),
     {
       bookingId,
       guestId: booking.guestId,
@@ -909,16 +919,19 @@ async function startPayment(bookingId: string) {
     },
     { merge: true },
   );
-  await event(
-    db,
+  batch.set(db.collection("bookingEvents").doc(), {
     bookingId,
-    booking,
-    String(booking.status),
-    "payment_processing",
-    "system",
-    "payment_order_created",
-    { razorpayOrderId: order.id },
-  );
+    propertyId: booking.propertyId,
+    guestId: booking.guestId,
+    fromStatus: String(booking.status),
+    toStatus: "payment_processing",
+    actorId: "system",
+    eventType: "payment_order_created",
+    metadata: { razorpayOrderId: order.id },
+    createdAt: FieldValue.serverTimestamp(),
+    updatedAt: FieldValue.serverTimestamp(),
+  });
+  await batch.commit();
   return {
     bookingId,
     orderId: order.id,
@@ -948,6 +961,7 @@ export const createBooking = onCall(
     const holdRef = db.collection("bookingHolds").doc(bookingRef.id);
     let bookingMode = "request";
     let reusedExisting = false;
+    let createdBooking: Record<string, unknown> | null = null;
     await db.runTransaction(async (transaction) => {
       if (deterministicId) {
         const existingSnap = await transaction.get(bookingRef);
@@ -1032,10 +1046,12 @@ export const createBooking = onCall(
         currency: "INR",
         paymentStatus: "pending",
         holdExpiresAt,
+        ...(bookingMode === "instant" ? { orderState: "creating" } : {}),
         razorpayOrderId: null,
         createdAt: FieldValue.serverTimestamp(),
         updatedAt: FieldValue.serverTimestamp(),
       };
+      createdBooking = booking;
       transaction.set(bookingRef, booking);
       if (bookingMode === "instant") {
         transaction.set(holdRef, {
@@ -1070,23 +1086,27 @@ export const createBooking = onCall(
         );
       }
     });
-    const booking = (await bookingRef.get()).data() ?? {};
     if (reusedExisting) {
       if (bookingMode === "request") {
         return { bookingId: bookingRef.id, mode: bookingMode };
       }
       return { ...(await startPayment(bookingRef.id)), mode: bookingMode };
     }
-    await event(
-      db,
-      bookingRef.id,
-      booking,
-      null,
-      String(booking.status),
-      request.auth.uid,
-      bookingMode === "instant" ? "instant_booking_started" : "booking_requested",
-    );
-    await db.collection("auditLogs").doc().set({
+    const booking = createdBooking ?? ((await bookingRef.get()).data() ?? {});
+    const logBatch = db.batch();
+    logBatch.set(db.collection("bookingEvents").doc(), {
+      bookingId: bookingRef.id,
+      propertyId: booking.propertyId,
+      guestId: booking.guestId,
+      fromStatus: null,
+      toStatus: String(booking.status),
+      actorId: request.auth.uid,
+      eventType: bookingMode === "instant" ? "instant_booking_started" : "booking_requested",
+      metadata: {},
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    logBatch.set(db.collection("auditLogs").doc(), {
       actorId: request.auth.uid,
       action: "booking_created",
       targetType: "booking",
@@ -1096,14 +1116,75 @@ export const createBooking = onCall(
       updatedAt: FieldValue.serverTimestamp(),
     });
     if (bookingMode === "request") {
-      await notify(
-        booking.ownerId,
-        "New booking request",
-        "A guest has requested dates for your property.",
-      );
+      await Promise.all([
+        logBatch.commit(),
+        notify(
+          String(booking.ownerId ?? ""),
+          "New booking request",
+          "A guest has requested dates for your property.",
+        ),
+      ]);
       return { bookingId: bookingRef.id, mode: bookingMode };
     }
-    return { ...(await startPayment(bookingRef.id)), mode: bookingMode };
+    // Instant booking fast path: create Razorpay order in parallel with event/audit batch
+    // (orderState="creating" was already claimed atomically in Transaction #1).
+    const logCommitPromise = logBatch.commit();
+    let order: { id: string; amount: number | string; currency: string };
+    try {
+      order = await createPaymentOrder(bookingRef.id, asNumber(booking.totalAmount));
+    } catch (err) {
+      await Promise.allSettled([
+        logCommitPromise,
+        bookingRef.update({
+          orderState: FieldValue.delete(),
+          updatedAt: FieldValue.serverTimestamp(),
+        }),
+      ]);
+      throw err;
+    }
+    const finalBatch = db.batch();
+    finalBatch.update(bookingRef, {
+      status: "payment_processing",
+      orderState: "ready",
+      razorpayOrderId: order.id,
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    finalBatch.set(
+      db.collection("payments").doc(bookingRef.id),
+      {
+        bookingId: bookingRef.id,
+        guestId: booking.guestId,
+        status: "pending",
+        amount: order.amount,
+        amountRupees: booking.totalAmount,
+        currency: "INR",
+        razorpayOrderId: order.id,
+        createdAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      },
+      { merge: true },
+    );
+    finalBatch.set(db.collection("bookingEvents").doc(), {
+      bookingId: bookingRef.id,
+      propertyId: booking.propertyId,
+      guestId: booking.guestId,
+      fromStatus: String(booking.status),
+      toStatus: "payment_processing",
+      actorId: "system",
+      eventType: "payment_order_created",
+      metadata: { razorpayOrderId: order.id },
+      createdAt: FieldValue.serverTimestamp(),
+      updatedAt: FieldValue.serverTimestamp(),
+    });
+    await Promise.all([logCommitPromise, finalBatch.commit()]);
+    return {
+      bookingId: bookingRef.id,
+      orderId: order.id,
+      amount: order.amount,
+      currency: "INR",
+      keyId: process.env.RAZORPAY_KEY_ID ?? "",
+      mode: bookingMode,
+    };
   },
 );
 
@@ -2342,6 +2423,32 @@ export const adminOperation = onCall(
         if ("addOns" in propertyChanges) {
           propertyChanges.addOns = normalizePropertyAddOns(propertyChanges.addOns);
         }
+        if ("description" in propertyChanges) {
+          const descError = validatePropertyDescription(propertyChanges.description);
+          if (descError) {
+            throw new HttpsError("invalid-argument", descError);
+          }
+          propertyChanges.description = String(propertyChanges.description).trim();
+        }
+        if ("latitude" in propertyChanges || "longitude" in propertyChanges) {
+          const nextLat =
+            "latitude" in propertyChanges ? propertyChanges.latitude : property.data()?.latitude;
+          const nextLng =
+            "longitude" in propertyChanges ? propertyChanges.longitude : property.data()?.longitude;
+          if (
+            nextLat !== null &&
+            nextLat !== undefined &&
+            nextLat !== "" ||
+            (nextLng !== null && nextLng !== undefined && nextLng !== "")
+          ) {
+            const coordCheck = validateIndiaCoordinates(nextLat, nextLng);
+            if (!coordCheck.valid) {
+              throw new HttpsError("invalid-argument", coordCheck.message);
+            }
+            propertyChanges.latitude = coordCheck.latitude;
+            propertyChanges.longitude = coordCheck.longitude;
+          }
+        }
         if ("serviceFeePercent" in propertyChanges) {
           const percent = Number(propertyChanges.serviceFeePercent);
           if (!Number.isFinite(percent) || percent < 0 || percent > 100) {
@@ -2438,6 +2545,23 @@ export const adminOperation = onCall(
           "This property status transition is not allowed.",
         );
       const propertyData = property.data() ?? {};
+      if (status === "approved" || status === "published") {
+        const descError = validatePropertyDescription(propertyData.description);
+        if (descError) {
+          throw new HttpsError("failed-precondition", descError);
+        }
+        const latVal = propertyData.latitude;
+        const lngVal = propertyData.longitude;
+        if (
+          (latVal !== null && latVal !== undefined && latVal !== "") ||
+          (lngVal !== null && lngVal !== undefined && lngVal !== "")
+        ) {
+          const coordCheck = validateIndiaCoordinates(latVal, lngVal);
+          if (!coordCheck.valid) {
+            throw new HttpsError("failed-precondition", coordCheck.message);
+          }
+        }
+      }
       const ownerId = String(propertyData.ownerId ?? "");
       const publishedImages =
         status === "published"

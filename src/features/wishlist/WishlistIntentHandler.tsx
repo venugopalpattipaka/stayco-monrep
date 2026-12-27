@@ -1,4 +1,5 @@
 import { useAuth } from "@/features/auth/AuthProvider";
+import { markWishlistSavedLocally } from "@/features/wishlist/useWishlist";
 import { useEffect } from "react";
 
 export function WishlistIntentHandler() {
@@ -13,6 +14,7 @@ export function WishlistIntentHandler() {
         propertySlug?: string;
       };
       if (intent.propertyId && intent.propertySlug) {
+        markWishlistSavedLocally(user.uid, intent.propertyId, intent.propertySlug);
         void import("@/services/wishlistService")
           .then(({ addWishlistItem }) =>
             addWishlistItem(user.uid, intent.propertyId!, intent.propertySlug!),

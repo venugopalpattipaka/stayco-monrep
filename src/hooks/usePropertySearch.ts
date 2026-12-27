@@ -68,7 +68,15 @@ function searchKey(filters: SearchFilters) {
   });
 }
 
+export function invalidatePropertySearchCache() {
+  searchCache.clear();
+}
+
 function cachedSearch(filters: SearchFilters) {
+  // Never serve stale cached availability when date filters are active
+  if (filters.checkIn && filters.checkOut) {
+    return publicPropertyRepository.search(filters);
+  }
   const key = searchKey(filters);
   const now = Date.now();
   const cached = searchCache.get(key);

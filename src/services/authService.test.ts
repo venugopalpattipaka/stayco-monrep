@@ -310,4 +310,27 @@ describe("authService", () => {
       mocks.callableMap.delete("verifyEmailOtp");
     }
   });
+
+  it("reads Firestore profileComplete when verifyEmailOtp backend omits profileComplete for a returning guest", async () => {
+    const verifyEmailMock = vi.fn().mockResolvedValue({
+      data: {
+        token: "custom-token-guest",
+        isNewUser: false,
+        role: "guest",
+        roles: ["guest"],
+      },
+    });
+    mocks.callableMap.set("verifyEmailOtp", verifyEmailMock);
+    mocks.mockGetDoc.mockResolvedValueOnce({
+      exists: () => true,
+      data: () => ({ role: "guest", profileComplete: false, displayName: "Returning Guest" }),
+    });
+    try {
+      const result = await verifyEmailOtp("guest@example.com", "123456");
+      expect(result.isNewUser).toBe(false);
+      expect(result.profileComplete).toBe(false);
+    } finally {
+      mocks.callableMap.delete("verifyEmailOtp");
+    }
+  });
 });

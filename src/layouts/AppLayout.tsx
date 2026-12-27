@@ -41,7 +41,7 @@ export function AppLayout() {
     window.scrollTo({ top: 0, left: 0, behavior: "instant" as ScrollBehavior });
     document.documentElement.scrollTop = 0;
     document.body.scrollTop = 0;
-  }, [location.pathname, location.search]);
+  }, [location.pathname]);
 
   // Dedicated workspaces (Admin & Host Partner Portal) provide their own self-contained
   // top navigation, sidebar, and breadcrumbs. They must not inherit the public site's

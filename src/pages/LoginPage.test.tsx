@@ -2,7 +2,7 @@
 import { describe, expect, it, vi, afterEach } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { createElement } from "react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 
 const mocks = vi.hoisted(() => {
   const sendEmailOtp = vi.fn().mockResolvedValue(undefined);
@@ -40,6 +40,10 @@ vi.mock("@/features/auth/AuthProvider", () => ({
 }));
 
 vi.mock("@/lib/firebase", () => ({
+  firebaseAuth: null,
+  firebaseFunctions: null,
+  firestore: null,
+  isFirebaseConfigured: true,
   isGoogleAuthEnabled: true,
   isPhoneAuthEnabled: true,
 }));
@@ -51,6 +55,7 @@ vi.mock("@/services/authService", () => ({
   verifyEmailOtp: mocks.verifyEmailOtp,
   signInWithGoogle: mocks.signInWithGoogle,
   resetPhoneVerifier: mocks.resetPhoneVerifier,
+  consumePendingOtpDestination: () => null,
   readableAuthError: (e: any) => (e instanceof Error ? e.message : "Error"),
 }));
 
@@ -196,5 +201,87 @@ describe("LoginPage", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /use different email or mobile/i }));
     expect(mocks.resetPhoneVerifier).toHaveBeenCalledWith("phone-recaptcha");
+  });
+
+  it("redirects returning guest with incomplete profile to /account/profile?onboarding=1 on every login", async () => {
+    mocks.verifyEmailOtp.mockResolvedValueOnce({
+      user: { uid: "returning-guest-1" },
+      isNewUser: false,
+      profileComplete: false,
+      role: "guest",
+    });
+
+    function LocationProbe() {
+      const loc = useLocation();
+      return createElement("div", { "data-testid": "loc" }, `${loc.pathname}${loc.search}`);
+    }
+
+    render(
+      createElement(
+        MemoryRouter,
+        { initialEntries: ["/login"] },
+        createElement(
+          Routes,
+          null,
+          createElement(Route, { path: "/login", element: createElement(LoginPage) }),
+          createElement(Route, { path: "*", element: createElement(LocationProbe) }),
+        ),
+      ),
+    );
+
+    fireEvent.change(screen.getByPlaceholderText(/name@example.com/i), {
+      target: { value: "returning@example.com" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /continue with email/i }));
+
+    const codeInput = await screen.findByPlaceholderText("••••••");
+    fireEvent.change(codeInput, { target: { value: "123456" } });
+    fireEvent.click(screen.getByRole("button", { name: /verify & continue/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("loc").textContent).toBe(
+        "/account/profile?onboarding=1&redirect=%2Fsearch",
+      );
+    });
+  });
+
+  it("redirects returning guest with completed profile directly to /search", async () => {
+    mocks.verifyEmailOtp.mockResolvedValueOnce({
+      user: { uid: "completed-guest-1" },
+      isNewUser: false,
+      profileComplete: true,
+      role: "guest",
+    });
+
+    function LocationProbe() {
+      const loc = useLocation();
+      return createElement("div", { "data-testid": "loc" }, `${loc.pathname}${loc.search}`);
+    }
+
+    render(
+      createElement(
+        MemoryRouter,
+        { initialEntries: ["/login"] },
+        createElement(
+          Routes,
+          null,
+          createElement(Route, { path: "/login", element: createElement(LoginPage) }),
+          createElement(Route, { path: "*", element: createElement(LocationProbe) }),
+        ),
+      ),
+    );
+
+    fireEvent.change(screen.getByPlaceholderText(/name@example.com/i), {
+      target: { value: "completed@example.com" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /continue with email/i }));
+
+    const codeInput = await screen.findByPlaceholderText("••••••");
+    fireEvent.change(codeInput, { target: { value: "123456" } });
+    fireEvent.click(screen.getByRole("button", { name: /verify & continue/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("loc").textContent).toBe("/search");
+    });
   });
 });

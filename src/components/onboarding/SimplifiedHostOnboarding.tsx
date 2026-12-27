@@ -3,6 +3,11 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { useAuth } from "@/features/auth/AuthProvider";
 import { PhoneOtpVerifier } from "@/components/PhoneOtpVerifier";
 import {
+  MIN_PROPERTY_DESCRIPTION_LENGTH,
+  countTrimmedDescriptionChars,
+  validatePropertyDescription,
+} from "../../../functions/src/domain/propertyValidation";
+import {
   SUBSCRIPTION_PLANS,
   calculateSubscriptionPricing,
 } from "@/services/subscriptionPlans";
@@ -256,6 +261,11 @@ export function SimplifiedHostOnboarding() {
       toast.error("City and address are required.");
       return;
     }
+    const descriptionError = validatePropertyDescription(formData.description);
+    if (descriptionError) {
+      toast.error(descriptionError);
+      return;
+    }
 
     setIsSubmitting(true);
     try {
@@ -268,7 +278,7 @@ export function SimplifiedHostOnboarding() {
         hasMultipleUnits: formData.unitStructure === "units",
         contactPhone: formData.contactPhone || formData.mobile,
         coverPhotoUrl: formData.coverPhotoUrl,
-        description: formData.description || `Beautiful ${formData.propertyType} in ${formData.city}`,
+        description: formData.description.trim(),
         selectedPlanId: formData.planId,
         billingCycle: formData.billingCycle,
         pricingModel: "0_commission_subscription",
@@ -935,18 +945,40 @@ export function SimplifiedHostOnboarding() {
                 )}
               </div>
 
-              {/* Field 7: Description (Optional) */}
+              {/* Field 7: Description */}
               <div>
-                <label className="block text-xs font-bold text-slate-700">
-                  Property Description <span className="text-slate-400 font-normal">(Optional initially)</span>
-                </label>
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="simplified-property-description"
+                    className="block text-xs font-bold text-slate-700"
+                  >
+                    Property Description *
+                  </label>
+                  <span
+                    className={`text-[11px] font-medium ${
+                      countTrimmedDescriptionChars(formData.description) >=
+                      MIN_PROPERTY_DESCRIPTION_LENGTH
+                        ? "text-emerald-700"
+                        : "text-amber-700"
+                    }`}
+                  >
+                    {countTrimmedDescriptionChars(formData.description)} /{" "}
+                    {MIN_PROPERTY_DESCRIPTION_LENGTH} min characters
+                  </span>
+                </div>
                 <textarea
+                  id="simplified-property-description"
                   rows={3}
                   value={formData.description}
                   onChange={(e) => setFormData((prev) => ({ ...prev, description: e.target.value }))}
-                  placeholder="Tell guests what makes your property special, the surroundings, and nearby nature attractions..."
+                  placeholder="Tell guests what makes your property special, the surroundings, and nearby nature attractions (minimum 50 characters)..."
                   className="mt-1.5 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-xs text-slate-900 focus:border-[#1b2e4b] focus:outline-none"
                 />
+                {validatePropertyDescription(formData.description) ? (
+                  <p role="alert" className="mt-1 text-[11px] font-medium text-rose-700">
+                    {validatePropertyDescription(formData.description)}
+                  </p>
+                ) : null}
               </div>
 
               {/* Save & Submit Actions */}

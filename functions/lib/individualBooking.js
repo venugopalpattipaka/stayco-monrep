@@ -160,12 +160,14 @@ class IndividualBookingService {
             !administrator(this.actor.role))
             throw new https_1.HttpsError("permission-denied", "Booking access denied.");
     }
-    async quote(tx, input) {
-        const [propertyDocInit, typeDocInit, unitDocInit] = await Promise.all([
-            tx.get(this.db.doc(`properties/${input.propertyId}`)),
-            tx.get(this.db.doc(`unitTypes/${input.unitTypeId}`)),
-            tx.get(this.db.doc(`propertyUnits/${input.unitId}`)),
-        ]);
+    async quote(tx, input, preloaded) {
+        const [propertyDocInit, typeDocInit, unitDocInit] = preloaded
+            ? [preloaded.propertyDoc, preloaded.typeDoc, preloaded.unitDoc]
+            : await Promise.all([
+                tx.get(this.db.doc(`properties/${input.propertyId}`)),
+                tx.get(this.db.doc(`unitTypes/${input.unitTypeId}`)),
+                tx.get(this.db.doc(`propertyUnits/${input.unitId}`)),
+            ]);
         let propertyDoc = propertyDocInit;
         let typeDoc = typeDocInit;
         let unitDoc = unitDocInit;
@@ -552,7 +554,12 @@ class IndividualBookingService {
         let freshClaimAmountPaise = null;
         let existingReadyOrder;
         await this.db.runTransaction(async (tx) => {
-            const existing = await tx.get(ref);
+            const [existing, propertyDoc, typeDoc, unitDoc] = await Promise.all([
+                tx.get(ref),
+                tx.get(this.db.doc(`properties/${input.propertyId}`)),
+                tx.get(this.db.doc(`unitTypes/${input.unitTypeId}`)),
+                tx.get(this.db.doc(`propertyUnits/${input.unitId}`)),
+            ]);
             if (existing.exists) {
                 if (existing.get("guestId") !== this.actor.uid ||
                     existing.get("requestFingerprint") !== fingerprint)
@@ -603,7 +610,7 @@ class IndividualBookingService {
                 }
                 return;
             }
-            const quote = await this.quote(tx, input);
+            const quote = await this.quote(tx, input, { propertyDoc, typeDoc, unitDoc });
             const resolvedPropertyId = quote.propertyId;
             let snapshotPhone = quote.propertyContact.phone;
             let snapshotEmail = quote.propertyContact.email;
