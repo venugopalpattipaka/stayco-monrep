@@ -1,6 +1,8 @@
 import { lazy, type ComponentType, type LazyExoticComponent } from "react";
 import { AppLayout } from "@/layouts/AppLayout";
 import { ProtectedRoute } from "@/features/auth/ProtectedRoute";
+import { OwnerRoute } from "@/features/auth/OwnerRoute";
+import { AdminRoute } from "@/features/auth/AdminRoute";
 import { createBrowserRouter, Navigate } from "react-router-dom";
 
 const lazyNamed = <T extends Record<string, unknown>, K extends keyof T>(
@@ -9,8 +11,62 @@ const lazyNamed = <T extends Record<string, unknown>, K extends keyof T>(
 ): LazyExoticComponent<ComponentType<any>> =>
   lazy(() => loader().then((module) => ({ default: module[key] as ComponentType<any> })));
 
-const OwnerRoute = lazyNamed(() => import("@/features/auth/OwnerRoute"), "OwnerRoute");
-const AdminRoute = lazyNamed(() => import("@/features/auth/AdminRoute"), "AdminRoute");
+const prefetchedRoutes = new Set<string>();
+const routePrefetchers: Record<string, () => Promise<unknown>> = {
+  "/": () => import("@/pages/HomePage"),
+  "/search": () => import("@/pages/SearchPage"),
+  "/about": () => import("@/pages/AboutPage"),
+  "/pricing": () => import("@/pages/PricingPage"),
+  "/host/pricing": () => import("@/pages/PricingPage"),
+  "/host": () => import("@/pages/HostPage"),
+  "/contact": () => import("@/pages/ContactPage"),
+  "/help": () => import("@/pages/HelpPage"),
+  "/account/bookings": () => import("@/pages/AccountBookingsPage"),
+  "/account/properties": () => import("@/pages/AccountPropertiesPage"),
+  "/account/profile": () => import("@/pages/AccountProfilePage"),
+  "/account/wishlist": () => import("@/pages/AccountWishlistPage"),
+  "/host/dashboard": () => import("@/pages/OwnerDashboardPage"),
+  "/host/properties": () => import("@/pages/OwnerPropertiesPage"),
+  "/host/bookings": () => import("@/pages/OwnerBookingsPage"),
+  "/host/calendar": () => import("@/pages/OwnerCalendarPage"),
+  "/host/earnings": () => import("@/pages/OwnerEarningsPage"),
+  "/host/reports": () => import("@/HostReports"),
+  "/host/coupons": () => import("@/pages/CouponManagementPage"),
+  "/host/subscription": () => import("@/pages/HostSubscriptionPage"),
+  "/host/staff": () => import("@/pages/HostStaffManagementPage"),
+  "/host/approvals": () => import("@/pages/OwnerApprovalCenterPage"),
+  "/host/onboarding": () => import("@/pages/OwnerOnboardingPage"),
+  "/admin": () => import("@/pages/AdminDashboardPage"),
+  "/admin/properties": () => import("@/pages/AdminPage"),
+  "/admin/bookings": () => import("@/pages/AdminOperationsPages"),
+  "/admin/payments": () => import("@/pages/AdminOperationsPages"),
+  "/admin/refunds": () => import("@/pages/AdminOperationsPages"),
+  "/admin/payouts": () => import("@/pages/AdminOperationsPages"),
+  "/admin/reconciliation": () => import("@/pages/AdminOperationsPages"),
+  "/admin/support": () => import("@/pages/AdminOperationsPages"),
+  "/admin/reports": () => import("@/pages/AdminOperationsPages"),
+  "/admin/audit": () => import("@/pages/AdminOperationsPages"),
+  "/admin/system-health": () => import("@/pages/AdminOperationsPages"),
+  "/admin/roles": () => import("@/pages/RoleManagementPage"),
+  "/admin/subscriptions": () => import("@/pages/AdminSubscriptionsPage"),
+  "/admin/trials": () => import("@/pages/AdminTrialsPage"),
+  "/admin/service-cities": () => import("@/pages/AdminServiceCitiesPage"),
+  "/admin/stay-types": () => import("@/pages/AdminStayTypesPage"),
+  "/admin/mail-templates": () => import("@/pages/AdminMailTemplatesPage"),
+  "/admin/profile": () => import("@/pages/AdminStaffProfilePage"),
+  "/supervisor": () => import("@/pages/SupervisorOperationsPage"),
+};
+
+export function prefetchRoute(pathname: string): void {
+  const normalized = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+  if (prefetchedRoutes.has(normalized)) return;
+  const loader = routePrefetchers[normalized];
+  if (!loader) return;
+  prefetchedRoutes.add(normalized);
+  void loader().catch(() => {
+    prefetchedRoutes.delete(normalized);
+  });
+}
 
 const AboutPage = lazyNamed(() => import("@/pages/AboutPage"), "AboutPage");
 const AdminMailTemplatesPage = lazy(() => import("@/pages/AdminMailTemplatesPage"));

@@ -39,8 +39,12 @@ class InventoryService {
         if (!actor.uid)
             throw new https_1.HttpsError("unauthenticated", "Sign in to continue.");
     }
-    async assertPropertyAccess(tx, propertyId, ownerOnly = false) {
-        const property = await tx.get(this.db.doc(`properties/${propertyId}`));
+    readDoc(tx, ref, preloaded) {
+        const cached = preloaded?.get(ref.path);
+        return cached ? Promise.resolve(cached) : tx.get(ref);
+    }
+    async assertPropertyAccess(tx, propertyId, ownerOnly = false, preloaded) {
+        const property = await this.readDoc(tx, this.db.doc(`properties/${propertyId}`), preloaded);
         if (!property.exists ||
             (ownerOnly &&
                 !["super_admin", "operations_admin"].includes(this.actor.role) &&
@@ -48,8 +52,13 @@ class InventoryService {
             throw new https_1.HttpsError("permission-denied", "Property access denied.");
         return property;
     }
-    async assertCatalogue(tx, input, reserving = true) {
-        const type = await tx.get(this.db.doc(`unitTypes/${input.unitTypeId}`));
+    async assertCatalogue(tx, input, reserving = true, preloaded) {
+        const [type, unit] = await Promise.all([
+            this.readDoc(tx, this.db.doc(`unitTypes/${input.unitTypeId}`), preloaded),
+            input.unitId
+                ? this.readDoc(tx, this.db.doc(`propertyUnits/${input.unitId}`), preloaded)
+                : Promise.resolve(null),
+        ]);
         if (!type.exists ||
             type.get("propertyId") !== input.propertyId ||
             (reserving && (type.get("status") !== "active" || type.get("bookingEnabled") !== true)))
@@ -59,8 +68,8 @@ class InventoryService {
         if (type.get("inventoryMode") === "individual_units" && (!input.unitId || input.quantity !== 1))
             throw new https_1.HttpsError("invalid-argument", "Select one individual unit.");
         if (input.unitId) {
-            const unit = await tx.get(this.db.doc(`propertyUnits/${input.unitId}`));
-            if (!unit.exists ||
+            if (!unit ||
+                !unit.exists ||
                 unit.get("propertyId") !== input.propertyId ||
                 unit.get("unitTypeId") !== input.unitTypeId ||
                 (reserving && unit.get("status") !== "available"))
@@ -99,7 +108,7 @@ class InventoryService {
     transact(work, tx) {
         return tx ? work(tx) : this.db.runTransaction(work);
     }
-    async createInventoryHold(raw, transaction) {
+    async createInventoryHold(raw, transaction, preloaded) {
         const input = requestSchema
             .safeExtend({
             bookingId: validation_js_1.documentIdSchema,
@@ -109,9 +118,14 @@ class InventoryService {
         })
             .parse(raw);
         return this.transact(async (tx) => {
-            await this.assertPropertyAccess(tx, input.propertyId);
             const holdRef = this.db.doc(`inventoryHolds/${input.bookingId}`);
-            const hold = await tx.get(holdRef);
+            const nightsList = dates(input.checkIn, input.checkOut);
+            const dayRefs = nightsList.map((date) => this.db.doc(`unitInventoryDays/${inventoryKey(input.propertyId, input.unitTypeId, input.unitId ?? null, date)}`));
+            const allocRefs = nightsList.map((date) => this.db.doc(`inventoryAllocations/${allocationKey(input.bookingId, input.unitTypeId, input.unitId ?? null, date)}`));
+            const [, hold] = await Promise.all([
+                this.assertPropertyAccess(tx, input.propertyId, false, preloaded),
+                this.readDoc(tx, holdRef, preloaded),
+            ]);
             const identity = JSON.stringify([
                 input.propertyId,
                 input.unitTypeId,
@@ -143,15 +157,12 @@ class InventoryService {
                 }
                 if (input.expiresAt.toMillis() <= this.now())
                     throw new https_1.HttpsError("invalid-argument", "Hold deadline must be in the future.");
-                const type = await this.assertCatalogue(tx, input);
-                const capacity = input.unitId ? 1 : Number(type.get("quantity") ?? 0);
-                const nightsList = dates(input.checkIn, input.checkOut);
-                const dayRefs = nightsList.map((date) => this.db.doc(`unitInventoryDays/${inventoryKey(input.propertyId, input.unitTypeId, input.unitId ?? null, date)}`));
-                const allocRefs = nightsList.map((date) => this.db.doc(`inventoryAllocations/${allocationKey(input.bookingId, input.unitTypeId, input.unitId ?? null, date)}`));
-                const [daySnaps, allocSnaps] = await Promise.all([
-                    Promise.all(dayRefs.map((r) => tx.get(r))),
-                    Promise.all(allocRefs.map((r) => tx.get(r))),
+                const [type, daySnaps, allocSnaps] = await Promise.all([
+                    this.assertCatalogue(tx, input, true, preloaded),
+                    Promise.all(dayRefs.map((r) => this.readDoc(tx, r, preloaded))),
+                    Promise.all(allocRefs.map((r) => this.readDoc(tx, r, preloaded))),
                 ]);
+                const capacity = input.unitId ? 1 : Number(type.get("quantity") ?? 0);
                 const needRehold = status.data === "expired";
                 if (needRehold &&
                     daySnaps.some((snap) => {
@@ -208,13 +219,12 @@ class InventoryService {
             }
             if (input.expiresAt.toMillis() <= this.now())
                 throw new https_1.HttpsError("invalid-argument", "Hold deadline must be in the future.");
-            const type = await this.assertCatalogue(tx, input);
-            const capacity = input.unitId ? 1 : Number(type.get("quantity") ?? 0);
-            const allocationRefs = dates(input.checkIn, input.checkOut).map((date) => this.db.doc(`unitInventoryDays/${inventoryKey(input.propertyId, input.unitTypeId, input.unitId ?? null, date)}`));
-            const [snapshots, allocationSnapshots] = await Promise.all([
-                Promise.all(allocationRefs.map((ref) => tx.get(ref))),
-                Promise.all(dates(input.checkIn, input.checkOut).map((date) => tx.get(this.db.doc(`inventoryAllocations/${allocationKey(input.bookingId, input.unitTypeId, input.unitId ?? null, date)}`)))),
+            const [type, snapshots, allocationSnapshots] = await Promise.all([
+                this.assertCatalogue(tx, input, true, preloaded),
+                Promise.all(dayRefs.map((ref) => this.readDoc(tx, ref, preloaded))),
+                Promise.all(allocRefs.map((ref) => this.readDoc(tx, ref, preloaded))),
             ]);
+            const capacity = input.unitId ? 1 : Number(type.get("quantity") ?? 0);
             if (allocationSnapshots.some((snap) => snap.exists))
                 throw new https_1.HttpsError("already-exists", "Existing allocations require reconciliation.");
             if (snapshots.some((snap) => {
@@ -235,9 +245,9 @@ class InventoryService {
                 createdAt: firestore_1.FieldValue.serverTimestamp(),
                 updatedAt: firestore_1.FieldValue.serverTimestamp(),
             });
-            for (const [index, ref] of allocationRefs.entries()) {
+            for (const [index, ref] of dayRefs.entries()) {
                 const value = snapshots[index].data() ?? {};
-                const allocation = this.db.doc(`inventoryAllocations/${allocationKey(input.bookingId, input.unitTypeId, input.unitId ?? null, dates(input.checkIn, input.checkOut)[index])}`);
+                const allocation = allocRefs[index];
                 const existing = allocationSnapshots[index];
                 if (existing.exists) {
                     const existingValue = existing.data() ?? {};
@@ -251,7 +261,7 @@ class InventoryService {
                     propertyId: input.propertyId,
                     unitTypeId: input.unitTypeId,
                     unitId: input.unitId ?? null,
-                    date: dates(input.checkIn, input.checkOut)[index],
+                    date: nightsList[index],
                     capacity,
                     heldQuantity: Number(value.heldQuantity ?? 0) + input.quantity,
                     bookedQuantity: Number(value.bookedQuantity ?? 0),
@@ -264,7 +274,7 @@ class InventoryService {
                     unitTypeId: input.unitTypeId,
                     unitId: input.unitId ?? null,
                     quantity: input.quantity,
-                    date: dates(input.checkIn, input.checkOut)[index],
+                    date: nightsList[index],
                     status: "held",
                     expiresAt: input.expiresAt,
                     idempotencyKey: input.idempotencyKey,
@@ -280,7 +290,7 @@ class InventoryService {
             };
         }, transaction);
     }
-    async createInventoryHolds(raw, transaction) {
+    async createInventoryHolds(raw, transaction, preloaded) {
         const inputs = raw.map((value) => requestSchema
             .safeExtend({
             bookingId: validation_js_1.documentIdSchema,
@@ -292,19 +302,21 @@ class InventoryService {
         return this.transact(async (tx) => {
             if (!inputs.length)
                 throw new https_1.HttpsError("invalid-argument", "Select at least one unit.");
-            await this.assertPropertyAccess(tx, inputs[0].propertyId);
             if (inputs.some((input) => input.propertyId !== inputs[0].propertyId))
                 throw new https_1.HttpsError("invalid-argument", "All selected units must belong to one property.");
             if (inputs.some((input) => input.expiresAt.toMillis() <= this.now()))
                 throw new https_1.HttpsError("invalid-argument", "Hold deadline must be in the future.");
             const datesByInput = inputs.map((input) => dates(input.checkIn, input.checkOut));
-            const types = await Promise.all(inputs.map((input) => this.assertCatalogue(tx, input)));
             const holdRefs = inputs.map((input) => this.db.doc(`inventoryHolds/${input.bookingId}`));
-            const holds = await Promise.all(holdRefs.map((ref) => tx.get(ref)));
             const dayRefs = inputs.map((input, index) => datesByInput[index].map((date) => this.db.doc(`unitInventoryDays/${inventoryKey(input.propertyId, input.unitTypeId, input.unitId ?? null, date)}`)));
             const allocationRefs = inputs.map((input, index) => datesByInput[index].map((date) => this.db.doc(`inventoryAllocations/${allocationKey(input.bookingId, input.unitTypeId, input.unitId ?? null, date)}`)));
-            const daySnapshots = await Promise.all(dayRefs.flat().map((ref) => tx.get(ref)));
-            const allocationSnapshots = await Promise.all(allocationRefs.flat().map((ref) => tx.get(ref)));
+            const [, types, holds, daySnapshots, allocationSnapshots] = await Promise.all([
+                this.assertPropertyAccess(tx, inputs[0].propertyId, false, preloaded),
+                Promise.all(inputs.map((input) => this.assertCatalogue(tx, input, true, preloaded))),
+                Promise.all(holdRefs.map((ref) => this.readDoc(tx, ref, preloaded))),
+                Promise.all(dayRefs.flat().map((ref) => this.readDoc(tx, ref, preloaded))),
+                Promise.all(allocationRefs.flat().map((ref) => this.readDoc(tx, ref, preloaded))),
+            ]);
             let dayOffset = 0;
             let allocationOffset = 0;
             const renewalModes = inputs.map((input, index) => {

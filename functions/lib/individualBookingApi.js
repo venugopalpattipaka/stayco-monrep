@@ -708,7 +708,7 @@ async function loadAuthorizedBookingDetails(db, actor, bookingId) {
 exports.individualBooking = (0, https_1.onCall)({
     region: "asia-south1",
     secrets: [...paymentSecrets_js_1.paymentSecrets, ...secrets_js_1.allNotificationSecrets],
-    minInstances: 1,
+    minInstances: process.env.GCLOUD_PROJECT === "stayco-37344" ? 1 : 0,
     memory: "512MiB",
     timeoutSeconds: 30,
 }, async (request) => {
@@ -841,12 +841,19 @@ exports.individualBooking = (0, https_1.onCall)({
             return await service.availability(command.input);
         if (command.action === "create") {
             const startedAt = Date.now();
+            let timings;
             try {
-                const result = await service.createWithPayment(command.input);
+                const result = await service.createWithPayment(command.input, (measured) => {
+                    timings = measured;
+                });
                 // Invalidate in-memory availability caches immediately when inventory is held
                 availabilitySearchCache.clear();
                 availabilityListCache.clear();
-                (0, logger_1.info)("individualBooking.hold", { durationMs: Date.now() - startedAt, success: true });
+                (0, logger_1.info)("individualBooking.hold", {
+                    durationMs: Date.now() - startedAt,
+                    ...(timings ?? {}),
+                    success: true,
+                });
                 return {
                     ...result,
                     ...(result.orderId
@@ -859,6 +866,7 @@ exports.individualBooking = (0, https_1.onCall)({
             catch (error) {
                 (0, logger_1.info)("individualBooking.hold", {
                     durationMs: Date.now() - startedAt,
+                    ...(timings ?? {}),
                     success: false,
                     errorCode: error instanceof https_1.HttpsError ? error.code : "internal",
                 });

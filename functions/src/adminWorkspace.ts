@@ -123,7 +123,11 @@ function serial(value: any): any {
   return value ?? null;
 }
 export const adminWorkspace = onCall(
-  { region: "asia-south1", minInstances: 1, timeoutSeconds: 120 },
+  {
+    region: "asia-south1",
+    minInstances: process.env.GCLOUD_PROJECT === "stayco-37344" ? 1 : 0,
+    timeoutSeconds: 120,
+  },
   async (request) => {
     if (!request.auth) throw new HttpsError("unauthenticated", "Sign in as staff.");
     const user = await getAuth().getUser(request.auth.uid);

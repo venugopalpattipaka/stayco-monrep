@@ -1,10 +1,23 @@
-import { DeleteObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
-import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { getAuth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
 import { defineSecret } from "firebase-functions/params";
 import { onRequest } from "firebase-functions/https";
 import { allowedAppOrigins } from "./environmentSafety.js";
+
+let s3SdkPromise: Promise<{
+  clientS3: typeof import("@aws-sdk/client-s3");
+  presigner: typeof import("@aws-sdk/s3-request-presigner");
+}> | null = null;
+
+function loadS3Sdk() {
+  if (!s3SdkPromise) {
+    s3SdkPromise = Promise.all([
+      import("@aws-sdk/client-s3"),
+      import("@aws-sdk/s3-request-presigner"),
+    ]).then(([clientS3, presigner]) => ({ clientS3, presigner }));
+  }
+  return s3SdkPromise;
+}
 
 const r2AccountId = defineSecret("R2_ACCOUNT_ID");
 const r2AccessKeyId = defineSecret("R2_ACCESS_KEY_ID");
@@ -60,10 +73,10 @@ function publicBaseUrl() {
   return value;
 }
 
-function r2Client() {
+function r2Client(S3ClientCtor: typeof import("@aws-sdk/client-s3").S3Client) {
   const accountId = r2AccountId.value().trim();
   if (!accountId) throw new Error("R2_ACCOUNT_ID is not configured.");
-  return new S3Client({
+  return new S3ClientCtor({
     region: "auto",
     endpoint: `https://${accountId}.r2.cloudflarestorage.com`,
     credentials: {
@@ -165,10 +178,11 @@ export const mediaUpload = onRequest(
     }
 
     try {
-      const client = r2Client();
+      const { clientS3, presigner } = await loadS3Sdk();
+      const client = r2Client(clientS3.S3Client);
       const key = path.join("/");
       if (request.method === "DELETE") {
-        await client.send(new DeleteObjectCommand({ Bucket: bucketName(), Key: key }));
+        await client.send(new clientS3.DeleteObjectCommand({ Bucket: bucketName(), Key: key }));
         response.status(204).send("");
         return;
       }
@@ -184,9 +198,9 @@ export const mediaUpload = onRequest(
         return;
       }
       const cacheControlHeader = "public, max-age=31536000, immutable";
-      const uploadUrl = await getSignedUrl(
+      const uploadUrl = await presigner.getSignedUrl(
         client,
-        new PutObjectCommand({
+        new clientS3.PutObjectCommand({
           Bucket: bucketName(),
           Key: key,
           ContentType: contentType,

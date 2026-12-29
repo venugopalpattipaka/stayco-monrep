@@ -30,7 +30,6 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
-  Plus,
   Search,
   ShieldCheck,
   Ticket,
@@ -347,7 +346,7 @@ export function OwnerShell({
           {/* Logo */}
           <button
             type="button"
-            onClick={() => openPortalPath(isHost || isSupervisor ? "/host/dashboard" : "/")}
+            onClick={() => openPortalPath("/")}
             className="flex shrink-0 items-center gap-2 text-left transition hover:opacity-90 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded-lg p-0.5 sm:gap-2.5 sm:p-1 cursor-pointer"
           >
             <img
@@ -355,16 +354,6 @@ export function OwnerShell({
               alt="StayCo"
               className="block h-7 w-auto max-w-[92px] shrink-0 object-contain sm:h-9 sm:max-w-[130px]"
             />
-            {isHost && (
-              <div className="hidden whitespace-nowrap border-l border-slate-200 pl-2.5 lg:block">
-                <span className="block text-xs font-bold tracking-tight text-[#1b2e4b]">
-                  StayCo Host
-                </span>
-                <span className="block -mt-0.5 text-[10px] font-semibold uppercase tracking-wider text-amber-700">
-                  Partner Portal
-                </span>
-              </div>
-            )}
           </button>
         </div>
 
@@ -437,18 +426,8 @@ export function OwnerShell({
 
         {/* Right Actions */}
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
-          {/* Add property / Become a Host CTA */}
-          {isHost ? (
-            <button
-              type="button"
-              onClick={() => openPortalPath("/host/properties/new")}
-              className="inline-flex min-h-[36px] shrink-0 whitespace-nowrap items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-3 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-[#243d64] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] sm:px-3.5 cursor-pointer"
-            >
-              <Plus className="h-3.5 w-3.5 shrink-0" />
-              <span className="hidden sm:inline">Add property</span>
-              <span className="sm:hidden">Add</span>
-            </button>
-          ) : !isSupervisor ? (
+          {/* Become a Host CTA */}
+          {!isHost && !isSupervisor ? (
             <button
               type="button"
               onClick={() => openPortalPath("/host/onboarding")}
@@ -459,30 +438,6 @@ export function OwnerShell({
               <span className="sm:hidden">Host</span>
             </button>
           ) : null}
-
-          {/* Storefront Link */}
-          {isHost && (
-            <button
-              type="button"
-              onClick={() => openGuestOrAdminPath("guest", "/")}
-              className="hidden shrink-0 whitespace-nowrap items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-xs transition hover:bg-slate-50 hover:text-slate-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] xl:inline-flex"
-              title="View public guest storefront"
-            >
-              <span>Storefront</span>
-              <ExternalLink className="h-3.5 w-3.5 text-slate-400" />
-            </button>
-          )}
-
-          {/* Environment / Verified Host Badge */}
-          {isHost && (
-            <div className="hidden shrink-0 whitespace-nowrap items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 xl:flex">
-              <span className="relative flex h-2 w-2">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75"></span>
-                <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500"></span>
-              </span>
-              <span>Verified Host</span>
-            </div>
-          )}
 
           {/* Notification Center */}
           <NotificationCenter />

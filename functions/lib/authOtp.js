@@ -468,7 +468,13 @@ exports.requestEmailOtp = (0, https_1.onCall)({ region: "asia-south1", memory: "
     }
     return { status: "sent", channel: "email" };
 });
-exports.verifyEmailOtp = (0, https_1.onCall)({ region: "asia-south1", memory: "512MiB", minInstances: 1, timeoutSeconds: 30, maxInstances: 10 }, async (request) => {
+exports.verifyEmailOtp = (0, https_1.onCall)({
+    region: "asia-south1",
+    memory: "512MiB",
+    minInstances: process.env.GCLOUD_PROJECT === "stayco-37344" ? 1 : 0,
+    timeoutSeconds: 30,
+    maxInstances: 10,
+}, async (request) => {
     const parsed = verifySchema.safeParse(request.data);
     if (!parsed.success)
         throw new https_1.HttpsError("invalid-argument", "Enter the six-digit code.");
@@ -548,7 +554,13 @@ exports.requestMobileOtp = (0, https_1.onCall)({ region: "asia-south1", memory: 
         throw new https_1.HttpsError("unavailable", "We could not send the mobile verification code.");
     }
 });
-exports.verifyMobileOtp = (0, https_1.onCall)({ region: "asia-south1", memory: "512MiB", minInstances: 1, timeoutSeconds: 30, maxInstances: 10 }, async (request) => {
+exports.verifyMobileOtp = (0, https_1.onCall)({
+    region: "asia-south1",
+    memory: "512MiB",
+    minInstances: process.env.GCLOUD_PROJECT === "stayco-37344" ? 1 : 0,
+    timeoutSeconds: 30,
+    maxInstances: 10,
+}, async (request) => {
     const parsed = verifyMobileSchema.safeParse(request.data);
     if (!parsed.success)
         throw new https_1.HttpsError("invalid-argument", "Enter the six-digit code.");

@@ -16,6 +16,7 @@ import { httpsCallable } from "firebase/functions";
 import { clearSupervisorPropertyCache } from "@/services/propertyStaffService";
 import { clearLocalLoginSession, clearProfileWelcomeDismissal } from "@/lib/localAuthCache";
 import { clearAccountVerifiedPhones } from "@/lib/verifiedPhones";
+import { queryClient } from "@/lib/query-client";
 
 export type SeededCallbackSession = {
   uid: string;
@@ -203,11 +204,10 @@ export async function exchangeCrossDomainHandoff(handoff: string): Promise<Excha
     if ((buildRole === "host" || buildRole === "all") && result.data.targetApp === "host") {
       if (result.data.roles.includes("owner")) {
         void Promise.all([
-          import("@/lib/query-client"),
           import("@/services/api/query-keys"),
           import("@/services/ownerService"),
         ])
-          .then(([{ queryClient }, { queryKeys }, { listOwnerProperties }]) =>
+          .then(([{ queryKeys }, { listOwnerProperties }]) =>
             queryClient.prefetchQuery({
               queryKey: queryKeys.owner.properties(signedInUid),
               queryFn: () => listOwnerProperties(signedInUid),

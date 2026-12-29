@@ -351,7 +351,11 @@ export const createAuthHandoff = onCall({ region: REGION, memory: "512MiB" }, as
 });
 
 export const exchangeAuthHandoff = onCall(
-  { region: REGION, memory: "512MiB", minInstances: 1 },
+  {
+    region: REGION,
+    memory: "512MiB",
+    minInstances: process.env.GCLOUD_PROJECT === "stayco-37344" ? 1 : 0,
+  },
   async (request) => {
   const schema = z.object({
     handoff: z.string().trim().min(16).max(256),

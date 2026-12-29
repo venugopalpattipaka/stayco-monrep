@@ -24,6 +24,14 @@ const stamp = () => FieldValue.serverTimestamp();
 const money = z.number().finite().nonnegative().max(10000000);
 const administrator = (role: string) => ["super_admin", "operations_admin"].includes(role);
 export type BookingActor = { uid: string; role: string };
+export type CreateWithPaymentTimings = {
+  holdTxMs: number;
+  razorpayOrderMs: number;
+  orderPersistMs: number;
+  reusedOrder: boolean;
+  fallbackStartPayment: boolean;
+  multiUnit: boolean;
+};
 export interface UnitPaymentGateway {
   createOrder(
     bookingId: string,
@@ -203,18 +211,27 @@ export class IndividualBookingService {
       selectedAddOns?: z.infer<typeof selectedAddOnsSchema>;
     },
     preloaded?: {
-      propertyDoc: FirebaseFirestore.DocumentSnapshot;
-      typeDoc: FirebaseFirestore.DocumentSnapshot;
-      unitDoc: FirebaseFirestore.DocumentSnapshot;
+      propertyDoc?: FirebaseFirestore.DocumentSnapshot;
+      typeDoc?: FirebaseFirestore.DocumentSnapshot;
+      unitDoc?: FirebaseFirestore.DocumentSnapshot;
+      docs?: Map<string, FirebaseFirestore.DocumentSnapshot>;
     },
   ) {
-    const [propertyDocInit, typeDocInit, unitDocInit] = preloaded
-      ? [preloaded.propertyDoc, preloaded.typeDoc, preloaded.unitDoc]
-      : await Promise.all([
-          tx.get(this.db.doc(`properties/${input.propertyId}`)),
-          tx.get(this.db.doc(`unitTypes/${input.unitTypeId}`)),
-          tx.get(this.db.doc(`propertyUnits/${input.unitId}`)),
-        ]);
+    const readTxDoc = (ref: FirebaseFirestore.DocumentReference) => {
+      const cached = preloaded?.docs?.get(ref.path);
+      return cached ? Promise.resolve(cached) : tx.get(ref);
+    };
+    const [propertyDocInit, typeDocInit, unitDocInit] = await Promise.all([
+      preloaded?.propertyDoc
+        ? Promise.resolve(preloaded.propertyDoc)
+        : readTxDoc(this.db.doc(`properties/${input.propertyId}`)),
+      preloaded?.typeDoc
+        ? Promise.resolve(preloaded.typeDoc)
+        : readTxDoc(this.db.doc(`unitTypes/${input.unitTypeId}`)),
+      preloaded?.unitDoc
+        ? Promise.resolve(preloaded.unitDoc)
+        : readTxDoc(this.db.doc(`propertyUnits/${input.unitId}`)),
+    ]);
     let propertyDoc = propertyDocInit;
     let typeDoc = typeDocInit;
     let unitDoc = unitDocInit;
@@ -433,12 +450,17 @@ export class IndividualBookingService {
         "invalid-argument",
         "Dates or guest capacity are not valid for this unit.",
       );
-    const legacy = await Promise.all(
-      dates.flatMap((date) => [
-        tx.get(this.db.doc(`availabilityDays/${input.propertyId}_${date}`)),
-        tx.get(this.db.doc(`availabilityDays/${input.propertyId}_${input.unitId}_${date}`)),
-      ]),
-    );
+    const couponCode =
+      "couponCode" in input && input.couponCode ? normalizeCouponCode(input.couponCode) : "";
+    const [legacy, couponSnap] = await Promise.all([
+      Promise.all(
+        dates.flatMap((date) => [
+          readTxDoc(this.db.doc(`availabilityDays/${input.propertyId}_${date}`)),
+          readTxDoc(this.db.doc(`availabilityDays/${input.propertyId}_${input.unitId}_${date}`)),
+        ]),
+      ),
+      couponCode ? readTxDoc(this.db.doc(`coupons/${couponCode}`)) : Promise.resolve(null),
+    ]);
     if (legacy.some((day) => day.exists && day.get("status") !== "available"))
       throw new HttpsError("failed-precondition", "Property dates are unavailable.");
     const baseNightlyRate = money.parse(unit.priceOverride ?? type.pricePerNight);
@@ -476,12 +498,10 @@ export class IndividualBookingService {
       ((accommodation + extraGuestFee + addOnResult.addOnsTotal) * taxPercent) / 100,
     );
     const subtotal = accommodation + extraGuestFee + cleaningFee + addOnResult.addOnsTotal + taxes;
-    const couponCode =
-      "couponCode" in input && input.couponCode ? normalizeCouponCode(input.couponCode) : "";
     let couponPercent = 0;
     let discount = 0;
     if (couponCode) {
-      const coupon = (await tx.get(this.db.doc(`coupons/${couponCode}`))).data();
+      const coupon = couponSnap?.data();
       if (
         !coupon?.active ||
         !(coupon.expiresAt instanceof Timestamp) ||
@@ -501,6 +521,7 @@ export class IndividualBookingService {
       throw new HttpsError("failed-precondition", "Unit price is not configured.");
     return {
       propertyId: actualPropertyId,
+      propertyInventoryVersion: Number(property.inventoryVersion ?? 0),
       ownerId: documentIdSchema.parse(property.ownerId),
       propertyContact: {
         phone: String(
@@ -671,13 +692,44 @@ export class IndividualBookingService {
     const preclaim = Boolean(options?.preclaimOrder);
     let freshClaimAmountPaise: number | null = null;
     let existingReadyOrder: { orderId: string; amount: number } | undefined;
+    const stayDates = nights(input);
+    const normalizedCoupon = input.couponCode ? normalizeCouponCode(input.couponCode) : "";
     await this.db.runTransaction(async (tx) => {
-      const [existing, propertyDoc, typeDoc, unitDoc] = await Promise.all([
-        tx.get(ref),
-        tx.get(this.db.doc(`properties/${input.propertyId}`)),
-        tx.get(this.db.doc(`unitTypes/${input.unitTypeId}`)),
-        tx.get(this.db.doc(`propertyUnits/${input.unitId}`)),
-      ]);
+      const batchRefs = new Map<string, FirebaseFirestore.DocumentReference>();
+      const addBatchRef = (docRef: FirebaseFirestore.DocumentReference) => {
+        if (!batchRefs.has(docRef.path)) batchRefs.set(docRef.path, docRef);
+      };
+      const propertyRef = this.db.doc(`properties/${input.propertyId}`);
+      const typeRef = this.db.doc(`unitTypes/${input.unitTypeId}`);
+      const unitRef = this.db.doc(`propertyUnits/${input.unitId}`);
+      addBatchRef(ref);
+      addBatchRef(propertyRef);
+      addBatchRef(typeRef);
+      addBatchRef(unitRef);
+      addBatchRef(this.db.doc(`inventoryHolds/${bookingId}`));
+      if (normalizedCoupon) addBatchRef(this.db.doc(`coupons/${normalizedCoupon}`));
+      for (const date of stayDates) {
+        addBatchRef(this.db.doc(`availabilityDays/${input.propertyId}_${date}`));
+        addBatchRef(this.db.doc(`availabilityDays/${input.propertyId}_${input.unitId}_${date}`));
+        addBatchRef(
+          this.db.doc(
+            `unitInventoryDays/${input.propertyId}_${input.unitTypeId}_${input.unitId}_${date}`,
+          ),
+        );
+        addBatchRef(
+          this.db.doc(
+            `inventoryAllocations/${bookingId}_${input.unitTypeId}_${input.unitId}_${date}`,
+          ),
+        );
+      }
+      const batchSnaps = await Promise.all([...batchRefs.values()].map((docRef) => tx.get(docRef)));
+      const txDocs = new Map<string, FirebaseFirestore.DocumentSnapshot>(
+        batchSnaps.map((snap) => [snap.ref.path, snap]),
+      );
+      const existing = txDocs.get(ref.path)!;
+      const propertyDoc = txDocs.get(propertyRef.path)!;
+      const typeDoc = txDocs.get(typeRef.path)!;
+      const unitDoc = txDocs.get(unitRef.path)!;
       if (existing.exists) {
         if (
           existing.get("guestId") !== this.actor.uid ||
@@ -708,6 +760,7 @@ export class IndividualBookingService {
               renewExpired: true,
             },
             tx,
+            txDocs,
           );
           tx.update(ref, {
             status: "payment_pending",
@@ -744,7 +797,7 @@ export class IndividualBookingService {
         }
         return;
       }
-      const quote = await this.quote(tx, input, { propertyDoc, typeDoc, unitDoc });
+      const quote = await this.quote(tx, input, { propertyDoc, typeDoc, unitDoc, docs: txDocs });
       const resolvedPropertyId = quote.propertyId;
       let snapshotPhone = quote.propertyContact.phone;
       let snapshotEmail = quote.propertyContact.email;
@@ -774,12 +827,16 @@ export class IndividualBookingService {
           expiresAt,
         },
         tx,
+        txDocs,
       );
       // Retain the cutover marker even when the feature is later disabled: never reopen legacy stock.
-      tx.update(this.db.doc(`properties/${resolvedPropertyId}`), {
-        inventoryVersion: 2,
-        updatedAt: stamp(),
-      });
+      // Skip redundant write when already marked v2 to avoid hot-document contention across concurrent unit bookings.
+      if (quote.propertyInventoryVersion !== 2) {
+        tx.update(this.db.doc(`properties/${resolvedPropertyId}`), {
+          inventoryVersion: 2,
+          updatedAt: stamp(),
+        });
+      }
       tx.create(ref, {
         ...input,
         propertyId: resolvedPropertyId,
@@ -842,8 +899,45 @@ export class IndividualBookingService {
     const preclaim = Boolean(options?.preclaimOrder);
     let freshClaimAmountPaise: number | null = null;
     let existingReadyOrder: { orderId: string; amount: number } | undefined;
+    const stayDates = nights(input);
+    const normalizedCoupon = input.couponCode ? normalizeCouponCode(input.couponCode) : "";
+    const allocationBookingIds = input.unitSelections.map((_, index) => `${bookingId}_${index}`);
     await this.db.runTransaction(async (tx) => {
-      const existing = await tx.get(ref);
+      const batchRefs = new Map<string, FirebaseFirestore.DocumentReference>();
+      const addBatchRef = (docRef: FirebaseFirestore.DocumentReference) => {
+        if (!batchRefs.has(docRef.path)) batchRefs.set(docRef.path, docRef);
+      };
+      addBatchRef(ref);
+      addBatchRef(this.db.doc(`properties/${input.propertyId}`));
+      if (normalizedCoupon) addBatchRef(this.db.doc(`coupons/${normalizedCoupon}`));
+      for (const date of stayDates) {
+        addBatchRef(this.db.doc(`availabilityDays/${input.propertyId}_${date}`));
+      }
+      input.unitSelections.forEach((selection, index) => {
+        addBatchRef(this.db.doc(`unitTypes/${selection.unitTypeId}`));
+        addBatchRef(this.db.doc(`propertyUnits/${selection.unitId}`));
+        addBatchRef(this.db.doc(`inventoryHolds/${allocationBookingIds[index]}`));
+        for (const date of stayDates) {
+          addBatchRef(
+            this.db.doc(`availabilityDays/${input.propertyId}_${selection.unitId}_${date}`),
+          );
+          addBatchRef(
+            this.db.doc(
+              `unitInventoryDays/${input.propertyId}_${selection.unitTypeId}_${selection.unitId}_${date}`,
+            ),
+          );
+          addBatchRef(
+            this.db.doc(
+              `inventoryAllocations/${allocationBookingIds[index]}_${selection.unitTypeId}_${selection.unitId}_${date}`,
+            ),
+          );
+        }
+      });
+      const batchSnaps = await Promise.all([...batchRefs.values()].map((docRef) => tx.get(docRef)));
+      const txDocs = new Map<string, FirebaseFirestore.DocumentSnapshot>(
+        batchSnaps.map((snap) => [snap.ref.path, snap]),
+      );
+      const existing = txDocs.get(ref.path)!;
       if (existing.exists) {
         if (
           existing.get("guestId") !== this.actor.uid ||
@@ -862,9 +956,6 @@ export class IndividualBookingService {
         if (isExpired && !existing.get("razorpayPaymentId")) {
           const resolvedPropId = String(existing.get("propertyId") || input.propertyId);
           const expiresAt = Timestamp.fromMillis(this.now() + 15 * 60000);
-          const allocationBookingIds = input.unitSelections.map(
-            (_, index) => `${bookingId}_${index}`,
-          );
           await this.inventory.createInventoryHolds(
             input.unitSelections.map((selection, index) => ({
               propertyId: resolvedPropId,
@@ -878,6 +969,7 @@ export class IndividualBookingService {
               renewExpired: true,
             })),
             tx,
+            txDocs,
           );
           tx.update(ref, {
             status: "payment_pending",
@@ -922,10 +1014,11 @@ export class IndividualBookingService {
         return;
       }
       const expiresAt = Timestamp.fromMillis(this.now() + 15 * 60000);
-      const quotes = [];
-      const allocationBookingIds = input.unitSelections.map((_, index) => `${bookingId}_${index}`);
-      for (const selection of input.unitSelections)
-        quotes.push(await this.quote(tx, { ...input, ...selection, selectedAddOns: undefined }));
+      const quotes = await Promise.all(
+        input.unitSelections.map((selection) =>
+          this.quote(tx, { ...input, ...selection, selectedAddOns: undefined }, { docs: txDocs }),
+        ),
+      );
       const resolvedPropertyId = quotes[0].propertyId;
       let snapshotPhone = quotes[0]?.propertyContact.phone ?? "";
       let snapshotEmail = quotes[0]?.propertyContact.email ?? "";
@@ -947,7 +1040,7 @@ export class IndividualBookingService {
         }
       }
       const addOnResult = calculateSelectedAddOns(quotes[0]?.propertyAddOns, input.selectedAddOns, {
-        nights: nights(input).length,
+        nights: stayDates.length,
         guests: input.guests,
       });
       const addOnsTaxPercent = Math.max(
@@ -971,11 +1064,14 @@ export class IndividualBookingService {
           expiresAt,
         })),
         tx,
+        txDocs,
       );
-      tx.update(this.db.doc(`properties/${resolvedPropertyId}`), {
-        inventoryVersion: 2,
-        updatedAt: stamp(),
-      });
+      if (quotes[0].propertyInventoryVersion !== 2) {
+        tx.update(this.db.doc(`properties/${resolvedPropertyId}`), {
+          inventoryVersion: 2,
+          updatedAt: stamp(),
+        });
+      }
       const first = input.unitSelections[0];
       const finalMultiTotal =
         quotes.reduce((total, quote) => total + quote.total, 0) + addOnsNetTotal;
@@ -1046,14 +1142,32 @@ export class IndividualBookingService {
    * Atomically claims orderState="creating" inside Transaction #1 so fresh instant bookings skip
    * Transaction #2 and persist the created Razorpay order with a single batch commit.
    */
-  async createWithPayment(raw: unknown) {
+  async createWithPayment(
+    raw: unknown,
+    onTimings?: (timings: CreateWithPaymentTimings) => void,
+  ) {
+    const isMulti =
+      typeof raw === "object" &&
+      raw !== null &&
+      "unitSelections" in raw &&
+      Array.isArray((raw as { unitSelections?: unknown }).unitSelections);
+    const holdTxStartedAt = this.now();
     const created: {
       bookingId: string;
       mode: "instant";
       freshClaimAmountPaise?: number;
       existingReadyOrder?: { orderId: string; amount: number };
     } = await this.create(raw, { preclaimOrder: true });
+    const holdTxMs = this.now() - holdTxStartedAt;
     if (created.existingReadyOrder) {
+      onTimings?.({
+        holdTxMs,
+        razorpayOrderMs: 0,
+        orderPersistMs: 0,
+        reusedOrder: true,
+        fallbackStartPayment: false,
+        multiUnit: isMulti,
+      });
       return {
         bookingId: created.bookingId,
         mode: created.mode,
@@ -1065,11 +1179,21 @@ export class IndividualBookingService {
 
     const amountPaise = created.freshClaimAmountPaise;
     if (!amountPaise || amountPaise <= 0) {
+      const fallbackStartedAt = this.now();
       const payment = await this.startPayment(created.bookingId);
+      onTimings?.({
+        holdTxMs,
+        razorpayOrderMs: this.now() - fallbackStartedAt,
+        orderPersistMs: 0,
+        reusedOrder: false,
+        fallbackStartPayment: true,
+        multiUnit: isMulti,
+      });
       return { ...created, ...payment };
     }
 
     const ref = this.db.doc(`bookings/${created.bookingId}`);
+    const rzpStartedAt = this.now();
     let order: { id: string; amount: number; currency: string };
     try {
       order = await this.gateway.createOrder(created.bookingId, amountPaise);
@@ -1089,11 +1213,13 @@ export class IndividualBookingService {
         throw err;
       }
     }
+    const razorpayOrderMs = this.now() - rzpStartedAt;
 
     if (order.amount !== amountPaise || order.currency !== "INR") {
       throw new HttpsError("internal", "Payment order requires reconciliation.");
     }
 
+    const persistStartedAt = this.now();
     const batch = this.db.batch();
     batch.update(ref, {
       razorpayOrderId: order.id,
@@ -1113,6 +1239,16 @@ export class IndividualBookingService {
       updatedAt: stamp(),
     });
     await batch.commit();
+    const orderPersistMs = this.now() - persistStartedAt;
+
+    onTimings?.({
+      holdTxMs,
+      razorpayOrderMs,
+      orderPersistMs,
+      reusedOrder: false,
+      fallbackStartPayment: false,
+      multiUnit: isMulti,
+    });
 
     return {
       bookingId: created.bookingId,
