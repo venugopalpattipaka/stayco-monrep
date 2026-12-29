@@ -943,7 +943,11 @@ async function startPayment(bookingId: string) {
 
 /** Creates either a request or an atomic payment hold. Client values are always revalidated. */
 export const createBooking = onCall(
-  { region: "asia-south1", minInstances: 1, secrets: paymentSecrets },
+  {
+    region: "asia-south1",
+    minInstances: process.env.GCLOUD_PROJECT === "stayco-37344" ? 1 : 0,
+    secrets: paymentSecrets,
+  },
   async (request) => {
     if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in to continue.");
     const parsed = bookingSchema.safeParse(request.data);
@@ -1520,7 +1524,7 @@ async function assertCapturedPayment(bookingId: string, orderId: string, payment
 export const verifyBookingPayment = onCall(
   {
     region: "asia-south1",
-    minInstances: 1,
+    minInstances: process.env.GCLOUD_PROJECT === "stayco-37344" ? 1 : 0,
     secrets: [...paymentSecrets, ...allNotificationSecrets],
   },
   async (request) => {
@@ -1568,7 +1572,11 @@ export const verifyBookingPayment = onCall(
 );
 
 export const startBookingPayment = onCall(
-  { region: "asia-south1", minInstances: 1, secrets: paymentSecrets },
+  {
+    region: "asia-south1",
+    minInstances: process.env.GCLOUD_PROJECT === "stayco-37344" ? 1 : 0,
+    secrets: paymentSecrets,
+  },
   async (request) => {
     if (!request.auth) throw new HttpsError("unauthenticated", "Please sign in to continue.");
     const parsed = z.object({ bookingId: z.string().min(1) }).safeParse(request.data);
@@ -1593,7 +1601,7 @@ export const startBookingPayment = onCall(
 export const razorpayWebhook = onRequest(
   {
     region: "asia-south1",
-    minInstances: 1,
+    minInstances: process.env.GCLOUD_PROJECT === "stayco-37344" ? 1 : 0,
     secrets: [...webhookSecrets, ...allNotificationSecrets],
   },
   async (request, response) => {

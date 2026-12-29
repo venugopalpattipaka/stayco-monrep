@@ -6,7 +6,8 @@ import { useAuth } from "@/features/auth/AuthProvider";
 import { isStaffRole } from "@/lib/roles";
 import { isNativePlatform } from "@/platform";
 import { useMobileAppIntegration } from "@/platform/useMobileAppIntegration";
-import { lazy, Suspense, useLayoutEffect } from "react";
+import { prefetchRoute } from "@/router";
+import { lazy, Suspense, useEffect, useLayoutEffect } from "react";
 import { Navigate, Outlet, useLocation } from "react-router-dom";
 
 const MobileAppShell = lazy(() =>
@@ -37,6 +38,24 @@ export function AppLayout() {
     location.pathname !== "/account/profile";
   const returnTo = `${location.pathname}${location.search}${location.hash}`;
 
+  useEffect(() => {
+    const handleIntent = (event: Event) => {
+      const target = event.target as HTMLElement | null;
+      const anchor = target?.closest?.("a[href]") as HTMLAnchorElement | null;
+      if (!anchor) return;
+      const href = anchor.getAttribute("href");
+      if (!href || !href.startsWith("/") || href.startsWith("//")) return;
+      const pathname = href.split(/[?#]/, 1)[0];
+      if (pathname) prefetchRoute(pathname);
+    };
+    document.addEventListener("pointerover", handleIntent, { passive: true });
+    document.addEventListener("focusin", handleIntent, { passive: true });
+    return () => {
+      document.removeEventListener("pointerover", handleIntent);
+      document.removeEventListener("focusin", handleIntent);
+    };
+  }, []);
+
   useLayoutEffect(() => {
     window.scrollTo({ top: 0, left: 0, behavior: "instant" as ScrollBehavior });
     document.documentElement.scrollTop = 0;
@@ -58,7 +77,9 @@ export function AppLayout() {
         }
       >
         <Seo />
-        <Outlet />
+        <Suspense fallback={<div className="min-h-[40vh]" />}>
+          <Outlet />
+        </Suspense>
       </div>
     );
   }
@@ -96,7 +117,9 @@ export function AppLayout() {
             replace
           />
         ) : (
-          <Outlet />
+          <Suspense fallback={<div className="min-h-[40vh]" />}>
+            <Outlet />
+          </Suspense>
         )}
       </main>
       <Footer />

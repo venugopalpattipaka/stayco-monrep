@@ -44,7 +44,7 @@ exports.subscriptionCheckout = (0, https_1.onCall)({ region: "asia-south1", secr
     const schema = zod_1.z.object({
         planId: zod_1.z.enum(["starter", "growth", "premium"]),
         billingCycle: zod_1.z.enum(["monthly", "annual"]),
-        propertyId: zod_1.z.string().optional(),
+        propertyId: zod_1.z.string().nullish(),
     });
     const parsed = schema.safeParse(request.data);
     if (!parsed.success) {

@@ -208,7 +208,11 @@ export async function createSubscriptionCheckout(
 ) {
   if (!firebaseFunctions) throw new Error("Firebase Functions not configured.");
   const fn = httpsCallable(firebaseFunctions, "subscriptionCheckout");
-  const result = await fn({ planId, billingCycle, propertyId });
+  const result = await fn({
+    planId,
+    billingCycle,
+    ...(propertyId ? { propertyId } : {}),
+  });
   return result.data as {
     orderId: string;
     amount: number;

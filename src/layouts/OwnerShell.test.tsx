@@ -106,11 +106,12 @@ describe("OwnerShell guest portal navigation", () => {
     expect(screen.getByText("Default Home Page")).toBeInTheDocument();
   });
 
-  it("preserves StayCo Host header elements for owners", () => {
+  it("hides StayCo Host Partner Portal, Add property, Storefront, and Verified Host badge in the header for owners, and redirects logo click to home", () => {
     authState.roles = ["owner"];
     render(
       <MemoryRouter initialEntries={["/account/profile"]}>
         <Routes>
+          <Route path="/" element={<p>Default Home Page</p>} />
           <Route path="/host/dashboard" element={<p>Host Dashboard</p>} />
           <Route
             path="/account/profile"
@@ -124,11 +125,14 @@ describe("OwnerShell guest portal navigation", () => {
       </MemoryRouter>,
     );
 
-    expect(screen.getByText("StayCo Host")).toBeInTheDocument();
-    expect(screen.getByText("Partner Portal")).toBeInTheDocument();
-    expect(screen.getByText("Storefront")).toBeInTheDocument();
-    expect(screen.getAllByText("Verified Host").length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText("StayCo Host")).not.toBeInTheDocument();
+    expect(screen.queryByText("Partner Portal")).not.toBeInTheDocument();
+    expect(screen.queryByText("Add property")).not.toBeInTheDocument();
+    expect(screen.queryByText("Storefront")).not.toBeInTheDocument();
     expect(screen.getByText("Partner Success")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "StayCo" }));
+    expect(screen.getByText("Default Home Page")).toBeInTheDocument();
   });
 
   it("removes Host Privilege, Email verification, and bottom Sign out from AccountProfilePage, and allows incomplete profiles to reach home via Logo or Public Storefront while still gating checkout", async () => {

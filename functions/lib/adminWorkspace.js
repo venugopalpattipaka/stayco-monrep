@@ -123,7 +123,11 @@ function serial(value) {
         return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, serial(v)]));
     return value ?? null;
 }
-exports.adminWorkspace = (0, https_1.onCall)({ region: "asia-south1", minInstances: 1, timeoutSeconds: 120 }, async (request) => {
+exports.adminWorkspace = (0, https_1.onCall)({
+    region: "asia-south1",
+    minInstances: process.env.GCLOUD_PROJECT === "stayco-37344" ? 1 : 0,
+    timeoutSeconds: 120,
+}, async (request) => {
     if (!request.auth)
         throw new https_1.HttpsError("unauthenticated", "Sign in as staff.");
     const user = await (0, auth_1.getAuth)().getUser(request.auth.uid);

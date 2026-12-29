@@ -83,11 +83,10 @@ export function OwnerEarningsPage() {
             row.payoutStatus.toLowerCase().includes("paid");
           return (
             <span
-              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold capitalize ${
-                isPaid
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-semibold capitalize ${isPaid
                   ? "border border-emerald-200 bg-emerald-50 text-emerald-700"
                   : "border border-amber-200 bg-amber-50 text-amber-800"
-              }`}
+                }`}
             >
               <span className="h-1.5 w-1.5 rounded-full bg-current" />
               {row.payoutStatus.replace(/_/g, " ")}
@@ -268,7 +267,7 @@ export function OwnerEarningsPage() {
                   <Download className="h-3.5 w-3.5" />
                   <span>Download CSV Receipt</span>
                 </button>
-                <button
+                {/* <button
                   type="button"
                   onClick={() =>
                     void printOrShareSummary({
@@ -281,7 +280,7 @@ export function OwnerEarningsPage() {
                 >
                   <Printer className="h-3.5 w-3.5" />
                   <span>Print Receipt</span>
-                </button>
+                </button> */}
               </div>
             </div>
 

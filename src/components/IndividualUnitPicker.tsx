@@ -463,9 +463,19 @@ export default function IndividualUnitPicker({
   );
   const matching = unitsForGuests(guestVisibleUnits, guests);
   const stayDates = validDates ? indiaDateRange(checkIn, checkOut) : [];
+  const normalizedWeekendPremium = Math.max(0, Math.min(100, Number(weekendPremium) || 0));
+  const weekendNightsCount = validDates
+    ? stayDates.filter((date) => isWeekendIndia(date)).length
+    : 0;
+  const weekdayNightsCount = validDates
+    ? Math.max(0, stayDates.length - weekendNightsCount)
+    : 0;
+  const hasWeekendRateApplied = normalizedWeekendPremium > 0 && weekendNightsCount > 0;
+  const isMixedWeekdayWeekend =
+    hasWeekendRateApplied && weekdayNightsCount > 0 && weekendNightsCount > 0;
   const unitStayAccommodation = (basePrice: number) => {
     if (!validDates || stayDates.length === 0) return Math.round(basePrice);
-    const weekendRatio = 1 + Math.max(0, weekendPremium) / 100;
+    const weekendRatio = 1 + normalizedWeekendPremium / 100;
     return stayDates.reduce(
       (sum, date) =>
         sum + (isWeekendIndia(date) ? Math.round(basePrice * weekendRatio) : Math.round(basePrice)),
@@ -528,6 +538,9 @@ export default function IndividualUnitPicker({
             const avgNightlyPrice = validDates
               ? Math.round(stayTotal / Math.max(1, stayDates.length))
               : Math.round(baseUnitRate);
+            const weekendNightlyPrice = Math.round(
+              baseUnitRate * (1 + normalizedWeekendPremium / 100),
+            );
 
             return {
               id: firstUnit.unitId,
@@ -539,6 +552,8 @@ export default function IndividualUnitPicker({
                 : !catalogueLoading && fallbackImage
                   ? [fallbackImage]
                   : (guestItem?.images ?? (fallbackImage ? [fallbackImage] : [])),
+              basePrice: Math.round(baseUnitRate),
+              weekendPrice: weekendNightlyPrice,
               price: avgNightlyPrice,
               stayTotal,
               capacity: guestItem?.maxGuests ?? guests,
@@ -567,12 +582,17 @@ export default function IndividualUnitPicker({
         const avgNightlyPrice = validDates
           ? Math.round(stayTotal / Math.max(1, stayDates.length))
           : Math.round(unit.pricePerNight);
+        const weekendNightlyPrice = Math.round(
+          unit.pricePerNight * (1 + normalizedWeekendPremium / 100),
+        );
         return {
           id: unit.name,
           availableUnitIds: [] as string[],
           selectionKey: `${unit.name}:${index}`,
           name: unit.name,
           images: unit.images?.length ? unit.images : fallbackImage ? [fallbackImage] : [],
+          basePrice: Math.round(unit.pricePerNight),
+          weekendPrice: weekendNightlyPrice,
           price: avgNightlyPrice,
           stayTotal,
           capacity: unit.maxGuests,
@@ -1126,14 +1146,25 @@ export default function IndividualUnitPicker({
                     {/* Sleek Compact Price + One-Tap Stepper Row */}
                     <div className="flex items-center justify-between gap-3 border-t border-slate-100 bg-slate-50/70 px-3 py-2.5">
                       <div>
-                        <div className="flex items-baseline gap-1">
+                        <div className="flex flex-wrap items-baseline gap-1">
                           <span className="text-base font-extrabold text-[var(--color-navy)]">
                             {formatINR(unit.price)}
                           </span>
-                          <span className="text-[11px] text-slate-500">/ night</span>
+                          <span className="text-[11px] text-slate-500">
+                            {isMixedWeekdayWeekend ? "avg / night" : "/ night"}
+                          </span>
+                          {hasWeekendRateApplied ? (
+                            <span className="rounded-full bg-amber-50 border border-amber-200/80 px-1.5 py-0.5 text-[9px] font-bold text-amber-800">
+                              Weekend +{normalizedWeekendPremium}%
+                            </span>
+                          ) : null}
                         </div>
                         <p className="text-[10px] text-slate-500">
-                          {unit.quantity} {unit.quantity === 1 ? "unit" : "units"} available
+                          {validDates
+                            ? `${formatINR(unit.stayTotal)} for ${previewNights} ${previewNights === 1 ? "night" : "nights"} · Excl. GST`
+                            : normalizedWeekendPremium > 0
+                              ? `Weekday rate · Sat–Sun +${normalizedWeekendPremium}%`
+                              : `${unit.quantity} ${unit.quantity === 1 ? "unit" : "units"} available`}
                         </p>
                       </div>
 
@@ -1361,8 +1392,28 @@ export default function IndividualUnitPicker({
                                 <span className="text-2xl font-extrabold tracking-tight text-slate-900 tabular-nums">
                                   {formatINR(unit.price)}
                                 </span>
-                                <span className="text-xs font-medium text-slate-500">/ night</span>
+                                <span className="text-xs font-medium text-slate-500">
+                                  {isMixedWeekdayWeekend ? "avg / night" : "/ night"}
+                                </span>
                               </div>
+                              {hasWeekendRateApplied ? (
+                                <div className="mt-1 flex flex-col md:items-end gap-0.5">
+                                  <span className="inline-flex w-fit items-center rounded-full border border-amber-200/80 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                                    {isMixedWeekdayWeekend
+                                      ? `Incl. ${weekendNightsCount} weekend ${weekendNightsCount === 1 ? "night" : "nights"} (+${normalizedWeekendPremium}%)`
+                                      : `Weekend rate (+${normalizedWeekendPremium}% Sat–Sun)`}
+                                  </span>
+                                  <span className="text-[10px] text-slate-500 tabular-nums">
+                                    {isMixedWeekdayWeekend
+                                      ? `${weekdayNightsCount} weekday × ${formatINR(unit.basePrice)} + ${weekendNightsCount} weekend × ${formatINR(unit.weekendPrice)}`
+                                      : `Weekday rate ${formatINR(unit.basePrice)}/night`}
+                                  </span>
+                                </div>
+                              ) : !validDates && normalizedWeekendPremium > 0 ? (
+                                <p className="mt-0.5 text-[10px] font-medium text-amber-700">
+                                  Weekday rate · Sat–Sun +{normalizedWeekendPremium}%
+                                </p>
+                              ) : null}
                               <p className="mt-0.5 text-[11px] text-slate-500">
                                 {validDates
                                   ? `${formatINR(unit.stayTotal)} for ${previewNights} ${previewNights === 1 ? "night" : "nights"} · Excl. GST`
@@ -1555,6 +1606,13 @@ export default function IndividualUnitPicker({
                               {formatINR(liveAccommodation)}
                             </span>
                           </div>
+                          {hasWeekendRateApplied && (
+                            <p className="text-[11px] font-medium text-amber-700">
+                              {isMixedWeekdayWeekend
+                                ? `Includes ${weekdayNightsCount} weekday & ${weekendNightsCount} weekend (+${normalizedWeekendPremium}%)`
+                                : `Weekend pricing applied (+${normalizedWeekendPremium}% Sat–Sun)`}
+                            </p>
+                          )}
                           {liveCleaningFee > 0 && (
                             <div className="flex items-center justify-between gap-2">
                               <span>Cleaning fee</span>

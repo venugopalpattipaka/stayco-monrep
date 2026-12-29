@@ -10,6 +10,7 @@ import { z } from "zod";
 import {
   IndividualBookingService,
   type BookingActor,
+  type CreateWithPaymentTimings,
   type UnitPaymentGateway,
 } from "./individualBooking.js";
 import { documentIdSchema, dateRangeSchema } from "./domain/validation.js";
@@ -844,7 +845,7 @@ export const individualBooking = onCall(
   {
     region: "asia-south1",
     secrets: [...paymentSecrets, ...allNotificationSecrets],
-    minInstances: 1,
+    minInstances: process.env.GCLOUD_PROJECT === "stayco-37344" ? 1 : 0,
     memory: "512MiB",
     timeoutSeconds: 30,
   },
@@ -1003,12 +1004,19 @@ export const individualBooking = onCall(
       if (command.action === "availability") return await service.availability(command.input);
       if (command.action === "create") {
         const startedAt = Date.now();
+        let timings: CreateWithPaymentTimings | undefined;
         try {
-          const result = await service.createWithPayment(command.input);
+          const result = await service.createWithPayment(command.input, (measured) => {
+            timings = measured;
+          });
           // Invalidate in-memory availability caches immediately when inventory is held
           availabilitySearchCache.clear();
           availabilityListCache.clear();
-          info("individualBooking.hold", { durationMs: Date.now() - startedAt, success: true });
+          info("individualBooking.hold", {
+            durationMs: Date.now() - startedAt,
+            ...(timings ?? {}),
+            success: true,
+          });
           return {
             ...result,
             ...(result.orderId
@@ -1020,6 +1028,7 @@ export const individualBooking = onCall(
         } catch (error) {
           info("individualBooking.hold", {
             durationMs: Date.now() - startedAt,
+            ...(timings ?? {}),
             success: false,
             errorCode: error instanceof HttpsError ? error.code : "internal",
           });

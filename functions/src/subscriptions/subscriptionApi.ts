@@ -53,7 +53,7 @@ export const subscriptionCheckout = onCall(
     const schema = z.object({
       planId: z.enum(["starter", "growth", "premium"]),
       billingCycle: z.enum(["monthly", "annual"]),
-      propertyId: z.string().optional(),
+      propertyId: z.string().nullish(),
     });
     const parsed = schema.safeParse(request.data);
     if (!parsed.success) {

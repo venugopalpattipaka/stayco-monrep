@@ -589,7 +589,13 @@ export const requestEmailOtp = onCall(
 );
 
 export const verifyEmailOtp = onCall(
-  { region: "asia-south1", memory: "512MiB", minInstances: 1, timeoutSeconds: 30, maxInstances: 10 },
+  {
+    region: "asia-south1",
+    memory: "512MiB",
+    minInstances: process.env.GCLOUD_PROJECT === "stayco-37344" ? 1 : 0,
+    timeoutSeconds: 30,
+    maxInstances: 10,
+  },
   async (request) => {
     const parsed = verifySchema.safeParse(request.data);
     if (!parsed.success) throw new HttpsError("invalid-argument", "Enter the six-digit code.");
@@ -682,7 +688,13 @@ export const requestMobileOtp = onCall(
 );
 
 export const verifyMobileOtp = onCall(
-  { region: "asia-south1", memory: "512MiB", minInstances: 1, timeoutSeconds: 30, maxInstances: 10 },
+  {
+    region: "asia-south1",
+    memory: "512MiB",
+    minInstances: process.env.GCLOUD_PROJECT === "stayco-37344" ? 1 : 0,
+    timeoutSeconds: 30,
+    maxInstances: 10,
+  },
   async (request) => {
     const parsed = verifyMobileSchema.safeParse(request.data);
     if (!parsed.success) throw new HttpsError("invalid-argument", "Enter the six-digit code.");

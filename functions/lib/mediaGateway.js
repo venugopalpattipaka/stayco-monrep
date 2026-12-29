@@ -1,13 +1,21 @@
 "use strict";
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.mediaUpload = void 0;
-const client_s3_1 = require("@aws-sdk/client-s3");
-const s3_request_presigner_1 = require("@aws-sdk/s3-request-presigner");
 const auth_1 = require("firebase-admin/auth");
 const firestore_1 = require("firebase-admin/firestore");
 const params_1 = require("firebase-functions/params");
 const https_1 = require("firebase-functions/https");
 const environmentSafety_js_1 = require("./environmentSafety.js");
+let s3SdkPromise = null;
+function loadS3Sdk() {
+    if (!s3SdkPromise) {
+        s3SdkPromise = Promise.all([
+            import("@aws-sdk/client-s3"),
+            import("@aws-sdk/s3-request-presigner"),
+        ]).then(([clientS3, presigner]) => ({ clientS3, presigner }));
+    }
+    return s3SdkPromise;
+}
 const r2AccountId = (0, params_1.defineSecret)("R2_ACCOUNT_ID");
 const r2AccessKeyId = (0, params_1.defineSecret)("R2_ACCESS_KEY_ID");
 const r2SecretAccessKey = (0, params_1.defineSecret)("R2_SECRET_ACCESS_KEY");
@@ -50,11 +58,11 @@ function publicBaseUrl() {
         throw new Error("R2_PUBLIC_BASE_URL is not configured.");
     return value;
 }
-function r2Client() {
+function r2Client(S3ClientCtor) {
     const accountId = r2AccountId.value().trim();
     if (!accountId)
         throw new Error("R2_ACCOUNT_ID is not configured.");
-    return new client_s3_1.S3Client({
+    return new S3ClientCtor({
         region: "auto",
         endpoint: `https://${accountId}.r2.cloudflarestorage.com`,
         credentials: {
@@ -143,10 +151,11 @@ exports.mediaUpload = (0, https_1.onRequest)({
         return;
     }
     try {
-        const client = r2Client();
+        const { clientS3, presigner } = await loadS3Sdk();
+        const client = r2Client(clientS3.S3Client);
         const key = path.join("/");
         if (request.method === "DELETE") {
-            await client.send(new client_s3_1.DeleteObjectCommand({ Bucket: bucketName(), Key: key }));
+            await client.send(new clientS3.DeleteObjectCommand({ Bucket: bucketName(), Key: key }));
             response.status(204).send("");
             return;
         }
@@ -161,7 +170,7 @@ exports.mediaUpload = (0, https_1.onRequest)({
             return;
         }
         const cacheControlHeader = "public, max-age=31536000, immutable";
-        const uploadUrl = await (0, s3_request_presigner_1.getSignedUrl)(client, new client_s3_1.PutObjectCommand({
+        const uploadUrl = await presigner.getSignedUrl(client, new clientS3.PutObjectCommand({
             Bucket: bucketName(),
             Key: key,
             ContentType: contentType,

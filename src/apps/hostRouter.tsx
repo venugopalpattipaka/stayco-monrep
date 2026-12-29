@@ -40,6 +40,7 @@ const HostSubscriptionPage = lazyNamed(
   () => import("@/pages/HostSubscriptionPage"),
   "HostSubscriptionPage",
 );
+const PricingPage = lazyNamed(() => import("@/pages/PricingPage"), "PricingPage");
 const OwnerApprovalCenterPage = lazyNamed(
   () => import("@/pages/OwnerApprovalCenterPage"),
   "OwnerApprovalCenterPage",
@@ -173,6 +174,14 @@ export const hostRoutes = [
           <OwnerRoute>
             <HostSubscriptionPage />
           </OwnerRoute>
+        ),
+      },
+      {
+        path: "host/pricing",
+        element: (
+          <div className="h-full overflow-y-auto">
+            <PricingPage />
+          </div>
         ),
       },
       {

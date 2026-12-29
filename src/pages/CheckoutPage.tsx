@@ -258,7 +258,35 @@ export function CheckoutPage({
   useEffect(() => {
     preloadedUnitsRef.current = null;
     preloadedUnitsPromiseRef.current = null;
-    if (!property || params.get("unitId")) return;
+    const isValidParamId = (id: unknown): id is string =>
+      typeof id === "string" &&
+      id !== "undefined" &&
+      id !== "null" &&
+      id.trim().length > 0 &&
+      !id.includes(" ");
+    if (!property || isValidParamId(params.get("unitId"))) return;
+    // Skip preloading unit list when URL selections already contain valid unitIds for all units.
+    try {
+      const rawSelections = params.get("unitSelections") || params.get("selectedUnits") || "";
+      if (rawSelections) {
+        const parsed = JSON.parse(rawSelections);
+        if (
+          Array.isArray(parsed) &&
+          parsed.length > 0 &&
+          parsed.every(
+            (u) =>
+              typeof u?.name === "string" &&
+              Number(u?.quantity) > 0 &&
+              isValidParamId(u?.unitId) &&
+              u.unitId !== u.name,
+          )
+        ) {
+          return;
+        }
+      }
+    } catch {
+      // fall through to preload
+    }
     const isIndividual = Boolean(
       property.individualUnitBookingEnabled === true ||
       property.inventoryVersion === 2 ||
@@ -318,9 +346,6 @@ export function CheckoutPage({
   }, [property, propertyId, params]);
   useEffect(() => {
     let active = true;
-    if (bookingMode === "instant") {
-      void loadRazorpay().catch(() => { });
-    }
     if (
       initialProperty &&
       (initialProperty.id === propertyId || initialProperty.slug === propertyId)
@@ -635,9 +660,18 @@ export function CheckoutPage({
     setBusy(true);
     setError(null);
     setAvailabilityConflict(false);
+    const clickStartedAt = performance.now();
     try {
+      const sdkStartedAt = performance.now();
+      let razorpaySdkMs = 0;
       const razorpayPromise =
-        bookingMode === "instant" ? loadRazorpay().catch(() => { }) : Promise.resolve();
+        bookingMode === "instant"
+          ? loadRazorpay()
+              .catch(() => {})
+              .finally(() => {
+                razorpaySdkMs = Math.round(performance.now() - sdkStartedAt);
+              })
+          : Promise.resolve();
       const effectivePropertyId = property?.id || propertyId;
       const isIndividualProperty = Boolean(
         property?.individualUnitBookingEnabled === true ||
@@ -684,6 +718,11 @@ export function CheckoutPage({
           ),
         )
         .filter((unit): unit is { unitId: string; unitTypeId: string } => unit !== null);
+
+      if (!unitId && multiUnitSelections.length > 0) {
+        unitId = multiUnitSelections[0].unitId;
+        unitTypeId = multiUnitSelections[0].unitTypeId;
+      }
 
       const canonicalPropertyId = property?.id || propertyId;
       const targetTotal = selectedUnits.reduce((total, unit) => total + unit.quantity, 0);
@@ -880,9 +919,17 @@ export function CheckoutPage({
         }
       };
 
+      const unitResolveMs = Math.round(performance.now() - clickStartedAt);
+      const backendStartedAt = performance.now();
+      let backendCreateMs = 0;
       let started;
       try {
-        const [_, bookingResult] = await Promise.all([razorpayPromise, attemptStart(activeKey)]);
+        const [_, bookingResult] = await Promise.all([
+          razorpayPromise,
+          attemptStart(activeKey).finally(() => {
+            backendCreateMs = Math.round(performance.now() - backendStartedAt);
+          }),
+        ]);
         started = bookingResult;
       } catch (startErr) {
         const msg = startErr instanceof Error ? startErr.message : String(startErr);
@@ -893,7 +940,9 @@ export function CheckoutPage({
         ) {
           setProgress("Preparing payment...");
           activeKey = rotateRequestKey();
+          const retryStartedAt = performance.now();
           started = await attemptStart(activeKey);
+          backendCreateMs = Math.round(performance.now() - retryStartedAt);
         } else {
           throw startErr;
         }
@@ -915,6 +964,13 @@ export function CheckoutPage({
         "stayco-pending-payment",
         JSON.stringify({ bookingId: started.bookingId, propertyId, createdAt: Date.now() }),
       );
+      console.info("[checkout.performance]", {
+        totalClickToCheckoutMs: Math.round(performance.now() - clickStartedAt),
+        unitResolveMs,
+        backendCreateMs,
+        razorpaySdkMs,
+        multiUnit: multiUnitSelections.length > 1,
+      });
       const checkoutResult = await openRazorpayCheckout(
         {
           bookingId: started.bookingId,

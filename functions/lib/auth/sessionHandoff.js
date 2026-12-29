@@ -264,7 +264,11 @@ exports.createAuthHandoff = (0, https_1.onCall)({ region: REGION, memory: "512Mi
         redirectPath: parsed.data.redirectPath,
     });
 });
-exports.exchangeAuthHandoff = (0, https_1.onCall)({ region: REGION, memory: "512MiB", minInstances: 1 }, async (request) => {
+exports.exchangeAuthHandoff = (0, https_1.onCall)({
+    region: REGION,
+    memory: "512MiB",
+    minInstances: process.env.GCLOUD_PROJECT === "stayco-37344" ? 1 : 0,
+}, async (request) => {
     const schema = zod_1.z.object({
         handoff: zod_1.z.string().trim().min(16).max(256),
     });
