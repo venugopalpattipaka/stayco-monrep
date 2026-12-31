@@ -74,25 +74,32 @@ exports.notifyPendingPropertyChanges = (0, firestore_2.onDocumentWritten)({ docu
         return;
     const before = event.data.before.data();
     const after = event.data.after.data();
-    if (after.pendingChangeStatus !== "submitted" || before?.pendingChangeStatus === "submitted")
+    const isNewSubmission = (after.approvalStatus === "pending" || (!after.approvalStatus && after.status === "pending")) &&
+        before?.approvalStatus !== "pending" &&
+        before?.status !== "pending";
+    const isPendingChange = after.pendingChangeStatus === "submitted" && before?.pendingChangeStatus !== "submitted";
+    if (!isNewSubmission && !isPendingChange)
         return;
     const propertyName = String(after.name ?? after.title ?? "A property");
     const staffMembers = await (0, staffDirectory_js_1.listActiveStaffUsers)((0, firestore_1.getFirestore)());
     for (const user of staffMembers) {
         const canReview = user.roles.some((role) => ["super_admin", "operations_admin", "property_reviewer", "content_manager"].includes(role) || role.startsWith("custom_"));
         if (!user.disabled && canReview) {
-            await notifyIndividualPropertyChange(user.uid, propertyName, event.params.id);
+            await notifyIndividualPropertyChange(user.uid, propertyName, event.params.id, isNewSubmission ? "new_submission" : "pending_changes");
         }
     }
 });
-async function notifyIndividualPropertyChange(uid, propertyName, propertyId) {
+async function notifyIndividualPropertyChange(uid, propertyName, propertyId, kind = "pending_changes") {
+    const isNew = kind === "new_submission";
     await (0, firestore_1.getFirestore)()
         .collection("notifications")
-        .doc(`property_changes_${propertyId}_${uid}`)
+        .doc(`${isNew ? "property_submission" : "property_changes"}_${propertyId}_${uid}`)
         .set({
         userId: uid,
-        title: "Property changes need review",
-        body: `${propertyName} has submitted changes for admin approval.`,
+        title: isNew ? "New property submitted for review" : "Property changes need review",
+        body: isNew
+            ? `${propertyName} has been submitted for admin approval.`
+            : `${propertyName} has submitted changes for admin approval.`,
         propertyId,
         status: "unread",
         createdAt: firestore_1.FieldValue.serverTimestamp(),

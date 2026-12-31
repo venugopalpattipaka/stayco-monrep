@@ -592,7 +592,7 @@ export const verifyEmailOtp = onCall(
   {
     region: "asia-south1",
     memory: "512MiB",
-    minInstances: process.env.GCLOUD_PROJECT === "stayco-37344" ? 1 : 0,
+    minInstances: 0,
     timeoutSeconds: 30,
     maxInstances: 10,
   },
@@ -691,7 +691,7 @@ export const verifyMobileOtp = onCall(
   {
     region: "asia-south1",
     memory: "512MiB",
-    minInstances: process.env.GCLOUD_PROJECT === "stayco-37344" ? 1 : 0,
+    minInstances: 0,
     timeoutSeconds: 30,
     maxInstances: 10,
   },

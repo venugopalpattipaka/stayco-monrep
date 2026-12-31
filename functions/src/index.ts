@@ -945,7 +945,7 @@ async function startPayment(bookingId: string) {
 export const createBooking = onCall(
   {
     region: "asia-south1",
-    minInstances: process.env.GCLOUD_PROJECT === "stayco-37344" ? 1 : 0,
+    minInstances: 0,
     secrets: paymentSecrets,
   },
   async (request) => {
@@ -1524,7 +1524,7 @@ async function assertCapturedPayment(bookingId: string, orderId: string, payment
 export const verifyBookingPayment = onCall(
   {
     region: "asia-south1",
-    minInstances: process.env.GCLOUD_PROJECT === "stayco-37344" ? 1 : 0,
+    minInstances: 0,
     secrets: [...paymentSecrets, ...allNotificationSecrets],
   },
   async (request) => {
@@ -1574,7 +1574,7 @@ export const verifyBookingPayment = onCall(
 export const startBookingPayment = onCall(
   {
     region: "asia-south1",
-    minInstances: process.env.GCLOUD_PROJECT === "stayco-37344" ? 1 : 0,
+    minInstances: 0,
     secrets: paymentSecrets,
   },
   async (request) => {
@@ -1601,7 +1601,7 @@ export const startBookingPayment = onCall(
 export const razorpayWebhook = onRequest(
   {
     region: "asia-south1",
-    minInstances: process.env.GCLOUD_PROJECT === "stayco-37344" ? 1 : 0,
+    minInstances: 0,
     secrets: [...webhookSecrets, ...allNotificationSecrets],
   },
   async (request, response) => {

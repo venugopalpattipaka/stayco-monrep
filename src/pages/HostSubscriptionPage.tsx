@@ -108,7 +108,7 @@ export function HostSubscriptionPage() {
   // Handle URL query parameters for direct plan checkout e.g. /host/subscription?plan=growth&cycle=annual
   useEffect(() => {
     const planParam = searchParams.get("plan") as SubscriptionPlanId;
-    const cycleParam = searchParams.get("cycle") as BillingCycle;
+    const cycleParam = (searchParams.get("cycle") || searchParams.get("billing")) as BillingCycle;
     if (planParam && ["starter", "growth", "premium"].includes(planParam)) {
       setSelectedPlanId(planParam);
       if (cycleParam && ["monthly", "annual"].includes(cycleParam)) {
@@ -117,6 +117,32 @@ export function HostSubscriptionPage() {
       setShowCheckoutModal(true);
     }
   }, [searchParams]);
+
+  const formatSubscriptionDate = (value: unknown, fallback?: unknown): string => {
+    const raw = value ?? fallback;
+    if (!raw) return "—";
+    let date: Date;
+    if (typeof (raw as { toDate?: () => Date }).toDate === "function") {
+      date = (raw as { toDate: () => Date }).toDate();
+    } else if (typeof (raw as { seconds?: number }).seconds === "number") {
+      date = new Date((raw as { seconds: number }).seconds * 1000);
+    } else {
+      date = new Date(raw as string | number | Date);
+    }
+    if (Number.isNaN(date.getTime())) return "—";
+    return date.toLocaleDateString("en-IN", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    });
+  };
+
+  const closeCheckoutModal = () => {
+    setShowCheckoutModal(false);
+    if (searchParams.has("plan") || searchParams.has("cycle") || searchParams.has("billing")) {
+      navigate("/host/subscription", { replace: true });
+    }
+  };
 
   // Current active plan metadata (align default trial fallback to Growth plan to match Dashboard)
   const currentPlan = subscription
@@ -161,16 +187,15 @@ export function HostSubscriptionPage() {
       });
 
       toast.loading("Verifying payment...", { id: "verify-sub" });
-      const verifyResult = await verifySubscriptionPayment(
-        orderData.paymentId,
-        response.razorpay_order_id,
-        response.razorpay_payment_id,
-        response.razorpay_signature,
-      );
+      const verifyResult = await verifySubscriptionPayment({
+        razorpayOrderId: response.razorpay_order_id || orderData.orderId,
+        razorpayPaymentId: response.razorpay_payment_id,
+        razorpaySignature: response.razorpay_signature,
+      });
 
       if (verifyResult.success) {
         toast.success("Subscription activated successfully!", { id: "verify-sub" });
-        setShowCheckoutModal(false);
+        closeCheckoutModal();
         void loadHostData();
       } else {
         toast.error(verifyResult.message || "Payment verification failed.", {
@@ -195,11 +220,14 @@ export function HostSubscriptionPage() {
     try {
       const result = await cancelSubscription(subscription.id, "Host requested cancellation from dashboard");
       if (result.success) {
-        toast.success(result.message);
+        toast.success(
+          result.message ||
+            "Subscription cancellation scheduled. Your plan will remain active until the end of the current billing period.",
+        );
         setShowCancelModal(false);
         void loadHostData();
       } else {
-        toast.error(result.message);
+        toast.error(result.message || "Failed to schedule subscription cancellation.");
       }
     } catch (err: any) {
       toast.error(err.message || "Failed to schedule cancellation.");
@@ -481,22 +509,26 @@ export function HostSubscriptionPage() {
                         {p.invoiceNumber || p.id.slice(0, 12)}
                       </td>
                       <td className="py-3 px-4 text-slate-600">
-                        {new Date(p.createdAt).toLocaleDateString("en-IN")}
+                        {formatSubscriptionDate(p.paidAt, p.createdAt)}
                       </td>
                       <td className="py-3 px-4 font-semibold text-slate-800 capitalize">
                         {p.planId} ({p.billingCycle})
                       </td>
-                      <td className="py-3 px-4 text-slate-700">₹{p.amount.toLocaleString("en-IN")}</td>
-                      <td className="py-3 px-4 text-slate-500">₹{p.taxAmount.toLocaleString("en-IN")}</td>
+                      <td className="py-3 px-4 text-slate-700">
+                        ₹{Number(p.amount || 0).toLocaleString("en-IN")}
+                      </td>
+                      <td className="py-3 px-4 text-slate-500">
+                        ₹{Number(p.taxAmount || 0).toLocaleString("en-IN")}
+                      </td>
                       <td className="py-3 px-4 font-bold text-slate-900">
-                        ₹{(p.amount + p.taxAmount).toLocaleString("en-IN")}
+                        ₹{Number(p.totalAmount ?? (Number(p.amount || 0) + Number(p.taxAmount || 0))).toLocaleString("en-IN")}
                       </td>
                       <td className="py-3 px-4">
                         <span
                           className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-bold capitalize ${
-                            p.status === "paid"
+                            ["paid", "captured"].includes(String(p.status))
                               ? "bg-emerald-50 text-emerald-700"
-                              : p.status === "created"
+                              : ["created", "pending"].includes(String(p.status))
                                 ? "bg-amber-50 text-amber-700"
                                 : "bg-rose-50 text-rose-700"
                           }`}
@@ -519,7 +551,7 @@ export function HostSubscriptionPage() {
           <div className="relative w-full max-w-2xl max-h-[calc(100dvh-1.5rem)] overflow-y-auto rounded-3xl bg-white p-5 sm:p-8 shadow-2xl">
             <button
               type="button"
-              onClick={() => setShowCheckoutModal(false)}
+              onClick={closeCheckoutModal}
               className="absolute top-5 right-5 text-slate-400 hover:text-slate-600"
             >
               <X className="h-5 w-5" />

@@ -845,7 +845,7 @@ export const individualBooking = onCall(
   {
     region: "asia-south1",
     secrets: [...paymentSecrets, ...allNotificationSecrets],
-    minInstances: process.env.GCLOUD_PROJECT === "stayco-37344" ? 1 : 0,
+    minInstances: 0,
     memory: "512MiB",
     timeoutSeconds: 30,
   },

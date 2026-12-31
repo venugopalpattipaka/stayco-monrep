@@ -708,7 +708,7 @@ async function loadAuthorizedBookingDetails(db, actor, bookingId) {
 exports.individualBooking = (0, https_1.onCall)({
     region: "asia-south1",
     secrets: [...paymentSecrets_js_1.paymentSecrets, ...secrets_js_1.allNotificationSecrets],
-    minInstances: process.env.GCLOUD_PROJECT === "stayco-37344" ? 1 : 0,
+    minInstances: 0,
     memory: "512MiB",
     timeoutSeconds: 30,
 }, async (request) => {

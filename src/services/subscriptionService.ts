@@ -251,14 +251,14 @@ export async function verifySubscriptionPayment(
   if (!firebaseFunctions) throw new Error("Firebase Functions not configured.");
   const fn = httpsCallable(firebaseFunctions, "verifySubscriptionPayment");
   const payload =
-    typeof paymentIdOrPayload === "string"
-      ? {
-          paymentId: paymentIdOrPayload,
+    paymentIdOrPayload && typeof paymentIdOrPayload === "object"
+      ? paymentIdOrPayload
+      : {
+          ...(paymentIdOrPayload ? { paymentId: paymentIdOrPayload } : {}),
           razorpayOrderId,
           razorpayPaymentId,
           razorpaySignature,
-        }
-      : paymentIdOrPayload;
+        };
 
   const result = await fn(payload);
   return result.data as {
