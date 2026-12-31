@@ -903,7 +903,9 @@ function renderCompactImages(
               event.currentTarget.value = "";
             }}
           />
-          {coverImage ? "Replace cover photo (max 10 MB)" : "Upload cover photo (max 10 MB)"}
+          {coverImage
+            ? "Replace cover photo (1600×900px, max 10 MB)"
+            : "Upload cover photo (1600×900px, max 10 MB)"}
         </label>
         <label className="relative block cursor-pointer rounded-xl border border-dashed border-slate-300 p-4 text-center text-sm font-semibold text-slate-900 transition hover:bg-slate-50">
           <input

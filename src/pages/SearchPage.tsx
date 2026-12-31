@@ -6,6 +6,7 @@ import { PropertyGrid } from "@/features/discovery/components/PropertyGrid";
 import { usePropertySearch } from "@/hooks/usePropertySearch";
 import { isNativePlatform } from "@/platform";
 import type { SearchFilters } from "@/types/property";
+import { withCommission } from "@/utils/format";
 import {
   defaultSearchFilters,
   filtersFromSearchParams,
@@ -61,6 +62,28 @@ export function SearchPage() {
     blockedCount,
     blockedProperties,
   } = usePropertySearch(filters);
+
+  const displayProperties = useMemo(() => {
+    if (filters.minPrice === null && filters.maxPrice === null) return data;
+    return data.map((property) => {
+      if (!property.units || property.units.length === 0) return property;
+      const matchingUnits = property.units.filter((unit) => {
+        const unitPrice = withCommission(unit.pricePerNight, property.serviceFeePercent);
+        const matchesMin = filters.minPrice === null || unitPrice >= filters.minPrice;
+        const matchesMax = filters.maxPrice === null || unitPrice <= filters.maxPrice;
+        const matchesBeds =
+          !filters.bedrooms || Number(unit.bedrooms ?? property.bedrooms ?? 0) >= filters.bedrooms;
+        const matchesBaths =
+          !filters.bathrooms ||
+          Number(unit.bathrooms ?? property.bathrooms ?? 0) >= filters.bathrooms;
+        return matchesMin && matchesMax && matchesBeds && matchesBaths;
+      });
+      if (!matchingUnits.length) return property;
+      const lowestMatchingPrice = Math.min(...matchingUnits.map((u) => u.pricePerNight));
+      if (lowestMatchingPrice === property.pricePerNight) return property;
+      return { ...property, pricePerNight: lowestMatchingPrice };
+    });
+  }, [data, filters.minPrice, filters.maxPrice, filters.bedrooms, filters.bathrooms]);
 
   const update = (next: SearchFilters) => {
     const params = filtersToSearchParams(next);
@@ -435,7 +458,7 @@ export function SearchPage() {
 
             {/* Property Results List / Grid */}
             <PropertyGrid
-              properties={data}
+              properties={displayProperties}
               isLoading={isLoading}
               error={error}
               onRetry={() => update({ ...filters })}

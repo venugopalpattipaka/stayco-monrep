@@ -446,12 +446,16 @@ export function OwnerOnboardingPage() {
       }
 
       update({ images, selectedPhotoCount: images.length });
-      await saveOwnerApplicationDraft(
-        user.uid,
-        { ...applicationProfile, images, selectedPhotoCount: images.length },
-        applicationId,
-      );
-      setApplications(await listOwnerApplications(user.uid));
+      try {
+        await saveOwnerApplicationDraft(
+          user.uid,
+          { ...applicationProfile, images, selectedPhotoCount: images.length },
+          applicationId,
+        );
+        setApplications(await listOwnerApplications(user.uid));
+      } catch {
+        // Non-fatal: uploaded image URLs are already in form state and will persist on submit.
+      }
       setStatus(
         `${images.length} photo${images.length === 1 ? "" : "s"} saved.${failed.length ? ` ${failed.join(" ")}` : ""}`,
       );
@@ -1554,6 +1558,11 @@ export function OwnerOnboardingPage() {
                           <span className="mt-1 block text-[11px] font-semibold text-slate-700">
                             {isCoverSlot ? "Cover photo" : "Add photo"}
                           </span>
+                          {isCoverSlot ? (
+                            <span className="mt-0.5 block text-[9px] text-slate-500">
+                              1600×900px (16:9), max 10 MB
+                            </span>
+                          ) : null}
                         </span>
                       )}
                     </button>

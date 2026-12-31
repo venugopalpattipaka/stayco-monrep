@@ -1470,7 +1470,100 @@ export function BookingDetailsPage() {
                     <p className="text-xs text-slate-600">{guestSummary}</p>
                   </div>
                 </div>
+              </div>
 
+              {/* Right Column: Price Summary, Balances & Quick Actions */}
+              <aside className="reservation-avoid-break h-fit rounded-2xl border border-slate-200 bg-slate-50/70 p-5 sm:p-6">
+                <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-3">
+                  <h2 className="text-base font-bold text-slate-900">Price summary</h2>
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${effectivePaymentStatus === "paid"
+                      ? "bg-emerald-100 text-emerald-800"
+                      : "bg-amber-100 text-amber-800"
+                      }`}
+                  >
+                    {paymentLabel(effectivePaymentStatus)}
+                  </span>
+                </div>
+
+                <dl className="mt-4 space-y-2.5 text-xs sm:text-sm text-slate-600">
+                  {baseChargeRows.map(([label, value]) => (
+                    <div className="flex items-center justify-between gap-4" key={label}>
+                      <dt>{label}</dt>
+                      <dd className="font-semibold text-slate-900 tabular-nums">
+                        {formatINR(value)}
+                      </dd>
+                    </div>
+                  ))}
+                  {discountAmount > 0 ? (
+                    <div className="flex items-center justify-between gap-4 text-emerald-700">
+                      <dt>Discount</dt>
+                      <dd className="font-semibold tabular-nums">−{formatINR(discountAmount)}</dd>
+                    </div>
+                  ) : null}
+                  {gstQuoteRow ? (
+                    <div className="flex items-center justify-between gap-4" key={gstQuoteRow[0]}>
+                      <dt>{gstQuoteRow[0]}</dt>
+                      <dd className="font-semibold text-slate-900 tabular-nums">
+                        {formatINR(gstQuoteRow[1])}
+                      </dd>
+                    </div>
+                  ) : null}
+                </dl>
+
+                <div className="mt-4 flex items-baseline justify-between border-t border-slate-200 pt-4">
+                  <span className="text-sm font-bold text-slate-900">Total amount</span>
+                  <span className="text-2xl font-extrabold tracking-tight text-[#1b2e4b] tabular-nums">
+                    {formatINR(booking.totalAmount)}
+                  </span>
+                </div>
+
+                {/* Payment & Refund Reconciliation Box */}
+                <div className="mt-4 space-y-1.5 rounded-xl border border-slate-200/80 bg-white p-3.5 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-600">Amount paid</span>
+                    <span className="font-semibold text-emerald-700 tabular-nums">
+                      {formatINR(amountPaid)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-600">Amount pending</span>
+                    <span className="font-semibold text-slate-900 tabular-nums">
+                      {formatINR(amountPending)}
+                    </span>
+                  </div>
+                  {amountRefunded > 0 ? (
+                    <div className="flex items-center justify-between">
+                      <span className="text-slate-600">Amount refunded</span>
+                      <span className="font-semibold text-slate-900 tabular-nums">
+                        {formatINR(amountRefunded)}
+                      </span>
+                    </div>
+                  ) : null}
+                </div>
+
+                {booking.status === "confirmed" ? (
+                  <div className="mt-4 rounded-xl border border-slate-200 bg-white p-3 text-xs text-slate-700">
+                    <p className="font-semibold text-slate-900">
+                      {cancellation.tone === "free"
+                        ? "Free cancellation active"
+                        : cancellation.tone === "partial"
+                          ? "Partial refund eligible"
+                          : "Non-refundable window"}
+                    </p>
+                    <p className="mt-1 text-[11px] text-slate-500">
+                      Current estimated refund if cancelled now:{" "}
+                      <strong className="text-slate-800">{formatINR(effectiveCancelRefund)}</strong>
+                    </p>
+                  </div>
+                ) : null}
+              </aside>
+            </div>
+
+            {/* Full-Width Side-by-Side Detail Cards */}
+            <div className="space-y-6 px-5 pb-5 sm:px-8 sm:pb-8">
+                {/* 3 & 4. Guest & Reservation Details + Backend-Verified Payment Details (Side-by-Side) */}
+                <div className="grid gap-6 md:grid-cols-2">
                 {/* 3. Guest & Reservation Details */}
                 <div className="reservation-avoid-break rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
                   <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900">
@@ -1675,7 +1768,10 @@ export function BookingDetailsPage() {
                     </p>
                   ) : null}
                 </div>
+                </div>
 
+                {/* 5 & 6. Cancellation Policy & Refund Status + Check-in Instructions (Side-by-Side) */}
+                <div className="grid gap-6 md:grid-cols-2">
                 {/* 5. Detailed Cancellation Policy & Refund Status */}
                 <div className="reservation-avoid-break rounded-2xl border border-slate-200 bg-white p-4 sm:p-5">
                   <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1872,6 +1968,7 @@ export function BookingDetailsPage() {
                     </div>
                   ) : null}
                 </div>
+                </div>
 
                 {/* 7. Chronological Booking Lifecycle Timeline */}
                 {timelineEvents.length > 0 ? (
@@ -1987,94 +2084,6 @@ export function BookingDetailsPage() {
                     </div>
                   </div>
                 </div>
-              </div>
-
-              {/* Right Column: Price Summary, Balances & Quick Actions */}
-              <aside className="reservation-avoid-break h-fit rounded-2xl border border-slate-200 bg-slate-50/70 p-5 sm:p-6 lg:sticky lg:top-6">
-                <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-3">
-                  <h2 className="text-base font-bold text-slate-900">Price summary</h2>
-                  <span
-                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${effectivePaymentStatus === "paid"
-                      ? "bg-emerald-100 text-emerald-800"
-                      : "bg-amber-100 text-amber-800"
-                      }`}
-                  >
-                    {paymentLabel(effectivePaymentStatus)}
-                  </span>
-                </div>
-
-                <dl className="mt-4 space-y-2.5 text-xs sm:text-sm text-slate-600">
-                  {baseChargeRows.map(([label, value]) => (
-                    <div className="flex items-center justify-between gap-4" key={label}>
-                      <dt>{label}</dt>
-                      <dd className="font-semibold text-slate-900 tabular-nums">
-                        {formatINR(value)}
-                      </dd>
-                    </div>
-                  ))}
-                  {discountAmount > 0 ? (
-                    <div className="flex items-center justify-between gap-4 text-emerald-700">
-                      <dt>Discount</dt>
-                      <dd className="font-semibold tabular-nums">−{formatINR(discountAmount)}</dd>
-                    </div>
-                  ) : null}
-                  {gstQuoteRow ? (
-                    <div className="flex items-center justify-between gap-4" key={gstQuoteRow[0]}>
-                      <dt>{gstQuoteRow[0]}</dt>
-                      <dd className="font-semibold text-slate-900 tabular-nums">
-                        {formatINR(gstQuoteRow[1])}
-                      </dd>
-                    </div>
-                  ) : null}
-                </dl>
-
-                <div className="mt-4 flex items-baseline justify-between border-t border-slate-200 pt-4">
-                  <span className="text-sm font-bold text-slate-900">Total amount</span>
-                  <span className="text-2xl font-extrabold tracking-tight text-[#1b2e4b] tabular-nums">
-                    {formatINR(booking.totalAmount)}
-                  </span>
-                </div>
-
-                {/* Payment & Refund Reconciliation Box */}
-                <div className="mt-4 space-y-1.5 rounded-xl border border-slate-200/80 bg-white p-3.5 text-xs">
-                  <div className="flex items-center justify-between">
-                    <span className="text-slate-600">Amount paid</span>
-                    <span className="font-semibold text-emerald-700 tabular-nums">
-                      {formatINR(amountPaid)}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <span className="text-slate-600">Amount pending</span>
-                    <span className="font-semibold text-slate-900 tabular-nums">
-                      {formatINR(amountPending)}
-                    </span>
-                  </div>
-                  {amountRefunded > 0 ? (
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-600">Amount refunded</span>
-                      <span className="font-semibold text-slate-900 tabular-nums">
-                        {formatINR(amountRefunded)}
-                      </span>
-                    </div>
-                  ) : null}
-                </div>
-
-                {booking.status === "confirmed" ? (
-                  <div className="mt-4 rounded-xl border border-slate-200 bg-white p-3 text-xs text-slate-700">
-                    <p className="font-semibold text-slate-900">
-                      {cancellation.tone === "free"
-                        ? "Free cancellation active"
-                        : cancellation.tone === "partial"
-                          ? "Partial refund eligible"
-                          : "Non-refundable window"}
-                    </p>
-                    <p className="mt-1 text-[11px] text-slate-500">
-                      Current estimated refund if cancelled now:{" "}
-                      <strong className="text-slate-800">{formatINR(effectiveCancelRefund)}</strong>
-                    </p>
-                  </div>
-                ) : null}
-              </aside>
             </div>
 
             {/* Print-Only Repeating Reservation Footer */}

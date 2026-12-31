@@ -810,7 +810,7 @@ async function startPayment(bookingId) {
 /** Creates either a request or an atomic payment hold. Client values are always revalidated. */
 exports.createBooking = (0, https_1.onCall)({
     region: "asia-south1",
-    minInstances: process.env.GCLOUD_PROJECT === "stayco-37344" ? 1 : 0,
+    minInstances: 0,
     secrets: paymentSecrets_js_1.paymentSecrets,
 }, async (request) => {
     if (!request.auth)
@@ -1238,7 +1238,7 @@ async function assertCapturedPayment(bookingId, orderId, paymentId) {
 }
 exports.verifyBookingPayment = (0, https_1.onCall)({
     region: "asia-south1",
-    minInstances: process.env.GCLOUD_PROJECT === "stayco-37344" ? 1 : 0,
+    minInstances: 0,
     secrets: [...paymentSecrets_js_1.paymentSecrets, ...index_js_1.allNotificationSecrets],
 }, async (request) => {
     if (!request.auth)
@@ -1268,7 +1268,7 @@ exports.verifyBookingPayment = (0, https_1.onCall)({
 });
 exports.startBookingPayment = (0, https_1.onCall)({
     region: "asia-south1",
-    minInstances: process.env.GCLOUD_PROJECT === "stayco-37344" ? 1 : 0,
+    minInstances: 0,
     secrets: paymentSecrets_js_1.paymentSecrets,
 }, async (request) => {
     if (!request.auth)
@@ -1293,7 +1293,7 @@ exports.startBookingPayment = (0, https_1.onCall)({
 });
 exports.razorpayWebhook = (0, https_1.onRequest)({
     region: "asia-south1",
-    minInstances: process.env.GCLOUD_PROJECT === "stayco-37344" ? 1 : 0,
+    minInstances: 0,
     secrets: [...paymentSecrets_js_1.webhookSecrets, ...index_js_1.allNotificationSecrets],
 }, async (request, response) => {
     if (request.method !== "POST" ||

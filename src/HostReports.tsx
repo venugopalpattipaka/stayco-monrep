@@ -83,8 +83,41 @@ export default function HostReports() {
   const paid = useMemo(() => reportRows.filter((row) => row.status === "Paid"), [reportRows]);
   const pendingRows = useMemo(() => reportRows.filter((row) => row.status === "Pending"), [reportRows]);
   const gross = paid.reduce((sum, row) => sum + row.gross, 0);
+  const totalGst = paid.reduce((sum, row) => sum + row.gst, 0);
   const payouts = paid.reduce((sum, row) => sum + row.payout, 0);
   const pending = pendingRows.reduce((sum, row) => sum + row.payout, 0);
+
+  const monthlyTrend = useMemo(() => {
+    const now = new Date();
+    const buckets: Array<{ key: string; label: string; payout: number; isCurrent: boolean }> = [];
+    for (let offset = 11; offset >= 0; offset--) {
+      const d = new Date(now.getFullYear(), now.getMonth() - offset, 1);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+      const label = d.toLocaleDateString("en-IN", { month: "short" });
+      buckets.push({ key, label, payout: 0, isCurrent: offset === 0 });
+    }
+    const byKey = new Map(buckets.map((b) => [b.key, b]));
+    for (const row of paid) {
+      const monthKey = row.checkInIso?.slice(0, 7);
+      const bucket = monthKey ? byKey.get(monthKey) : undefined;
+      if (bucket) bucket.payout += row.payout;
+    }
+    const maxPayout = Math.max(...buckets.map((b) => b.payout), 0);
+    const currentMonthPayout = buckets[buckets.length - 1]?.payout ?? 0;
+    const prevMonthPayout = buckets[buckets.length - 2]?.payout ?? 0;
+    let trendLabel = "No revenue yet";
+    if (currentMonthPayout > 0 && prevMonthPayout > 0) {
+      const pct = Math.round(((currentMonthPayout - prevMonthPayout) / prevMonthPayout) * 100);
+      trendLabel = `${pct >= 0 ? "+" : ""}${pct}% vs last month`;
+    } else if (currentMonthPayout > 0) {
+      trendLabel = "Active this month";
+    } else if (maxPayout > 0) {
+      trendLabel = "Live 12-month data";
+    }
+    return { buckets, maxPayout, trendLabel };
+  }, [paid]);
+
+  const tableRows = activeTab === "Payments" ? paid : reportRows;
 
   const columns = useMemo<ColumnDef<BookingReport>[]>(
     () => [
@@ -341,48 +374,41 @@ export default function HostReports() {
                   </p>
                 </div>
                 <span className="rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-semibold text-emerald-700">
-                  Consistent Growth
+                  {monthlyTrend.trendLabel}
                 </span>
               </div>
 
               {/* Bar Chart Container */}
               <div className="mt-8 flex h-44 items-end gap-2 sm:gap-3">
-                {[42, 55, 48, 66, 61, 78, 92, 73, 84, 88, 76, 96].map((height, index) => {
-                  const months = [
-                    "Nov",
-                    "Dec",
-                    "Jan",
-                    "Feb",
-                    "Mar",
-                    "Apr",
-                    "May",
-                    "Jun",
-                    "Jul",
-                    "Aug",
-                    "Sep",
-                    "Oct",
-                  ];
-                  const isCurrent = index === 11;
+                {monthlyTrend.buckets.map((bucket) => {
+                  const barHeightPx =
+                    monthlyTrend.maxPayout > 0
+                      ? Math.max(bucket.payout > 0 ? 12 : 4, Math.round((bucket.payout / monthlyTrend.maxPayout) * 136))
+                      : 4;
                   return (
-                    <div key={months[index]} className="flex flex-1 flex-col items-center gap-2">
+                    <div key={bucket.key} className="flex flex-1 flex-col items-center gap-2">
                       <div className="relative group w-full flex items-end justify-center">
                         <div
                           className={`w-full rounded-t-lg transition-all group-hover:opacity-80 ${
-                            isCurrent ? "bg-[#1b2e4b]" : "bg-blue-100"
+                            bucket.isCurrent
+                              ? "bg-[#1b2e4b]"
+                              : bucket.payout > 0
+                                ? "bg-blue-200"
+                                : "bg-slate-100"
                           }`}
-                          style={{ height: `${height * 1.4}px` }}
+                          style={{ height: `${barHeightPx}px` }}
                         />
                         {/* Tooltip on hover */}
-                        <div className="pointer-events-none absolute -top-8 hidden rounded-md bg-slate-900 px-1.5 py-0.5 text-[10px] font-bold text-white shadow-sm group-hover:block">
-                          {height}%
+                        <div className="pointer-events-none absolute -top-8 z-10 hidden whitespace-nowrap rounded-md bg-slate-900 px-1.5 py-0.5 text-[10px] font-bold text-white shadow-sm group-hover:block">
+                          {money(bucket.payout)}
                         </div>
                       </div>
                       <span
                         className={`text-[10px] font-semibold ${
-                          isCurrent ? "font-bold text-[#1b2e4b]" : "text-slate-400"
+                          bucket.isCurrent ? "font-bold text-[#1b2e4b]" : "text-slate-400"
                         }`}
                       >
-                        {months[index]}
+                        {bucket.label}
                       </span>
                     </div>
                   );
@@ -404,7 +430,10 @@ export default function HostReports() {
                     <span className="font-bold text-slate-900">{money(gross)}</span>
                   </div>
                   <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
-                    <div className="h-full rounded-full bg-[#1b2e4b]" style={{ width: "100%" }} />
+                    <div
+                      className="h-full rounded-full bg-[#1b2e4b]"
+                      style={{ width: gross > 0 ? "100%" : "0%" }}
+                    />
                   </div>
                 </div>
 
@@ -414,17 +443,27 @@ export default function HostReports() {
                     <span className="font-bold text-emerald-700">{money(payouts)}</span>
                   </div>
                   <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
-                    <div className="h-full rounded-full bg-emerald-500" style={{ width: "100%" }} />
+                    <div
+                      className="h-full rounded-full bg-emerald-500"
+                      style={{
+                        width: gross > 0 ? `${Math.min(100, Math.round((payouts / gross) * 100))}%` : "0%",
+                      }}
+                    />
                   </div>
                 </div>
 
                 <div>
                   <div className="flex justify-between text-xs">
                     <span className="font-semibold text-slate-600">Applicable GST Component</span>
-                    <span className="font-bold text-slate-700">{money(gross * 0.18)}</span>
+                    <span className="font-bold text-slate-700">{money(totalGst)}</span>
                   </div>
                   <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-slate-100">
-                    <div className="h-full rounded-full bg-blue-400" style={{ width: "18%" }} />
+                    <div
+                      className="h-full rounded-full bg-blue-400"
+                      style={{
+                        width: gross > 0 ? `${Math.min(100, Math.round((totalGst / gross) * 100))}%` : "0%",
+                      }}
+                    />
                   </div>
                 </div>
               </div>
@@ -460,7 +499,7 @@ export default function HostReports() {
 
           <ReusableTable
             columns={columns}
-            data={reportRows}
+            data={tableRows}
             getRowKey={(row) => row.id}
             emptyMessage="No booking records found for the selected filter."
             className="border-0 shadow-none rounded-none"
@@ -468,13 +507,13 @@ export default function HostReports() {
             pagination={{
               currentPage,
               pageSize,
-              totalRecords: reportRows.length,
+              totalRecords: tableRows.length,
               onPageChange: setCurrentPage,
               onPageSizeChange: (size) => {
                 setPageSize(size);
                 setCurrentPage(1);
               },
-              showPageSizeSelector: reportRows.length > 5,
+              showPageSizeSelector: tableRows.length > 5,
               pageSizeOptions: [5, 10, 20, 50],
             }}
           />

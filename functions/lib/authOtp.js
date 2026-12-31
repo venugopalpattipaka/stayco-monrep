@@ -471,7 +471,7 @@ exports.requestEmailOtp = (0, https_1.onCall)({ region: "asia-south1", memory: "
 exports.verifyEmailOtp = (0, https_1.onCall)({
     region: "asia-south1",
     memory: "512MiB",
-    minInstances: process.env.GCLOUD_PROJECT === "stayco-37344" ? 1 : 0,
+    minInstances: 0,
     timeoutSeconds: 30,
     maxInstances: 10,
 }, async (request) => {
@@ -557,7 +557,7 @@ exports.requestMobileOtp = (0, https_1.onCall)({ region: "asia-south1", memory: 
 exports.verifyMobileOtp = (0, https_1.onCall)({
     region: "asia-south1",
     memory: "512MiB",
-    minInstances: process.env.GCLOUD_PROJECT === "stayco-37344" ? 1 : 0,
+    minInstances: 0,
     timeoutSeconds: 30,
     maxInstances: 10,
 }, async (request) => {

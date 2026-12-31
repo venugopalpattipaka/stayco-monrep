@@ -125,7 +125,7 @@ function serial(value) {
 }
 exports.adminWorkspace = (0, https_1.onCall)({
     region: "asia-south1",
-    minInstances: process.env.GCLOUD_PROJECT === "stayco-37344" ? 1 : 0,
+    minInstances: 0,
     timeoutSeconds: 120,
 }, async (request) => {
     if (!request.auth)

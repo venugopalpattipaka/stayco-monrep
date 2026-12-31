@@ -11,6 +11,7 @@ export type LiveHostBooking = {
   checkInIso: string;
   status: "Paid" | "Pending" | "Inactive";
   gross: number;
+  gst: number;
   commission: number;
   payout: number;
 };
@@ -46,7 +47,14 @@ const mapBooking = (
   propertyNameMap: Map<string, string>,
 ): LiveHostBooking => {
   const gross = numberValue(data.totalAmount ?? data.total ?? data.grossAmount ?? data.amount);
-  const commission = 0;
+  const pricing =
+    data.pricing && typeof data.pricing === "object"
+      ? (data.pricing as Record<string, unknown>)
+      : undefined;
+  const gst = numberValue(
+    data.gstAmount ?? data.taxAmount ?? pricing?.gstAmount ?? pricing?.taxAmount ?? 0,
+  );
+  const commission = numberValue(data.commissionAmount ?? data.platformFee ?? 0);
   const bookingStatus = String(data.status ?? "pending").toLowerCase();
   const paymentStatus = String(data.paymentStatus ?? data.payoutStatus ?? "").toLowerCase();
 
@@ -54,9 +62,11 @@ const mapBooking = (
     "expired",
     "payment_expired",
     "cancelled",
+    "cancelled_by_guest",
     "cancelled_by_owner",
     "rejected",
     "owner_rejected",
+    "refund_pending",
     "refunded",
   ].includes(bookingStatus) || paymentStatus === "refunded";
   const isPaid =
@@ -115,6 +125,7 @@ const mapBooking = (
     checkInIso: typeof startRaw === "string" ? startRaw : "",
     status: isInactive ? "Inactive" : isPaid ? "Paid" : "Pending",
     gross,
+    gst,
     commission,
     payout: Math.max(0, gross - commission),
   };

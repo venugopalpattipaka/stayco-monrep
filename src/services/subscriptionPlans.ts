@@ -60,14 +60,14 @@ export const SUBSCRIPTION_PLANS: Record<SubscriptionPlanId, SubscriptionPlan> = 
     monthlyPrice: 2299,
     annualPrice: 23174, // ~16% savings
     currency: "INR",
-    maximumUnits: 10,
+    maximumUnits: 15,
     description: "Comprehensive solution for boutique hospitality chains and multi-unit luxury estates.",
     features: {
       propertyListing: true,
       bookingManagement: true,
       availabilityCalendar: true,
       unlimitedBookings: true,
-      maximumUnits: 10,
+      maximumUnits: 15,
       advancedPricing: true,
       whatsappAutomation: "extended",
       analyticsLevel: "advanced",
