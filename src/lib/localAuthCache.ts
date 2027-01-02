@@ -2,6 +2,8 @@ import type { UserRole } from "@/types/firestore";
 
 export type CachedProfileDetails = {
   guestRecordId?: string;
+  hostRecordId?: string;
+  ownerRecordId?: string;
   staffRecordId?: string;
   role?: string;
   displayName?: string;

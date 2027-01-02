@@ -129,9 +129,10 @@ async function canManagePublicPropertyPath(
   const property = await getFirestore().collection("properties").doc(path[2]).get();
   if (!property.exists) return false;
   const data = property.data() ?? {};
+  if (isStaff(claims)) return true;
   if (data.status !== "published" || data.approvalStatus !== "approved") return false;
   if (typeof data.ownerId !== "string" || data.ownerId !== path[1]) return false;
-  return path[1] === uid ? data.ownerId === uid : isStaff(claims);
+  return path[1] === uid && data.ownerId === uid;
 }
 
 function publicObjectUrl(path: string) {
@@ -141,6 +142,7 @@ function publicObjectUrl(path: string) {
 export const mediaUpload = onRequest(
   {
     region: "asia-south1",
+    minInstances: 0,
     secrets: [r2AccountId, r2AccessKeyId, r2SecretAccessKey],
     timeoutSeconds: 60,
   },

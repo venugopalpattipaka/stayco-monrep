@@ -44,7 +44,47 @@ import { toast } from "sonner";
 import { getSupervisorAssignedProperties } from "@/services/propertyStaffService";
 import { getConfiguredAppOrigins, isMultiDomainRoutingEnabled } from "@/lib/domainConfig";
 
+let cachedOwnerUid = "";
 let cachedOwnerProperties: OwnerPropertyDraft[] = [];
+
+function extractImageUrl(entry: unknown): string | undefined {
+  if (typeof entry === "string" && entry.trim()) return entry.trim();
+  if (entry && typeof entry === "object" && "url" in entry) {
+    const url = (entry as { url?: unknown }).url;
+    if (typeof url === "string" && url.trim()) return url.trim();
+  }
+  return undefined;
+}
+
+function resolvePropertyCoverImage(property: OwnerPropertyDraft & Record<string, unknown>): string | undefined {
+  if (Array.isArray(property.images) && property.images.length > 0) {
+    const coverEntry = property.images.find(
+      (img) => img && typeof img === "object" && (img as { isCover?: boolean }).isCover,
+    );
+    const coverUrl = extractImageUrl(coverEntry);
+    if (coverUrl) return coverUrl;
+    for (const img of property.images) {
+      const url = extractImageUrl(img);
+      if (url) return url;
+    }
+  }
+  const directCover =
+    extractImageUrl(property.coverImage) ||
+    extractImageUrl(property.heroImage) ||
+    extractImageUrl(property.thumbnailUrl);
+  if (directCover) return directCover;
+  if (Array.isArray(property.units)) {
+    for (const unit of property.units) {
+      if (unit && Array.isArray((unit as { images?: unknown[] }).images)) {
+        for (const img of (unit as { images: unknown[] }).images) {
+          const url = extractImageUrl(img);
+          if (url) return url;
+        }
+      }
+    }
+  }
+  return undefined;
+}
 
 export function OwnerPropertiesPage() {
   const { user, roles } = useAuth();
@@ -52,9 +92,13 @@ export function OwnerPropertiesPage() {
   const isSupervisor = roles.includes("supervisor") && !isHost;
 
   const navigate = useNavigate();
-  const [properties, setProperties] = useState<OwnerPropertyDraft[]>(() => cachedOwnerProperties);
+  const [properties, setProperties] = useState<OwnerPropertyDraft[]>(() =>
+    user?.uid && cachedOwnerUid === user.uid ? cachedOwnerProperties : [],
+  );
   const [error, setError] = useState("");
-  const [isLoading, setIsLoading] = useState(() => cachedOwnerProperties.length === 0);
+  const [isLoading, setIsLoading] = useState(
+    () => !(user?.uid && cachedOwnerUid === user.uid && cachedOwnerProperties.length > 0),
+  );
 
   // Filters and views
   const [search, setSearch] = useState("");
@@ -144,13 +188,17 @@ export function OwnerPropertiesPage() {
       return;
     }
 
-    if (cachedOwnerProperties.length === 0) {
+    if (cachedOwnerUid !== user.uid || cachedOwnerProperties.length === 0) {
+      cachedOwnerUid = user.uid;
+      cachedOwnerProperties = [];
+      setProperties([]);
       setIsLoading(true);
     }
     try {
       return subscribeOwnerProperties(
         user.uid,
         (items) => {
+          cachedOwnerUid = user.uid;
           cachedOwnerProperties = items;
           setProperties(items);
           setError("");
@@ -260,7 +308,7 @@ export function OwnerPropertiesPage() {
         accessorKey: "name",
         sortable: true,
         cell: ({ row }) => {
-          const firstImage = row.images?.[0]?.url;
+          const firstImage = resolvePropertyCoverImage(row as OwnerPropertyDraft & Record<string, unknown>);
           return (
             <div className="flex items-center gap-3">
               <div className="h-12 w-16 shrink-0 overflow-hidden rounded-lg bg-slate-100 border border-slate-200">
@@ -750,7 +798,7 @@ export function OwnerPropertiesPage() {
                       property.hasMultipleUnits ||
                       property.inventoryVersion === 2 ||
                       Boolean(property.units?.length);
-                    const firstImage = property.images?.[0]?.url;
+                    const firstImage = resolvePropertyCoverImage(property as OwnerPropertyDraft & Record<string, unknown>);
                     const isExpanded = Boolean(expandedUnits[property.id]);
 
                     return (

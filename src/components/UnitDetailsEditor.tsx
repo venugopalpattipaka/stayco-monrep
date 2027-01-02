@@ -73,8 +73,9 @@ export default function UnitDetailsEditor({
         const url = image.url;
         setDetails((old) => ({ ...old, images: [...old.images, url] }));
       }
-    } catch {
-      setError("Some images could not be uploaded. Review the gallery before retrying.");
+    } catch (reason) {
+      const detail = reason instanceof Error && reason.message ? ` (${reason.message})` : "";
+      setError(`Some images could not be uploaded. Review the gallery before retrying.${detail}`);
     } finally {
       setBusy(false);
     }

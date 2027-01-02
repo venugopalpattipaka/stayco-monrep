@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useMemo, useState, type ReactNode, type FormEvent } from "react";
 import { Link, Navigate, useParams, useSearchParams } from "react-router-dom";
 import { callAdminWorkspace } from "@/services/operationsService";
-import { ColumnDef, ReusableTable } from "@/components/common/table";
+import { ColumnDef, ReusablePagination, ReusableTable } from "@/components/common/table";
 import { getCurrentAppKey } from "@/lib/domainConfig";
 import { exportTextFile, getPublicSiteOrigin, printOrShareSummary } from "@/platform";
 import {
@@ -1487,56 +1487,29 @@ function FinanceTable({
         },
       },
       {
-        id: "parties",
-        header: "Host & Guest",
+        id: "guest",
+        header: "Guest",
         sortable: true,
-        sortKey: "ownerName",
+        sortKey: "guestName",
         cell: ({ row }) => (
-          <div className="min-w-[190px] space-y-1.5 text-xs">
-            <div>
-              <span className="mr-1 inline-flex rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-slate-600">
-                Host
+          <div className="min-w-[180px] text-xs">
+            {row.guestId ? (
+              <Link
+                to={`/admin/guests/${row.guestId}`}
+                className="font-semibold text-slate-900 hover:text-[#1b2e4b] hover:underline"
+              >
+                {row.guestName ?? row.guestId}
+              </Link>
+            ) : (
+              <span className="font-semibold text-slate-700">
+                {row.guestName ?? "Not linked"}
               </span>
-              {row.ownerId ? (
-                <Link
-                  to={`/admin/owners/${row.ownerId}`}
-                  className="font-semibold text-slate-900 hover:text-[#1b2e4b] hover:underline"
-                >
-                  {row.ownerName ?? row.ownerId}
-                </Link>
-              ) : (
-                <span className="font-semibold text-slate-700">
-                  {row.ownerName ?? "Not linked"}
-                </span>
-              )}
-              {(row.ownerEmail || row.ownerPhone) && (
-                <p className="truncate text-[11px] text-slate-500">
-                  {[row.ownerEmail, row.ownerPhone].filter(Boolean).join(" · ")}
-                </p>
-              )}
-            </div>
-            <div>
-              <span className="mr-1 inline-flex rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-blue-700">
-                Guest
-              </span>
-              {row.guestId ? (
-                <Link
-                  to={`/admin/guests/${row.guestId}`}
-                  className="font-medium text-slate-800 hover:text-[#1b2e4b] hover:underline"
-                >
-                  {row.guestName ?? row.guestId}
-                </Link>
-              ) : (
-                <span className="font-medium text-slate-700">
-                  {row.guestName ?? "Not linked"}
-                </span>
-              )}
-              {(row.guestEmail || row.guestPhone) && (
-                <p className="truncate text-[11px] text-slate-500">
-                  {[row.guestEmail, row.guestPhone].filter(Boolean).join(" · ")}
-                </p>
-              )}
-            </div>
+            )}
+            {(row.guestEmail || row.guestPhone) && (
+              <p className="mt-0.5 truncate text-[11px] text-slate-500">
+                {[row.guestEmail, row.guestPhone].filter(Boolean).join(" · ")}
+              </p>
+            )}
           </div>
         ),
       },
@@ -2129,9 +2102,55 @@ export function AdminPayoutsPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [drillFilter, setDrillFilter] = useState<string>("all");
+  const [drillSearch, setDrillSearch] = useState("");
+  const [drillPage, setDrillPage] = useState(1);
+  const [drillPageSize, setDrillPageSize] = useState(5);
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
-  const [expandedProperty, setExpandedProperty] = useState<string | null>(null);
+  const [activeLedgerProperty, setActiveLedgerProperty] = useState<string | null>(null);
+
+  function computeRowFinancials(row: Data) {
+    const gross = Number(row.gross) || 0;
+    const commission = Number(row.commission) || 0;
+    const checkInDate = row.checkIn ? new Date(`${String(row.checkIn)}T00:00:00`) : null;
+    const checkOutDate = row.checkOut ? new Date(`${String(row.checkOut)}T00:00:00`) : null;
+    const nights =
+      checkInDate &&
+      checkOutDate &&
+      !Number.isNaN(checkInDate.getTime()) &&
+      !Number.isNaN(checkOutDate.getTime())
+        ? Math.max(1, Math.round((checkOutDate.getTime() - checkInDate.getTime()) / 86400000))
+        : 1;
+    const perNight = gross / nights;
+    const gstRate =
+      Number(row.gstPercent) > 0
+        ? Number(row.gstPercent)
+        : perNight > 7500
+          ? 18
+          : gross > 0
+            ? 5
+            : 0;
+    const recordedGstOut = Number(row.gstOut) || Number(row.gstAmount) || 0;
+    const gstOut =
+      recordedGstOut > 0
+        ? recordedGstOut
+        : gross > 0 && gstRate > 0
+          ? Math.round((gross * (gstRate / (100 + gstRate))) * 100) / 100
+          : 0;
+    const recordedGstIn = Number(row.gstIn) || 0;
+    const gstIn =
+      recordedGstIn > 0
+        ? recordedGstIn
+        : commission > 0
+          ? Math.round(commission * 0.18 * 100) / 100
+          : 0;
+    const gstNet =
+      Number(row.gstNet) !== 0 && Number.isFinite(Number(row.gstNet))
+        ? Number(row.gstNet)
+        : Math.round((gstOut - gstIn) * 100) / 100;
+    const net = Math.max(0, Math.round((gross - gstOut - commission) * 100) / 100);
+    return { gross, commission, net, gstOut, gstIn, gstNet, gstRate, nights };
+  }
 
   const filteredRows = rows.filter((row) => {
     if (fromDate && String(row.checkOut) < fromDate) return false;
@@ -2163,15 +2182,18 @@ export function AdminPayoutsPage() {
     return true;
   });
 
-  function togglePropertyDrilldown(propertyKey: string) {
+  function openPropertyLedger(propertyKey: string) {
     setDrillFilter("all");
-    setExpandedProperty((current) => (current === propertyKey ? null : propertyKey));
+    setDrillSearch("");
+    setDrillPage(1);
+    setSettling(null);
+    setActiveLedgerProperty(propertyKey);
   }
 
   function beginSettlement(row: Data) {
     setSettling(row);
     setSettlementReference("");
-    setSettlementAmount(String(row.net ?? ""));
+    setSettlementAmount(String(computeRowFinancials(row).net));
     setSettlementNote("");
     setSettlementError("");
   }
@@ -2216,20 +2238,76 @@ export function AdminPayoutsPage() {
     }, new Map<string, Data[]>()),
   );
 
-  const visibleTotals = filteredRows.reduce(
+  const visibleTotalsPaise = filteredRows.reduce(
     (result, row) => {
-      if (row.payoutStatus === "eligible") {
-        result.gross += Number(row.gross) || 0;
-        result.commission += Number(row.commission) || 0;
-        result.net += Number(row.net) || 0;
-        result.gstOut += Number(row.gstOut) || 0;
-        result.gstIn += Number(row.gstIn) || 0;
-        result.gstNet += Number(row.gstNet) || 0;
+      const toP = (v: unknown) => {
+        const n = Number(v);
+        return Number.isFinite(n) && n > 0 ? Math.round(n * 100) : 0;
+      };
+      const fin = computeRowFinancials(row);
+      const isPaidPayment =
+        row.paymentStatus === "paid" ||
+        row.paymentStatus === "captured" ||
+        row.paymentStatus === "paid_to_stayco";
+      const isRefunded =
+        row.paymentStatus === "refunded" || row.paymentStatus === "partially_refunded";
+
+      if (isPaidPayment) {
+        result.totalGuestPayments += toP(fin.gross);
+        result.totalHostEarnings += toP(fin.net);
+        result.commission += toP(fin.commission);
+        result.gstOut += toP(fin.gstOut);
+        result.gstIn += toP(fin.gstIn);
+        result.gstNet += Math.round(fin.gstNet * 100);
+      }
+      if (row.settlementStatus === "paid") {
+        result.paidToHosts += toP(row.settledAmount ?? fin.net);
+      } else if (row.settlementStatus === "processing") {
+        result.processing += toP(fin.net);
+      } else if (row.settlementStatus === "failed") {
+        result.failed += toP(fin.net);
+      } else if (row.payoutStatus === "eligible") {
+        result.gross += toP(fin.gross);
+        result.net += toP(fin.net);
+      } else if (isPaidPayment) {
+        result.held += toP(fin.net);
+      }
+      if (isRefunded) {
+        result.refunded += toP(row.refundAmount ?? fin.gross);
       }
       return result;
     },
-    { gross: 0, commission: 0, net: 0, gstOut: 0, gstIn: 0, gstNet: 0 },
+    {
+      gross: 0,
+      commission: 0,
+      net: 0,
+      gstOut: 0,
+      gstIn: 0,
+      gstNet: 0,
+      totalGuestPayments: 0,
+      totalHostEarnings: 0,
+      held: 0,
+      processing: 0,
+      paidToHosts: 0,
+      failed: 0,
+      refunded: 0,
+    },
   );
+  const visibleTotals = {
+    gross: visibleTotalsPaise.gross / 100,
+    commission: visibleTotalsPaise.commission / 100,
+    net: visibleTotalsPaise.net / 100,
+    gstOut: visibleTotalsPaise.gstOut / 100,
+    gstIn: visibleTotalsPaise.gstIn / 100,
+    gstNet: visibleTotalsPaise.gstNet / 100,
+    totalGuestPayments: visibleTotalsPaise.totalGuestPayments / 100,
+    totalHostEarnings: visibleTotalsPaise.totalHostEarnings / 100,
+    held: visibleTotalsPaise.held / 100,
+    processing: visibleTotalsPaise.processing / 100,
+    paidToHosts: visibleTotalsPaise.paidToHosts / 100,
+    failed: visibleTotalsPaise.failed / 100,
+    refunded: visibleTotalsPaise.refunded / 100,
+  };
 
   const showCommission =
     (data?.defaultCommissionPercent ?? 0) > 0 || visibleTotals.commission > 0;
@@ -2392,54 +2470,81 @@ export function AdminPayoutsPage() {
       ) : (
         <div className="space-y-6">
           {/* Summary KPIs */}
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
             <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                Eligible gross
+                Total Guest Payments
               </span>
-              <p className="mt-1 text-2xl font-bold text-slate-900">{money(visibleTotals.gross)}</p>
-              <p className="text-xs text-slate-500">
-                {filteredRows.filter((r) => r.payoutStatus === "eligible").length} eligible bookings
+              <p className="mt-1 text-2xl font-bold text-slate-900">
+                {money(visibleTotals.totalGuestPayments)}
+              </p>
+              <p className="text-xs text-slate-500">Captured payments received by StayCo</p>
+            </div>
+
+            <div className="rounded-2xl border border-amber-200 bg-amber-50/40 p-4 shadow-xs">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-amber-800">
+                Held Amount
+              </span>
+              <p className="mt-1 text-2xl font-bold text-slate-900">{money(visibleTotals.held)}</p>
+              <p className="text-xs text-amber-800">Paid stays awaiting checkout / EOD</p>
+            </div>
+
+            <div className="rounded-2xl border border-blue-200 bg-blue-50/40 p-4 shadow-xs">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-blue-800">
+                Available for Payout
+              </span>
+              <p className="mt-1 text-2xl font-bold text-slate-900">{money(visibleTotals.net)}</p>
+              <p className="text-xs text-blue-800">
+                {filteredRows.filter((r) => r.payoutStatus === "eligible" && r.settlementStatus !== "paid").length}{" "}
+                eligible stays awaiting UTR
               </p>
             </div>
 
-            {(data.defaultCommissionPercent > 0 || visibleTotals.commission > 0) && (
-              <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs">
-                <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                  StayCo commission
-                </span>
-                <p className="mt-1 text-2xl font-bold text-slate-900">{money(visibleTotals.commission)}</p>
-                <p className="text-xs text-slate-500">Default rate: {data.defaultCommissionPercent}%</p>
-              </div>
-            )}
-
-            <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                Eligible owner net
+            <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4 shadow-xs">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald-800">
+                Paid to Hosts
               </span>
-              <p className="mt-1 text-2xl font-bold text-emerald-700">{money(visibleTotals.net)}</p>
-              <p className="text-xs text-slate-500">Preview only</p>
+              <p className="mt-1 text-2xl font-bold text-emerald-700">
+                {money(visibleTotals.paidToHosts)}
+              </p>
+              <p className="text-xs text-emerald-700">Settled with verified UTR</p>
             </div>
 
             <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                GST-out
+                Host Earnings Payable
+              </span>
+              <p className="mt-1 text-xl font-bold text-slate-900">
+                {money(visibleTotals.totalHostEarnings)}
+              </p>
+              <p className="text-xs text-slate-500">
+                StayCo revenue: {money(visibleTotals.commission)} ({data.defaultCommissionPercent ?? 0}%)
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-rose-200 bg-rose-50/40 p-4 shadow-xs">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-rose-800">
+                Refunds & Failed Payouts
+              </span>
+              <p className="mt-1 text-xl font-bold text-rose-900">
+                {money(visibleTotals.refunded + visibleTotals.failed)}
+              </p>
+              <p className="text-xs text-rose-700">
+                Refunds: {money(visibleTotals.refunded)} · Failed: {money(visibleTotals.failed)}
+              </p>
+            </div>
+
+            <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                GST-out / GST-in
               </span>
               <p className="mt-1 text-xl font-bold text-slate-900">{money(visibleTotals.gstOut)}</p>
-              <p className="text-xs text-slate-500">Collected from guests</p>
+              <p className="text-xs text-slate-500">Input credit: {money(visibleTotals.gstIn)}</p>
             </div>
 
             <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                GST-in
-              </span>
-              <p className="mt-1 text-xl font-bold text-slate-900">{money(visibleTotals.gstIn)}</p>
-              <p className="text-xs text-slate-500">Recorded input credit</p>
-            </div>
-
-            <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-xs">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                Net GST position
+                Net GST Position
               </span>
               <p className="mt-1 text-xl font-bold text-slate-900">{money(visibleTotals.gstNet)}</p>
               <p className="text-xs text-slate-500">GST-out minus GST-in</p>
@@ -2491,7 +2596,6 @@ export function AdminPayoutsPage() {
                     );
 
                     const propertyKey = propertyName;
-                    const expanded = expandedProperty === propertyKey;
                     const firstRow = propertyRows[0] ?? {};
                     const eligibleCount = propertyRows.filter(
                       (r) => r.payoutStatus === "eligible",
@@ -2520,375 +2624,78 @@ export function AdminPayoutsPage() {
                             ? "partial"
                             : "unpaid";
 
-                    const drilledRows = propertyRows.filter((row) => {
-                      if (drillFilter === "all") return true;
-                      if (drillFilter === "eligible_unpaid") {
-                        return row.payoutStatus === "eligible" && row.settlementStatus !== "paid";
-                      }
-                      if (drillFilter === "settled") return row.settlementStatus === "paid";
-                      return row.payoutStatus === drillFilter;
-                    });
-
                     return (
-                      <Fragment key={propertyKey}>
-                        <tr className={`transition-colors ${expanded ? "bg-slate-50" : "hover:bg-slate-50/70"}`}>
-                          <td className="px-4 py-3.5">
-                            <button
-                              type="button"
-                              onClick={() => togglePropertyDrilldown(propertyKey)}
-                              aria-expanded={expanded}
-                              className="inline-flex items-center gap-1.5 font-bold text-[#1b2e4b] hover:underline text-left"
-                            >
-                              <span>{propertyName}</span>
-                              <ChevronDown
-                                className={`h-3.5 w-3.5 text-slate-400 transition-transform ${expanded ? "rotate-180" : ""}`}
-                              />
-                            </button>
-                            <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
-                              <span>Host:</span>
-                              {firstRow.ownerId && firstRow.ownerId !== "Not recorded" ? (
-                                <Link
-                                  to={`/admin/owners/${firstRow.ownerId}`}
-                                  className="font-semibold text-slate-700 hover:text-[#1b2e4b] hover:underline"
-                                >
-                                  {firstRow.ownerName ?? firstRow.ownerId}
-                                </Link>
-                              ) : (
-                                <span>{firstRow.ownerName ?? "Owner not recorded"}</span>
-                              )}
-                              {firstRow.ownerPhone && (
-                                <span className="text-slate-400">· {firstRow.ownerPhone}</span>
-                              )}
-                            </div>
-                          </td>
-                          <td className="px-4 py-3.5">
-                            <button
-                              type="button"
-                              onClick={() => togglePropertyDrilldown(propertyKey)}
-                              aria-label={`${expanded ? "Hide" : "View"} ${propertyRows.length} booking details for ${propertyName}`}
-                              className={`inline-flex flex-col items-start rounded-xl border px-3 py-1.5 text-left transition ${
-                                expanded
-                                  ? "border-[#1b2e4b] bg-[#1b2e4b] text-white"
-                                  : "border-slate-200 bg-slate-50 text-slate-800 hover:border-[#1b2e4b]/40 hover:bg-slate-100"
-                              }`}
-                            >
-                              <span className="inline-flex items-center gap-1 font-bold">
-                                <Eye className="h-3 w-3" />
-                                <span>{propertyRows.length} bookings</span>
-                              </span>
-                              <span
-                                className={`text-[10px] ${
-                                  expanded ? "text-slate-200" : "text-slate-500"
-                                }`}
+                      <tr key={propertyKey} className="transition-colors hover:bg-slate-50/70">
+                        <td className="px-4 py-3.5">
+                          <button
+                            type="button"
+                            onClick={() => openPropertyLedger(propertyKey)}
+                            className="inline-flex items-center gap-1.5 font-bold text-[#1b2e4b] hover:underline text-left"
+                          >
+                            <span>{propertyName}</span>
+                          </button>
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
+                            <span>Host:</span>
+                            {firstRow.ownerId && firstRow.ownerId !== "Not recorded" ? (
+                              <Link
+                                to={`/admin/owners/${firstRow.ownerId}`}
+                                className="font-semibold text-slate-700 hover:text-[#1b2e4b] hover:underline"
                               >
-                                {eligibleCount} eligible · {expanded ? "Hide list" : "View details"}
+                                {firstRow.ownerName ?? firstRow.ownerId}
+                              </Link>
+                            ) : (
+                              <span>{firstRow.ownerName ?? "Owner not recorded"}</span>
+                            )}
+                            {firstRow.ownerPhone && (
+                              <span className="text-slate-400">· {firstRow.ownerPhone}</span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <button
+                            type="button"
+                            onClick={() => openPropertyLedger(propertyKey)}
+                            aria-label={`View ${propertyRows.length} booking details for ${propertyName}`}
+                            title="View Booking Ledger"
+                            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-left text-slate-800 transition hover:border-[#1b2e4b]/40 hover:bg-[#1b2e4b] hover:text-white group"
+                          >
+                            <Eye className="h-4 w-4 shrink-0 text-[#1b2e4b] group-hover:text-white" />
+                            <span className="flex flex-col">
+                              <span className="font-bold leading-tight">
+                                {propertyRows.length} bookings
                               </span>
-                            </button>
-                          </td>
-                          <td className="px-4 py-3.5 font-bold text-slate-900">
-                            {money(propertyTotals.unpaid)}
-                            {unpaidEligibleCount > 0 && (
-                              <p className="text-[10px] font-normal text-slate-500">
-                                {unpaidEligibleCount} awaiting UTR
-                              </p>
-                            )}
-                          </td>
-                          {showCommission && (
-                            <td className="px-4 py-3.5">{money(propertyTotals.commission)}</td>
+                              <span className="text-[10px] text-slate-500 group-hover:text-slate-200">
+                                {eligibleCount} eligible · View
+                              </span>
+                            </span>
+                          </button>
+                        </td>
+                        <td className="px-4 py-3.5 font-bold text-slate-900">
+                          {money(propertyTotals.unpaid)}
+                          {unpaidEligibleCount > 0 && (
+                            <p className="text-[10px] font-normal text-slate-500">
+                              {unpaidEligibleCount} awaiting UTR
+                            </p>
                           )}
-                          <td className="px-4 py-3.5 font-bold text-slate-900">
-                            {money(propertyTotals.net)}
-                          </td>
-                          <td className="px-4 py-3.5">
-                            <Badge value={propertyPayoutStatus} />
-                          </td>
-                          <td className="px-4 py-3.5">
-                            <Badge value={propertySettlementStatus} />
-                            {settledCount > 0 && (
-                              <p className="mt-0.5 text-[10px] text-slate-500">
-                                {settledCount}/{propertyRows.length} settled
-                              </p>
-                            )}
-                          </td>
-                        </tr>
-
-                        {expanded && (
-                          <tr>
-                            <td colSpan={showCommission ? 7 : 6} className="bg-slate-50/70 p-4">
-                              <div className="rounded-xl border border-slate-200 bg-white overflow-hidden shadow-xs">
-                                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/80 px-4 py-2.5">
-                                  <div className="flex items-center gap-2 text-xs">
-                                    <span className="font-bold text-slate-900">
-                                      {propertyName} — Booking Ledger ({drilledRows.length} of{" "}
-                                      {propertyRows.length})
-                                    </span>
-                                    {firstRow.propertyId && (
-                                      <Link
-                                        to={`/admin/properties/${firstRow.propertyId}`}
-                                        className="inline-flex items-center gap-1 font-semibold text-[#1b2e4b] hover:underline"
-                                      >
-                                        <span>Open property</span>
-                                        <ExternalLink className="h-3 w-3" />
-                                      </Link>
-                                    )}
-                                  </div>
-                                  <div className="flex flex-wrap items-center gap-1.5">
-                                    {[
-                                      { id: "all", label: `All (${propertyRows.length})` },
-                                      {
-                                        id: "eligible_unpaid",
-                                        label: `Ready to pay (${unpaidEligibleCount})`,
-                                      },
-                                      { id: "settled", label: `Settled (${settledCount})` },
-                                      { id: "upcoming", label: "Upcoming" },
-                                      { id: "held", label: "Held" },
-                                    ].map((tab) => (
-                                      <button
-                                        key={tab.id}
-                                        type="button"
-                                        onClick={() => setDrillFilter(tab.id)}
-                                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition ${
-                                          drillFilter === tab.id
-                                            ? "bg-[#1b2e4b] text-white"
-                                            : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
-                                        }`}
-                                      >
-                                        {tab.label}
-                                      </button>
-                                    ))}
-                                  </div>
-                                </div>
-                                <div className="overflow-x-auto">
-                                  <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
-                                    <thead className="bg-slate-50 font-semibold text-slate-600">
-                                      <tr>
-                                        <th className="px-3 py-2.5">Booking & Unit</th>
-                                        <th className="px-3 py-2.5">Guest</th>
-                                        <th className="px-3 py-2.5">Stay Dates</th>
-                                        <th className="px-3 py-2.5">Gross & Fee</th>
-                                        <th className="px-3 py-2.5">GST</th>
-                                        <th className="px-3 py-2.5">Owner net</th>
-                                        <th className="px-3 py-2.5">Status & Settlement</th>
-                                      </tr>
-                                    </thead>
-                                    <tbody className="divide-y divide-slate-100">
-                                      {drilledRows.map((row) => (
-                                        <Fragment key={row.id}>
-                                          <tr className="hover:bg-slate-50">
-                                            <td className="px-3 py-2.5">
-                                              <Link
-                                                to={`/admin/bookings/${row.id}`}
-                                                className="inline-flex items-center gap-1 font-bold text-[#1b2e4b] hover:underline"
-                                              >
-                                                <span>{row.reference}</span>
-                                                <ExternalLink className="h-3 w-3 text-slate-400" />
-                                              </Link>
-                                              {row.unitName && (
-                                                <p className="text-[11px] font-medium text-slate-700">
-                                                  {row.unitName}
-                                                </p>
-                                              )}
-                                              <p className="text-[10px] capitalize text-slate-400">
-                                                Booking: {readable(row.bookingStatus)} · Payment:{" "}
-                                                {readable(row.paymentStatus)}
-                                              </p>
-                                            </td>
-                                            <td className="px-3 py-2.5">
-                                              {row.guestId ? (
-                                                <Link
-                                                  to={`/admin/guests/${row.guestId}`}
-                                                  className="font-semibold text-slate-900 hover:text-[#1b2e4b] hover:underline"
-                                                >
-                                                  {row.guestName ?? row.guestId}
-                                                </Link>
-                                              ) : (
-                                                <span className="font-semibold text-slate-800">
-                                                  {row.guestName ?? "Guest unavailable"}
-                                                </span>
-                                              )}
-                                              {(row.guestPhone || row.guestEmail) && (
-                                                <p className="text-[10px] text-slate-500">
-                                                  {[row.guestPhone, row.guestEmail]
-                                                    .filter(Boolean)
-                                                    .join(" · ")}
-                                                </p>
-                                              )}
-                                            </td>
-                                            <td className="px-3 py-2.5">
-                                              <p className="font-medium text-slate-800">
-                                                {formatStayRange(row.checkIn, row.checkOut) ??
-                                                  `${row.checkIn} to ${row.checkOut}`}
-                                              </p>
-                                              {row.guests && (
-                                                <p className="text-[10px] text-slate-500">
-                                                  {row.guests} guests
-                                                </p>
-                                              )}
-                                            </td>
-                                            <td className="px-3 py-2.5">
-                                              <p className="font-semibold text-slate-900">
-                                                {money(row.gross)}
-                                              </p>
-                                              {showCommission && (
-                                                <p className="text-[10px] text-slate-500">
-                                                  Fee: {money(row.commission)} ({row.commissionPercent}%)
-                                                </p>
-                                              )}
-                                            </td>
-                                            <td className="px-3 py-2.5 text-[10px] text-slate-500">
-                                              <p>In: {money(row.gstIn)}</p>
-                                              <p>Out: {money(row.gstOut)}</p>
-                                              <p>Net: {money(row.gstNet)}</p>
-                                            </td>
-                                            <td className="px-3 py-2.5 font-bold text-emerald-700">
-                                              {money(row.net)}
-                                            </td>
-                                            <td className="px-3 py-2.5 space-y-1">
-                                              <Badge
-                                                value={
-                                                  row.settlementStatus === "paid"
-                                                    ? "paid"
-                                                    : row.payoutStatus
-                                                }
-                                              />
-                                              {row.settlementStatus === "paid" && (
-                                                <div className="text-[10px] text-slate-500">
-                                                  <p className="font-mono">
-                                                    UTR: {row.settlementReference}
-                                                  </p>
-                                                  {row.settledAt && (
-                                                    <p>
-                                                      Paid {formatISTDateTime(row.settledAt)}
-                                                      {row.settledByName
-                                                        ? ` · ${row.settledByName}`
-                                                        : ""}
-                                                    </p>
-                                                  )}
-                                                </div>
-                                              )}
-                                              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                                                {row.payoutStatus === "eligible" &&
-                                                  row.settlementStatus !== "paid" && (
-                                                    <button
-                                                      type="button"
-                                                      onClick={() => beginSettlement(row)}
-                                                      className="rounded-lg border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-800 hover:bg-emerald-100"
-                                                    >
-                                                      Mark paid
-                                                    </button>
-                                                  )}
-                                                <Link
-                                                  to={`/admin/bookings/${row.id}`}
-                                                  className="rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-[#1b2e4b] hover:bg-slate-50"
-                                                >
-                                                  Open booking
-                                                </Link>
-                                              </div>
-                                            </td>
-                                          </tr>
-
-                                          {settling?.id === row.id && (
-                                            <tr>
-                                              <td colSpan={7} className="bg-amber-50/50 p-4">
-                                                <div className="rounded-xl border border-amber-200 bg-white p-4 space-y-3">
-                                                  <h3 className="text-xs font-bold text-slate-900">
-                                                    Record payout transfer
-                                                  </h3>
-                                                  <p className="text-xs text-slate-600">
-                                                    {row.propertyName} · Booking {row.reference} · Host:{" "}
-                                                    {row.ownerName ?? row.ownerId}
-                                                  </p>
-                                                  <div className="grid gap-3 sm:grid-cols-3">
-                                                    <label className="block text-xs font-semibold text-slate-700">
-                                                      Transfer reference
-                                                      <input
-                                                        aria-label="Transfer reference"
-                                                        value={settlementReference}
-                                                        onChange={(e) =>
-                                                          setSettlementReference(e.target.value)
-                                                        }
-                                                        placeholder="UTR / bank reference"
-                                                        className="mt-1 w-full rounded-lg border border-slate-200 p-2 text-xs"
-                                                      />
-                                                    </label>
-                                                    <label className="block text-xs font-semibold text-slate-700">
-                                                      Paid amount
-                                                      <input
-                                                        aria-label="Paid amount"
-                                                        type="number"
-                                                        min="0"
-                                                        step="0.01"
-                                                        value={settlementAmount}
-                                                        onChange={(e) =>
-                                                          setSettlementAmount(e.target.value)
-                                                        }
-                                                        className="mt-1 w-full rounded-lg border border-slate-200 p-2 text-xs"
-                                                      />
-                                                    </label>
-                                                    <label className="block text-xs font-semibold text-slate-700">
-                                                      Note
-                                                      <input
-                                                        aria-label="Settlement note"
-                                                        value={settlementNote}
-                                                        onChange={(e) =>
-                                                          setSettlementNote(e.target.value)
-                                                        }
-                                                        placeholder="Optional payment note"
-                                                        className="mt-1 w-full rounded-lg border border-slate-200 p-2 text-xs"
-                                                      />
-                                                    </label>
-                                                  </div>
-                                                  <div className="flex items-center gap-2 pt-1">
-                                                    <button
-                                                      type="button"
-                                                      onClick={confirmSettlement}
-                                                      disabled={settlementBusy}
-                                                      className="rounded-xl bg-[#1b2e4b] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#243d64] disabled:opacity-50"
-                                                    >
-                                                      {settlementBusy ? "Saving..." : "Mark payout paid"}
-                                                    </button>
-                                                    <button
-                                                      type="button"
-                                                      onClick={() => setSettling(null)}
-                                                      disabled={settlementBusy}
-                                                      className="rounded-xl border border-slate-300 px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                                                    >
-                                                      Cancel
-                                                    </button>
-                                                  </div>
-                                                  {settlementError && (
-                                                    <p role="alert" className="text-xs text-red-600">
-                                                      {settlementError}
-                                                    </p>
-                                                  )}
-                                                  <p className="text-[10px] text-slate-400">
-                                                    The current date and your staff account will be
-                                                    recorded for audit.
-                                                  </p>
-                                                </div>
-                                              </td>
-                                            </tr>
-                                          )}
-                                        </Fragment>
-                                      ))}
-                                      {!drilledRows.length && (
-                                        <tr>
-                                          <td
-                                            colSpan={7}
-                                            className="px-4 py-6 text-center text-xs text-slate-500"
-                                          >
-                                            No bookings in this status filter for {propertyName}.
-                                          </td>
-                                        </tr>
-                                      )}
-                                    </tbody>
-                                  </table>
-                                </div>
-                              </div>
-                            </td>
-                          </tr>
+                        </td>
+                        {showCommission && (
+                          <td className="px-4 py-3.5">{money(propertyTotals.commission)}</td>
                         )}
-                      </Fragment>
+                        <td className="px-4 py-3.5 font-bold text-slate-900">
+                          {money(propertyTotals.net)}
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <Badge value={propertyPayoutStatus} />
+                        </td>
+                        <td className="px-4 py-3.5">
+                          <Badge value={propertySettlementStatus} />
+                          {settledCount > 0 && (
+                            <p className="mt-0.5 text-[10px] text-slate-500">
+                              {settledCount}/{propertyRows.length} settled
+                            </p>
+                          )}
+                        </td>
+                      </tr>
                     );
                   })}
                 </tbody>
@@ -2902,6 +2709,516 @@ export function AdminPayoutsPage() {
           </div>
         </div>
       )}
+
+      {/* Property Booking Ledger Modal */}
+      {activeLedgerProperty && (() => {
+        const activeGroup = grouped.find(([name]) => name === activeLedgerProperty);
+        const modalPropertyRows = activeGroup ? activeGroup[1] : [];
+        const modalFirstRow = modalPropertyRows[0] ?? {};
+        const modalUnpaidEligibleCount = modalPropertyRows.filter(
+          (r) => r.payoutStatus === "eligible" && r.settlementStatus !== "paid",
+        ).length;
+        const modalSettledCount = modalPropertyRows.filter(
+          (r) => r.settlementStatus === "paid",
+        ).length;
+
+        const filteredModalRows = modalPropertyRows.filter((row) => {
+          if (drillFilter === "eligible_unpaid") {
+            if (!(row.payoutStatus === "eligible" && row.settlementStatus !== "paid")) return false;
+          } else if (drillFilter === "settled") {
+            if (row.settlementStatus !== "paid") return false;
+          } else if (drillFilter !== "all" && row.payoutStatus !== drillFilter) {
+            return false;
+          }
+          if (drillSearch.trim()) {
+            const q = drillSearch.trim().toLowerCase();
+            const haystack = [
+              row.reference,
+              row.id,
+              row.unitName,
+              row.guestName,
+              row.guestPhone,
+              row.guestEmail,
+              row.checkIn,
+              row.checkOut,
+              row.bookingStatus,
+              row.paymentStatus,
+              row.payoutStatus,
+              row.settlementReference,
+            ]
+              .map((v) => String(v ?? ""))
+              .join(" ")
+              .toLowerCase();
+            if (!haystack.includes(q)) return false;
+          }
+          return true;
+        });
+
+        const modalDynamicTotals = filteredModalRows.reduce(
+          (acc, row) => {
+            const fin = computeRowFinancials(row);
+            acc.gross += fin.gross;
+            acc.commission += fin.commission;
+            acc.net += fin.net;
+            acc.gstOut += fin.gstOut;
+            acc.gstIn += fin.gstIn;
+            acc.gstNet += fin.gstNet;
+            if (row.payoutStatus === "eligible" && row.settlementStatus !== "paid") {
+              acc.unpaid += fin.net;
+            }
+            return acc;
+          },
+          { gross: 0, commission: 0, net: 0, gstOut: 0, gstIn: 0, gstNet: 0, unpaid: 0 },
+        );
+
+        const totalPages = Math.max(1, Math.ceil(filteredModalRows.length / drillPageSize));
+        const safePage = Math.min(drillPage, totalPages);
+        const startIdx = (safePage - 1) * drillPageSize;
+        const paginatedModalRows = filteredModalRows.slice(startIdx, startIdx + drillPageSize);
+
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${activeLedgerProperty} Booking Ledger`}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-3 sm:p-6 backdrop-blur-xs"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) {
+                setActiveLedgerProperty(null);
+                setSettling(null);
+              }
+            }}
+          >
+            <div className="flex max-h-[90vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+              {/* Modal Header */}
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/90 px-5 py-4">
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-base font-bold text-slate-900">
+                      {activeLedgerProperty} — Booking Ledger
+                    </h2>
+                    <span className="rounded-full bg-slate-200/80 px-2.5 py-0.5 text-[11px] font-semibold text-slate-700">
+                      {filteredModalRows.length} of {modalPropertyRows.length} bookings
+                    </span>
+                    {modalFirstRow.propertyId && (
+                      <Link
+                        to={`/admin/properties/${modalFirstRow.propertyId}`}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-[#1b2e4b] hover:underline"
+                      >
+                        <span>Open property</span>
+                        <ExternalLink className="h-3 w-3" />
+                      </Link>
+                    )}
+                  </div>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    Host: {modalFirstRow.ownerName ?? modalFirstRow.ownerId ?? "Owner not recorded"}
+                    {modalFirstRow.ownerPhone ? ` · ${modalFirstRow.ownerPhone}` : ""}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveLedgerProperty(null);
+                    setSettling(null);
+                  }}
+                  aria-label="Close booking ledger modal"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {/* Dynamic Financial & GST Summary */}
+              <div className="grid grid-cols-2 gap-2.5 border-b border-slate-200 bg-white px-5 py-3 sm:grid-cols-3 lg:grid-cols-6">
+                <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                    Gross Total
+                  </p>
+                  <p className="mt-0.5 text-sm font-bold text-slate-900">
+                    {money(modalDynamicTotals.gross)}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                    GST Out
+                  </p>
+                  <p className="mt-0.5 text-sm font-bold text-slate-900">
+                    {money(modalDynamicTotals.gstOut)}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                    GST In
+                  </p>
+                  <p className="mt-0.5 text-sm font-bold text-slate-900">
+                    {money(modalDynamicTotals.gstIn)}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                    Net GST
+                  </p>
+                  <p className="mt-0.5 text-sm font-bold text-slate-900">
+                    {money(modalDynamicTotals.gstNet)}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 px-3 py-2">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-emerald-800">
+                    Owner Net
+                  </p>
+                  <p className="mt-0.5 text-sm font-bold text-emerald-700">
+                    {money(modalDynamicTotals.net)}
+                  </p>
+                </div>
+                <div className="rounded-xl border border-amber-200 bg-amber-50/70 px-3 py-2">
+                  <p className="text-[10px] font-semibold uppercase tracking-wider text-amber-800">
+                    Unpaid Eligible
+                  </p>
+                  <p className="mt-0.5 text-sm font-bold text-amber-900">
+                    {money(modalDynamicTotals.unpaid)}
+                  </p>
+                </div>
+              </div>
+
+              {/* Modal Search & Status Filters */}
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50/60 px-5 py-3">
+                <div className="relative w-full sm:w-72">
+                  <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="text"
+                    value={drillSearch}
+                    onChange={(e) => {
+                      setDrillSearch(e.target.value);
+                      setDrillPage(1);
+                    }}
+                    placeholder="Search ref, guest, unit, phone, dates..."
+                    aria-label="Search bookings in ledger"
+                    className="w-full rounded-xl border border-slate-200 bg-white py-1.5 pl-8 pr-3 text-xs text-slate-800 placeholder:text-slate-400 focus:border-[#1b2e4b] focus:outline-none"
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[
+                    { id: "all", label: `All (${modalPropertyRows.length})` },
+                    {
+                      id: "eligible_unpaid",
+                      label: `Ready to pay (${modalUnpaidEligibleCount})`,
+                    },
+                    { id: "settled", label: `Settled (${modalSettledCount})` },
+                    { id: "upcoming", label: "Upcoming" },
+                    { id: "held", label: "Held" },
+                  ].map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => {
+                        setDrillFilter(tab.id);
+                        setDrillPage(1);
+                      }}
+                      className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                        drillFilter === tab.id
+                          ? "bg-[#1b2e4b] text-white"
+                          : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-100"
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    disabled={!filteredModalRows.length}
+                    onClick={() => {
+                      const csvHeader = [
+                        "Booking Ref",
+                        "Unit",
+                        "Guest",
+                        "Check-In",
+                        "Check-Out",
+                        "Gross (INR)",
+                        "GST In (INR)",
+                        "GST Out (INR)",
+                        "Net GST (INR)",
+                        "Owner Net (INR)",
+                        "Booking Status",
+                        "Payment Status",
+                        "Payout Status",
+                        "UTR Reference",
+                      ];
+                      const csvRows = filteredModalRows.map((row) => {
+                        const fin = computeRowFinancials(row);
+                        return [
+                          row.reference,
+                          row.unitName ?? "",
+                          row.guestName ?? "",
+                          row.checkIn,
+                          row.checkOut,
+                          fin.gross,
+                          fin.gstIn,
+                          fin.gstOut,
+                          fin.gstNet,
+                          fin.net,
+                          row.bookingStatus ?? "",
+                          row.paymentStatus ?? "",
+                          row.settlementStatus === "paid" ? "paid" : row.payoutStatus ?? "",
+                          row.settlementReference ?? "",
+                        ];
+                      });
+                      const csv = [csvHeader, ...csvRows]
+                        .map((line) =>
+                          line.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(","),
+                        )
+                        .join("\r\n");
+                      void exportTextFile({
+                        fileName: `stayco-ledger-${String(activeLedgerProperty).replace(/[^a-zA-Z0-9_-]/g, "-")}.csv`,
+                        content: csv,
+                        mimeType: "text/csv;charset=utf-8",
+                        title: `${activeLedgerProperty} Booking Ledger CSV`,
+                      });
+                    }}
+                    className="ml-1 inline-flex items-center gap-1 rounded-xl bg-[#1b2e4b] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#243d64] disabled:opacity-40"
+                  >
+                    <Download className="h-3 w-3" />
+                    <span>Export CSV</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Scrollable Table Body */}
+              <div className="flex-1 overflow-auto">
+                <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
+                  <thead className="sticky top-0 z-10 bg-slate-50 font-semibold text-slate-600">
+                    <tr>
+                      <th className="px-4 py-2.5">Booking & Unit</th>
+                      <th className="px-4 py-2.5">Guest</th>
+                      <th className="px-4 py-2.5">Stay Dates</th>
+                      <th className="px-4 py-2.5">Gross & Fee</th>
+                      <th className="px-4 py-2.5">GST (Dynamic)</th>
+                      <th className="px-4 py-2.5">Owner net</th>
+                      <th className="px-4 py-2.5">Status & Settlement</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {paginatedModalRows.map((row) => {
+                      const fin = computeRowFinancials(row);
+                      return (
+                        <Fragment key={row.id}>
+                          <tr className="hover:bg-slate-50">
+                            <td className="px-4 py-2.5">
+                              <Link
+                                to={`/admin/bookings/${row.id}`}
+                                className="inline-flex items-center gap-1 font-bold text-[#1b2e4b] hover:underline"
+                              >
+                                <span>{row.reference}</span>
+                                <ExternalLink className="h-3 w-3 text-slate-400" />
+                              </Link>
+                              {row.unitName && (
+                                <p className="text-[11px] font-medium text-slate-700">
+                                  {row.unitName}
+                                </p>
+                              )}
+                              <p className="text-[10px] capitalize text-slate-400">
+                                Booking: {readable(row.bookingStatus)} · Payment:{" "}
+                                {readable(row.paymentStatus)}
+                              </p>
+                            </td>
+                            <td className="px-4 py-2.5">
+                              {row.guestId ? (
+                                <Link
+                                  to={`/admin/guests/${row.guestId}`}
+                                  className="font-semibold text-slate-900 hover:text-[#1b2e4b] hover:underline"
+                                >
+                                  {row.guestName ?? row.guestId}
+                                </Link>
+                              ) : (
+                                <span className="font-semibold text-slate-800">
+                                  {row.guestName ?? "Guest unavailable"}
+                                </span>
+                              )}
+                              {(row.guestPhone || row.guestEmail) && (
+                                <p className="text-[10px] text-slate-500">
+                                  {[row.guestPhone, row.guestEmail].filter(Boolean).join(" · ")}
+                                </p>
+                              )}
+                            </td>
+                            <td className="px-4 py-2.5">
+                              <p className="font-medium text-slate-800">
+                                {formatStayRange(row.checkIn, row.checkOut) ??
+                                  `${row.checkIn} to ${row.checkOut}`}
+                              </p>
+                              <p className="text-[10px] text-slate-500">
+                                {fin.nights} night{fin.nights === 1 ? "" : "s"}
+                                {row.guests ? ` · ${row.guests} guests` : ""}
+                              </p>
+                            </td>
+                            <td className="px-4 py-2.5">
+                              <p className="font-semibold text-slate-900">{money(fin.gross)}</p>
+                              {showCommission && (
+                                <p className="text-[10px] text-slate-500">
+                                  Fee: {money(fin.commission)} ({row.commissionPercent ?? 0}%)
+                                </p>
+                              )}
+                            </td>
+                            <td className="px-4 py-2.5 text-[10px] text-slate-600">
+                              <p>In: {money(fin.gstIn)}</p>
+                              <p>
+                                Out: {money(fin.gstOut)}{" "}
+                                {fin.gstRate > 0 ? `(${fin.gstRate}%)` : ""}
+                              </p>
+                              <p className="font-semibold text-slate-800">
+                                Net: {money(fin.gstNet)}
+                              </p>
+                            </td>
+                            <td className="px-4 py-2.5 font-bold text-emerald-700">
+                              {money(fin.net)}
+                            </td>
+                            <td className="px-4 py-2.5 space-y-1">
+                              <Badge
+                                value={
+                                  row.settlementStatus === "paid" ? "paid" : row.payoutStatus
+                                }
+                              />
+                              {row.settlementStatus === "paid" && (
+                                <div className="text-[10px] text-slate-500">
+                                  <p className="font-mono">UTR: {row.settlementReference}</p>
+                                  {row.settledAt && (
+                                    <p>
+                                      Paid {formatISTDateTime(row.settledAt)}
+                                      {row.settledByName ? ` · ${row.settledByName}` : ""}
+                                    </p>
+                                  )}
+                                </div>
+                              )}
+                              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                                {row.payoutStatus === "eligible" &&
+                                  row.settlementStatus !== "paid" && (
+                                    <button
+                                      type="button"
+                                      onClick={() => beginSettlement(row)}
+                                      className="rounded-lg border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-800 hover:bg-emerald-100"
+                                    >
+                                      Mark paid
+                                    </button>
+                                  )}
+                                <Link
+                                  to={`/admin/bookings/${row.id}`}
+                                  className="rounded-lg border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-semibold text-[#1b2e4b] hover:bg-slate-50"
+                                >
+                                  Open booking
+                                </Link>
+                              </div>
+                            </td>
+                          </tr>
+
+                          {settling?.id === row.id && (
+                            <tr>
+                              <td colSpan={7} className="bg-amber-50/50 p-4">
+                                <div className="rounded-xl border border-amber-200 bg-white p-4 space-y-3">
+                                  <h3 className="text-xs font-bold text-slate-900">
+                                    Record payout transfer
+                                  </h3>
+                                  <p className="text-xs text-slate-600">
+                                    {row.propertyName} · Booking {row.reference} · Host:{" "}
+                                    {row.ownerName ?? row.ownerId}
+                                  </p>
+                                  <div className="grid gap-3 sm:grid-cols-3">
+                                    <label className="block text-xs font-semibold text-slate-700">
+                                      Transfer reference
+                                      <input
+                                        aria-label="Transfer reference"
+                                        value={settlementReference}
+                                        onChange={(e) => setSettlementReference(e.target.value)}
+                                        placeholder="UTR / bank reference"
+                                        className="mt-1 w-full rounded-lg border border-slate-200 p-2 text-xs"
+                                      />
+                                    </label>
+                                    <label className="block text-xs font-semibold text-slate-700">
+                                      Paid amount
+                                      <input
+                                        aria-label="Paid amount"
+                                        type="number"
+                                        min="0"
+                                        step="0.01"
+                                        value={settlementAmount}
+                                        onChange={(e) => setSettlementAmount(e.target.value)}
+                                        className="mt-1 w-full rounded-lg border border-slate-200 p-2 text-xs"
+                                      />
+                                    </label>
+                                    <label className="block text-xs font-semibold text-slate-700">
+                                      Note
+                                      <input
+                                        aria-label="Settlement note"
+                                        value={settlementNote}
+                                        onChange={(e) => setSettlementNote(e.target.value)}
+                                        placeholder="Optional payment note"
+                                        className="mt-1 w-full rounded-lg border border-slate-200 p-2 text-xs"
+                                      />
+                                    </label>
+                                  </div>
+                                  <div className="flex items-center gap-2 pt-1">
+                                    <button
+                                      type="button"
+                                      onClick={confirmSettlement}
+                                      disabled={settlementBusy}
+                                      className="rounded-xl bg-[#1b2e4b] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#243d64] disabled:opacity-50"
+                                    >
+                                      {settlementBusy ? "Saving..." : "Mark payout paid"}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setSettling(null)}
+                                      disabled={settlementBusy}
+                                      className="rounded-xl border border-slate-300 px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+                                    >
+                                      Cancel
+                                    </button>
+                                  </div>
+                                  {settlementError && (
+                                    <p role="alert" className="text-xs text-red-600">
+                                      {settlementError}
+                                    </p>
+                                  )}
+                                  <p className="text-[10px] text-slate-400">
+                                    The current date and your staff account will be recorded for
+                                    audit.
+                                  </p>
+                                </div>
+                              </td>
+                            </tr>
+                          )}
+                        </Fragment>
+                      );
+                    })}
+                    {!paginatedModalRows.length && (
+                      <tr>
+                        <td colSpan={7} className="px-4 py-8 text-center text-xs text-slate-500">
+                          No bookings match your search or status filter for {activeLedgerProperty}.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Modal Pagination Footer */}
+              {filteredModalRows.length > 0 && (
+                <div className="border-t border-slate-200 bg-slate-50/90 px-5 py-2.5">
+                  <ReusablePagination
+                    currentPage={safePage}
+                    pageSize={drillPageSize}
+                    totalRecords={filteredModalRows.length}
+                    onPageChange={setDrillPage}
+                    onPageSizeChange={(size) => {
+                      setDrillPageSize(size);
+                      setDrillPage(1);
+                    }}
+                    showPageSizeSelector={filteredModalRows.length > 5}
+                    pageSizeOptions={[5, 10, 20, 50]}
+                  />
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
     </Shell>
   );
 }
@@ -2975,9 +3292,132 @@ export function AdminReconciliationPage() {
    9. REPORTS PAGE
    ========================================================================= */
 export function AdminReportsPage() {
+  const { data: payoutData } = useRecord("payouts");
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [ledgerSearch, setLedgerSearch] = useState("");
+  const [ledgerPage, setLedgerPage] = useState(1);
+  const [ledgerPageSize, setLedgerPageSize] = useState(10);
+
+  const ledgerRows = (payoutData?.rows ?? []) as Data[];
+
+  const filteredLedgerRows = useMemo(() => {
+    const q = ledgerSearch.trim().toLowerCase();
+    if (!q) return ledgerRows;
+    return ledgerRows.filter((row) =>
+      [
+        row.reference,
+        row.id,
+        row.propertyName,
+        row.ownerName,
+        row.guestName,
+        row.bookingStatus,
+        row.paymentStatus,
+        row.payoutStatus,
+        row.settlementReference,
+      ]
+        .map((v) => String(v ?? ""))
+        .join(" ")
+        .toLowerCase()
+        .includes(q),
+    );
+  }, [ledgerRows, ledgerSearch]);
+
+  const reconciliationTotals = useMemo(() => {
+    const toPaise = (v: unknown) => {
+      const n = Number(v);
+      return Number.isFinite(n) && n > 0 ? Math.round(n * 100) : 0;
+    };
+    const fromPaise = (p: number) => Math.round(p) / 100;
+    const acc = filteredLedgerRows.reduce(
+      (sum, row) => {
+        const grossP = toPaise(row.gross);
+        const netP = toPaise(row.net ?? row.gross);
+        const commP = toPaise(row.commission);
+        const isPaid =
+          row.paymentStatus === "paid" ||
+          row.paymentStatus === "captured" ||
+          row.paymentStatus === "paid_to_stayco";
+        const isRefunded =
+          row.paymentStatus === "refunded" || row.paymentStatus === "partially_refunded";
+
+        if (isPaid) {
+          sum.guestPayments += grossP;
+          sum.stayCoRevenue += commP;
+        }
+        if (row.settlementStatus === "paid") {
+          sum.paidToHosts += toPaise(row.settledAmount ?? row.net);
+        } else if (row.settlementStatus === "failed") {
+          sum.failed += netP;
+        } else if (row.payoutStatus === "eligible") {
+          sum.eligible += netP;
+        } else if (isPaid) {
+          sum.held += netP;
+        }
+        if (isRefunded) {
+          sum.refunded += toPaise(row.refundAmount ?? row.gross);
+        }
+        return sum;
+      },
+      { guestPayments: 0, held: 0, eligible: 0, paidToHosts: 0, failed: 0, refunded: 0, stayCoRevenue: 0 },
+    );
+    return {
+      guestPayments: fromPaise(acc.guestPayments),
+      held: fromPaise(acc.held),
+      eligible: fromPaise(acc.eligible),
+      paidToHosts: fromPaise(acc.paidToHosts),
+      failed: fromPaise(acc.failed),
+      refunded: fromPaise(acc.refunded),
+      stayCoRevenue: fromPaise(acc.stayCoRevenue),
+    };
+  }, [filteredLedgerRows]);
+
+  const totalLedgerPages = Math.max(1, Math.ceil(filteredLedgerRows.length / ledgerPageSize));
+  const safeLedgerPage = Math.min(ledgerPage, totalLedgerPages);
+  const paginatedLedgerRows = filteredLedgerRows.slice(
+    (safeLedgerPage - 1) * ledgerPageSize,
+    safeLedgerPage * ledgerPageSize,
+  );
+
+  function exportLedgerCsv() {
+    if (!filteredLedgerRows.length) return;
+    const header = [
+      "Booking Ref",
+      "Property",
+      "Host",
+      "Guest",
+      "Stay Dates",
+      "Gross (INR)",
+      "Owner Net (INR)",
+      "Booking Status",
+      "Payment Status",
+      "Payout Status",
+      "UTR Reference",
+    ];
+    const rows = filteredLedgerRows.map((row) => [
+      row.reference ?? row.id,
+      row.propertyName ?? "",
+      row.ownerName ?? row.ownerId ?? "",
+      row.guestName ?? "",
+      `${row.checkIn ?? ""} to ${row.checkOut ?? ""}`,
+      row.gross ?? 0,
+      row.net ?? 0,
+      row.bookingStatus ?? "",
+      row.paymentStatus ?? "",
+      row.settlementStatus === "paid" ? "paid_to_host" : row.payoutStatus ?? "",
+      row.settlementReference ?? "",
+    ]);
+    const csv = [header, ...rows]
+      .map((r) => r.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(","))
+      .join("\r\n");
+    void exportTextFile({
+      fileName: `stayco-admin-financial-report-${new Date().toISOString().slice(0, 10)}.csv`,
+      content: csv,
+      mimeType: "text/csv;charset=utf-8",
+      title: "StayCo Admin Financial Report CSV",
+    });
+  }
 
   async function run(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -3098,11 +3538,188 @@ export function AdminReportsPage() {
               className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-xs hover:bg-slate-50"
             >
               <Download className="h-3.5 w-3.5 text-slate-400" />
-              <span>Download CSV</span>
+              <span>Download Period Summary CSV</span>
             </button>
           </div>
         </div>
       )}
+
+      {/* Live Platform Financial Reconciliation Strip */}
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="rounded-xl border border-amber-200/80 bg-amber-50/40 px-4 py-3">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-amber-800">
+            Held Earnings
+          </p>
+          <p className="mt-1 text-lg font-extrabold text-slate-900">
+            {money(reconciliationTotals.held)}
+          </p>
+          <p className="text-[11px] text-amber-800">Awaiting checkout / EOD</p>
+        </div>
+        <div className="rounded-xl border border-blue-200/80 bg-blue-50/40 px-4 py-3">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-blue-800">
+            Eligible Payout
+          </p>
+          <p className="mt-1 text-lg font-extrabold text-slate-900">
+            {money(reconciliationTotals.eligible)}
+          </p>
+          <p className="text-[11px] text-blue-800">Ready for bank transfer</p>
+        </div>
+        <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/40 px-4 py-3">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-800">
+            Paid to Hosts
+          </p>
+          <p className="mt-1 text-lg font-extrabold text-emerald-800">
+            {money(reconciliationTotals.paidToHosts)}
+          </p>
+          <p className="text-[11px] text-emerald-700">Settled with UTR</p>
+        </div>
+        <div className="rounded-xl border border-rose-200/80 bg-rose-50/40 px-4 py-3">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-rose-800">
+            Refunds & Failed
+          </p>
+          <p className="mt-1 text-lg font-extrabold text-rose-900">
+            {money(reconciliationTotals.refunded + reconciliationTotals.failed)}
+          </p>
+          <p className="text-[11px] text-rose-700">
+            Refunds: {money(reconciliationTotals.refunded)} · Failed: {money(reconciliationTotals.failed)}
+          </p>
+        </div>
+        <div className="rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-slate-600">
+            StayCo Revenue
+          </p>
+          <p className="mt-1 text-lg font-extrabold text-slate-900">
+            {money(reconciliationTotals.stayCoRevenue)}
+          </p>
+          <p className="text-[11px] text-slate-500">
+            Guest paid: {money(reconciliationTotals.guestPayments)}
+          </p>
+        </div>
+      </div>
+
+      {/* Platform Financial Ledger Table */}
+      <div className="overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
+          <div>
+            <h2 className="text-sm font-bold text-slate-900">Platform Financial Ledger</h2>
+            <p className="text-xs text-slate-500">
+              Booking-wise reconciliation across all hosts with independent Booking, Payment, and Payout statuses.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="relative w-full sm:w-64">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={ledgerSearch}
+                onChange={(e) => {
+                  setLedgerSearch(e.target.value);
+                  setLedgerPage(1);
+                }}
+                placeholder="Search ref, host, property, guest, status..."
+                aria-label="Search platform financial ledger"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-1.5 pl-8 pr-3 text-xs text-slate-800 placeholder:text-slate-400 focus:border-[#1b2e4b] focus:bg-white focus:outline-none"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={exportLedgerCsv}
+              disabled={!filteredLedgerRows.length}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-[#243d64] disabled:opacity-50"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>Export CSV</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
+            <thead className="bg-slate-50 font-semibold text-slate-600">
+              <tr>
+                <th className="px-4 py-2.5">Booking & Property</th>
+                <th className="px-4 py-2.5">Host & Guest</th>
+                <th className="px-4 py-2.5">Stay Dates</th>
+                <th className="px-4 py-2.5 text-right">Guest Paid</th>
+                <th className="px-4 py-2.5 text-right">Host Net</th>
+                <th className="px-4 py-2.5">Booking Status</th>
+                <th className="px-4 py-2.5">Payment Status</th>
+                <th className="px-4 py-2.5">Payout Status</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {paginatedLedgerRows.map((row) => (
+                <tr key={row.id} className="hover:bg-slate-50/70">
+                  <td className="px-4 py-2.5">
+                    <Link
+                      to={`/admin/bookings/${row.id}`}
+                      className="font-mono font-bold text-[#1b2e4b] hover:underline"
+                    >
+                      {row.reference ?? row.id}
+                    </Link>
+                    <p className="font-semibold text-slate-800">{row.propertyName ?? "—"}</p>
+                  </td>
+                  <td className="px-4 py-2.5">
+                    <p className="font-medium text-slate-800">
+                      Host: {row.ownerName ?? row.ownerId ?? "—"}
+                    </p>
+                    <p className="text-[11px] text-slate-500">Guest: {row.guestName ?? "—"}</p>
+                  </td>
+                  <td className="px-4 py-2.5 text-slate-700">
+                    {formatStayRange(row.checkIn, row.checkOut) ?? `${row.checkIn} → ${row.checkOut}`}
+                  </td>
+                  <td className="px-4 py-2.5 text-right font-medium text-slate-800">
+                    {money(row.gross)}
+                  </td>
+                  <td className="px-4 py-2.5 text-right font-bold text-emerald-700">
+                    {money(row.net)}
+                  </td>
+                  <td className="px-4 py-2.5">
+                    <Badge value={row.bookingStatus ?? "unknown"} />
+                  </td>
+                  <td className="px-4 py-2.5">
+                    <Badge value={row.paymentStatus ?? "pending"} />
+                  </td>
+                  <td className="px-4 py-2.5">
+                    <Badge
+                      value={row.settlementStatus === "paid" ? "paid" : row.payoutStatus ?? "held"}
+                    />
+                    {row.settlementReference && (
+                      <p className="mt-0.5 font-mono text-[10px] text-slate-500">
+                        UTR: {row.settlementReference}
+                      </p>
+                    )}
+                  </td>
+                </tr>
+              ))}
+              {!paginatedLedgerRows.length && (
+                <tr>
+                  <td colSpan={8} className="px-4 py-8 text-center text-xs text-slate-500">
+                    No financial records match your search.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {filteredLedgerRows.length > 0 && (
+          <div className="border-t border-slate-100 px-5 py-2.5">
+            <ReusablePagination
+              currentPage={safeLedgerPage}
+              pageSize={ledgerPageSize}
+              totalRecords={filteredLedgerRows.length}
+              onPageChange={setLedgerPage}
+              onPageSizeChange={(size) => {
+                setLedgerPageSize(size);
+                setLedgerPage(1);
+              }}
+              showPageSizeSelector={filteredLedgerRows.length > 5}
+              pageSizeOptions={[5, 10, 20, 50]}
+            />
+          </div>
+        )}
+      </div>
     </Shell>
   );
 }

@@ -13,6 +13,7 @@ import {
   IndianRupee,
   Layers,
   PieChart,
+  Search,
   ShieldCheck,
   TrendingUp,
 } from "lucide-react";
@@ -24,7 +25,12 @@ type BookingReport = {
   property: string;
   dates: string;
   checkInIso?: string;
+  checkOutIso?: string;
   status: "Paid" | "Pending" | "Inactive";
+  bookingStatus?: string;
+  paymentStatus?: string;
+  payoutStatus?: string;
+  settlementReference?: string;
   gross: number;
   commission: number;
   payout: number;
@@ -40,6 +46,7 @@ const money = (value: number) =>
 export default function HostReports() {
   const [period, setPeriod] = useState("All time");
   const [property, setProperty] = useState("All properties");
+  const [searchQuery, setSearchQuery] = useState("");
   const [activeTab, setActiveTab] = useState<"Overview" | "Bookings" | "Payments">("Overview");
   const [liveRows, setLiveRows] = useState<LiveHostBooking[]>([]);
   const [dataSource, setDataSource] = useState<"live" | "loading">("loading");
@@ -80,12 +87,79 @@ export default function HostReports() {
     });
   }, [liveRows, property, period]);
 
-  const paid = useMemo(() => reportRows.filter((row) => row.status === "Paid"), [reportRows]);
-  const pendingRows = useMemo(() => reportRows.filter((row) => row.status === "Pending"), [reportRows]);
-  const gross = paid.reduce((sum, row) => sum + row.gross, 0);
-  const totalGst = paid.reduce((sum, row) => sum + row.gst, 0);
-  const payouts = paid.reduce((sum, row) => sum + row.payout, 0);
-  const pending = pendingRows.reduce((sum, row) => sum + row.payout, 0);
+  const toPaise = (value: unknown) => {
+    const num = Number(value);
+    return Number.isFinite(num) && num > 0 ? Math.round(num * 100) : 0;
+  };
+  const fromPaise = (paise: number) => Math.round(paise) / 100;
+
+  const paid = useMemo(
+    () => reportRows.filter((row) => row.paymentStatus === "paid_to_stayco" || row.status === "Paid"),
+    [reportRows],
+  );
+  const pendingRows = useMemo(
+    () => reportRows.filter((row) => row.status === "Pending"),
+    [reportRows],
+  );
+
+  const financialSummary = useMemo(() => {
+    const acc = reportRows.reduce(
+      (sum, row) => {
+        const grossP = toPaise(row.gross);
+        const payoutP = toPaise(row.payout);
+        const gstP = toPaise(row.gst);
+        const isCaptured = row.paymentStatus === "paid_to_stayco" || row.status === "Paid";
+        const isRefunded =
+          row.paymentStatus === "refunded" || row.paymentStatus === "partially_refunded";
+
+        if (isCaptured) {
+          sum.gross += grossP;
+          sum.gst += gstP;
+          sum.hostEarnings += payoutP;
+        }
+        if (row.status === "Pending") {
+          sum.pending += payoutP;
+        }
+        if (row.payoutStatus === "held" && isCaptured) {
+          sum.held += payoutP;
+        } else if (row.payoutStatus === "payout_pending") {
+          sum.eligible += payoutP;
+        } else if (row.payoutStatus === "paid_to_host") {
+          sum.paidToHost += payoutP;
+        } else if (row.payoutStatus === "payout_failed") {
+          sum.failed += payoutP;
+        }
+        if (isRefunded) {
+          sum.refunded += grossP;
+        }
+        return sum;
+      },
+      {
+        gross: 0,
+        gst: 0,
+        hostEarnings: 0,
+        pending: 0,
+        held: 0,
+        eligible: 0,
+        paidToHost: 0,
+        failed: 0,
+        refunded: 0,
+      },
+    );
+    return {
+      gross: fromPaise(acc.gross),
+      totalGst: fromPaise(acc.gst),
+      payouts: fromPaise(acc.hostEarnings),
+      pending: fromPaise(acc.pending),
+      held: fromPaise(acc.held),
+      eligible: fromPaise(acc.eligible),
+      paidToHost: fromPaise(acc.paidToHost),
+      failed: fromPaise(acc.failed),
+      refunded: fromPaise(acc.refunded),
+    };
+  }, [reportRows]);
+
+  const { gross, totalGst, payouts, pending } = financialSummary;
 
   const monthlyTrend = useMemo(() => {
     const now = new Date();
@@ -117,7 +191,28 @@ export default function HostReports() {
     return { buckets, maxPayout, trendLabel };
   }, [paid]);
 
-  const tableRows = activeTab === "Payments" ? paid : reportRows;
+  const baseTableRows = activeTab === "Payments" ? paid : reportRows;
+  const tableRows = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return baseTableRows;
+    return baseTableRows.filter((row) => {
+      const haystack = [
+        row.bookingReference,
+        row.id,
+        row.guest,
+        row.property,
+        row.dates,
+        row.bookingStatus,
+        row.paymentStatus,
+        row.payoutStatus,
+        row.settlementReference,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [baseTableRows, searchQuery]);
 
   const columns = useMemo<ColumnDef<BookingReport>[]>(
     () => [
@@ -171,45 +266,169 @@ export default function HostReports() {
         ),
       },
       {
-        accessorKey: "status",
-        header: "Status",
-        align: "center",
+        accessorKey: "bookingStatus",
+        header: "Booking Status",
         sortable: true,
-        cell: ({ row }) => (
-          <span
-            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-semibold ${
-              row.status === "Paid"
-                ? "border border-emerald-200 bg-emerald-50 text-emerald-700"
-                : row.status === "Pending"
-                  ? "border border-amber-200 bg-amber-50 text-amber-800"
-                  : "border border-slate-200 bg-slate-100 text-slate-600"
-            }`}
-          >
-            <span className="h-1.5 w-1.5 rounded-full bg-current" />
-            {row.status}
-          </span>
-        ),
+        cell: ({ row }) => {
+          const s = (row.bookingStatus ?? row.status).toLowerCase();
+          const displayLabel =
+            s === "refunded" || s === "refund_pending" ? "cancelled" : s.replace(/_/g, " ");
+          const style =
+            s === "confirmed" || s === "completed" || s === "checked_in" || s === "paid"
+              ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+              : s.includes("cancel") || s === "expired" || s === "refunded" || s === "refund_pending" || s === "inactive"
+                ? "border-slate-200 bg-slate-100 text-slate-600"
+                : "border-amber-200 bg-amber-50 text-amber-800";
+          return (
+            <span
+              className={`inline-flex rounded-full border px-2.5 py-0.5 text-[11px] font-semibold capitalize ${style}`}
+            >
+              {displayLabel}
+            </span>
+          );
+        },
+      },
+      {
+        accessorKey: "paymentStatus",
+        header: "Payment Status",
+        sortable: true,
+        cell: ({ row }) => {
+          const ps = (row.paymentStatus ?? "pending").toLowerCase();
+          const map: Record<string, { label: string; style: string }> = {
+            paid_to_stayco: {
+              label: "Paid to StayCo",
+              style: "border-emerald-200 bg-emerald-50 text-emerald-700",
+            },
+            pending: {
+              label: "Pending",
+              style: "border-slate-200 bg-slate-50 text-slate-600",
+            },
+            failed: {
+              label: "Failed",
+              style: "border-rose-200 bg-rose-50 text-rose-700",
+            },
+            refund_pending: {
+              label: "Refund Pending",
+              style: "border-amber-200 bg-amber-50 text-amber-800",
+            },
+            refunded: {
+              label: "Refunded",
+              style: "border-slate-200 bg-slate-100 text-slate-700",
+            },
+            partially_refunded: {
+              label: "Partially Refunded",
+              style: "border-amber-200 bg-amber-50 text-amber-800",
+            },
+          };
+          const badge = map[ps] ?? {
+            label: ps.replace(/_/g, " "),
+            style: "border-slate-200 bg-slate-50 text-slate-600",
+          };
+          return (
+            <span
+              className={`inline-flex rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${badge.style}`}
+            >
+              {badge.label}
+            </span>
+          );
+        },
+      },
+      {
+        accessorKey: "payoutStatus",
+        header: "Payout Status",
+        sortable: true,
+        cell: ({ row }) => {
+          const pStatus = (row.payoutStatus ?? "not_applicable").toLowerCase();
+          const map: Record<string, { label: string; style: string; dot?: boolean }> = {
+            held: {
+              label: "Held",
+              style: "border-amber-200 bg-amber-50 text-amber-800",
+              dot: true,
+            },
+            payout_pending: {
+              label: "Available for Payout",
+              style: "border-blue-200 bg-blue-50 text-blue-800",
+              dot: true,
+            },
+            payout_processing: {
+              label: "Payout Processing",
+              style: "border-indigo-200 bg-indigo-50 text-indigo-800",
+              dot: true,
+            },
+            paid_to_host: {
+              label: "Paid to Host",
+              style: "border-emerald-200 bg-emerald-50 text-emerald-800",
+              dot: true,
+            },
+            payout_failed: {
+              label: "Payout Failed",
+              style: "border-rose-200 bg-rose-50 text-rose-800",
+              dot: true,
+            },
+            payout_reversed: {
+              label: "Payout Reversed",
+              style: "border-rose-200 bg-rose-50 text-rose-800",
+              dot: true,
+            },
+            not_applicable: {
+              label: "Not Applicable",
+              style: "border-slate-200 bg-slate-50 text-slate-500",
+              dot: false,
+            },
+          };
+          const badge = map[pStatus] ?? map.not_applicable;
+          return (
+            <div>
+              <span
+                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${badge.style}`}
+              >
+                {badge.dot && <span className="h-1.5 w-1.5 rounded-full bg-current" />}
+                {badge.label}
+              </span>
+              {row.settlementReference && (
+                <p className="mt-0.5 font-mono text-[10px] text-slate-500">
+                  UTR: {row.settlementReference}
+                </p>
+              )}
+            </div>
+          );
+        },
       },
     ],
     [activeTab],
   );
 
   const exportReport = () => {
-    const header = "Booking ID,Guest,Property,Dates,Status,Gross,Host Payout";
+    if (!tableRows.length) return;
+    const header = [
+      "Booking Ref",
+      "Guest",
+      "Property",
+      "Stay Dates",
+      "Booking Status",
+      "Payment Status",
+      "Payout Status",
+      "UTR Reference",
+      "Gross (INR)",
+      "Host Earnings (INR)",
+    ];
     const csv = [
       header,
-      ...reportRows.map((row) =>
-        [
-          row.id,
-          `"${row.guest}"`,
-          `"${row.property}"`,
-          `"${row.dates}"`,
-          row.status,
-          row.gross,
-          row.payout,
-        ].join(","),
-      ),
-    ].join("\n");
+      ...tableRows.map((row) => [
+        row.bookingReference || row.id,
+        row.guest,
+        row.property,
+        row.dates,
+        row.bookingStatus ?? row.status,
+        row.paymentStatus ?? "",
+        row.payoutStatus ?? "",
+        row.settlementReference ?? "",
+        row.gross,
+        row.payout,
+      ]),
+    ]
+      .map((line) => line.map((v) => `"${String(v ?? "").replace(/"/g, '""')}"`).join(","))
+      .join("\r\n");
     const link = document.createElement("a");
     link.href = `data:text/csv;charset=utf-8,${encodeURIComponent(csv)}`;
     link.download = `StayCo-Host-Report-${new Date().toISOString().slice(0, 10)}.csv`;
@@ -240,15 +459,6 @@ export default function HostReports() {
               </span>
             </div>
           </div>
-
-          <button
-            type="button"
-            onClick={exportReport}
-            className="inline-flex items-center gap-2 rounded-xl bg-[#1b2e4b] px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition hover:bg-[#243d64]"
-          >
-            <Download className="h-3.5 w-3.5" />
-            <span>Export CSV Report</span>
-          </button>
         </div>
 
         {/* Tab Navigation & Filters */}
@@ -258,7 +468,10 @@ export default function HostReports() {
               <button
                 type="button"
                 key={tab}
-                onClick={() => setActiveTab(tab)}
+                onClick={() => {
+                  setActiveTab(tab);
+                  setCurrentPage(1);
+                }}
                 className={`rounded-xl px-4 py-2 transition ${
                   activeTab === tab
                     ? "bg-[#1b2e4b] text-white shadow-xs"
@@ -308,7 +521,7 @@ export default function HostReports() {
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
             <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-500">
-              <span>Total Gross Value</span>
+              <span>Total Guest Payments</span>
               <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-100 text-slate-600">
                 <TrendingUp className="h-3.5 w-3.5" />
               </div>
@@ -316,20 +529,20 @@ export default function HostReports() {
             <p className="mt-2 text-2xl font-extrabold text-slate-900">{money(gross)}</p>
             <p className="mt-1 flex items-center gap-1 text-xs font-semibold text-emerald-600">
               <ArrowUpRight className="h-3.5 w-3.5" />
-              Across {paid.length} paid {paid.length === 1 ? "stay" : "stays"}
+              Captured by StayCo across {paid.length} paid {paid.length === 1 ? "stay" : "stays"}
             </p>
           </div>
 
           <div className="rounded-2xl border border-emerald-200 bg-emerald-50/40 p-5 shadow-xs">
             <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-emerald-800">
-              <span>Host Payout</span>
+              <span>Host Earnings</span>
               <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-100 text-emerald-700">
                 <CheckCircle2 className="h-3.5 w-3.5" />
               </div>
             </div>
             <p className="mt-2 text-2xl font-extrabold text-slate-900">{money(payouts)}</p>
             <p className="mt-1 text-xs font-semibold text-emerald-700">
-              Paid stay earnings settled to host
+              Calculated host earnings (eligible post-checkout EOD)
             </p>
           </div>
 
@@ -356,8 +569,57 @@ export default function HostReports() {
             <p className="mt-2 text-2xl font-extrabold text-slate-900">{reportRows.length}</p>
             <p className="mt-1 text-xs text-slate-500">
               {paid.length} paid · {pendingRows.length} pending ·{" "}
-              {Math.max(0, reportRows.length - paid.length - pendingRows.length)} inactive
+              {Math.max(0, reportRows.length - paid.length - pendingRows.length)} cancelled / expired
             </p>
+          </div>
+        </div>
+
+        {/* Reconciliation Breakdown Strip (Consistent with Earnings & Payouts) */}
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="rounded-xl border border-amber-200/80 bg-amber-50/40 px-4 py-3">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-amber-800">
+              Held Earnings
+            </p>
+            <p className="mt-1 text-lg font-extrabold text-slate-900">
+              {money(financialSummary.held)}
+            </p>
+            <p className="text-[11px] text-amber-800">Awaiting checkout / EOD</p>
+          </div>
+          <div className="rounded-xl border border-blue-200/80 bg-blue-50/40 px-4 py-3">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-blue-800">
+              Eligible Payout
+            </p>
+            <p className="mt-1 text-lg font-extrabold text-slate-900">
+              {money(financialSummary.eligible)}
+            </p>
+            <p className="text-[11px] text-blue-800">Ready for bank transfer</p>
+          </div>
+          <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/40 px-4 py-3">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-800">
+              Paid to Host
+            </p>
+            <p className="mt-1 text-lg font-extrabold text-emerald-800">
+              {money(financialSummary.paidToHost)}
+            </p>
+            <p className="text-[11px] text-emerald-700">Settled with UTR</p>
+          </div>
+          <div className="rounded-xl border border-rose-200/80 bg-rose-50/40 px-4 py-3">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-rose-800">
+              Failed Payouts
+            </p>
+            <p className="mt-1 text-lg font-extrabold text-rose-900">
+              {money(financialSummary.failed)}
+            </p>
+            <p className="text-[11px] text-rose-700">Needs retry / attention</p>
+          </div>
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-3">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-600">
+              Refunds & Deductions
+            </p>
+            <p className="mt-1 text-lg font-extrabold text-slate-900">
+              {money(financialSummary.refunded)}
+            </p>
+            <p className="text-[11px] text-slate-500">Refunded guest bookings</p>
           </div>
         </div>
 
@@ -488,13 +750,31 @@ export default function HostReports() {
                   : "Per-stay metrics, guest names, and confirmation statuses"}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={exportReport}
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#1b2e4b] shadow-2xs hover:bg-slate-50 transition active:scale-95"
-            >
-              Download CSV
-            </button>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div className="relative w-full sm:w-64">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setCurrentPage(1);
+                  }}
+                  placeholder="Search ref, guest, property, status..."
+                  aria-label="Search report bookings"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-1.5 pl-8 pr-3 text-xs text-slate-800 placeholder:text-slate-400 focus:border-[#1b2e4b] focus:bg-white focus:outline-none"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={exportReport}
+                disabled={!tableRows.length}
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-3.5 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-[#243d64] transition active:scale-95 disabled:opacity-50"
+              >
+                <Download className="h-3.5 w-3.5" />
+                <span>Export CSV</span>
+              </button>
+            </div>
           </div>
 
           <ReusableTable
@@ -521,8 +801,9 @@ export default function HostReports() {
 
         {/* Policy footer */}
         <p className="text-xs text-slate-400">
-          All financial reports are computed in INR (₹). Payouts are transferred automatically to
-          your registered partner bank account within 24 hours of scheduled check-in.
+          All financial reports are computed in INR (₹). Host earnings become eligible for payout at
+          EOD (Asia/Kolkata) after guest payment capture and checkout completion. Bank settlements
+          are tracked separately with verified UTR references on the Earnings & Payouts page.
         </p>
       </div>
     </OwnerShell>

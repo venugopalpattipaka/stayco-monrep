@@ -1,6 +1,4 @@
 import { firestore } from "@/lib/firebase";
-import { useAuth } from "@/features/auth/AuthProvider";
-import { adminOperation } from "@/services/operationsService";
 import { collection, getCountFromServer, query, where } from "firebase/firestore";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
@@ -13,11 +11,9 @@ import {
   Clock,
   CreditCard,
   FileCheck2,
-  Fingerprint,
   Headphones,
   Home,
   RefreshCw,
-  UploadCloud,
   type LucideIcon,
 } from "lucide-react";
 
@@ -175,14 +171,10 @@ type LoadedMetric = {
 };
 
 export function AdminDashboardPage() {
-  const { role } = useAuth();
   const [metrics, setMetrics] = useState<LoadedMetric[]>([]);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [backfillStatus, setBackfillStatus] = useState("");
-  const [backfilling, setBackfilling] = useState(false);
-  const [migratingMedia, setMigratingMedia] = useState(false);
 
   const fetchMetrics = async () => {
     const db = firestore;
@@ -220,109 +212,21 @@ export function AdminDashboardPage() {
 
   return (
     <div className="mx-auto max-w-7xl space-y-6">
-      {/* Page Header */}
-      <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="inline-flex items-center rounded-md bg-amber-50 px-2 py-1 text-xs font-semibold uppercase tracking-wider text-amber-800 border border-amber-200/80">
-              Live Operations
-            </span>
-            <span className="text-xs text-slate-400">·</span>
-            <span className="text-xs font-medium text-slate-500">Real-time Firestore Engine</span>
-          </div>
-          <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-            Operations Overview
-          </h1>
-          <p className="mt-1 text-sm text-slate-500 max-w-3xl">
-            Live counts from secured Firestore collections. Financial totals, payouts, and
-            reconciliation follow their dedicated workflow milestones.
-          </p>
-        </div>
-
-        {/* Action Controls */}
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={handleManualRefresh}
-            disabled={refreshing || loading}
-            aria-label="Refresh dashboard data"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-xs transition hover:bg-slate-50 disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin text-[#1b2e4b]" : "text-slate-400"}`} />
-            <span>{refreshing ? "Refreshing..." : "Refresh"}</span>
-          </button>
-
-          {role === "super_admin" && (
-            <>
-              <button
-                type="button"
-                disabled={backfilling}
-                onClick={() => {
-                  setBackfilling(true);
-                  setBackfillStatus("");
-                  void adminOperation({ action: "backfill_business_ids" })
-                    .then(() => setBackfillStatus("Missing Owner and Property IDs were assigned."))
-                    .catch(() => setBackfillStatus("IDs could not be assigned. Please try again."))
-                    .finally(() => setBackfilling(false));
-                }}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#1b2e4b] px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-[#243d64] disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
-              >
-                <Fingerprint className="h-3.5 w-3.5" />
-                <span>{backfilling ? "Assigning IDs..." : "Assign missing IDs"}</span>
-              </button>
-
-              <button
-                type="button"
-                disabled={migratingMedia}
-                onClick={() => {
-                  if (!window.confirm("Copy published Firebase images to R2 and update their URLs?")) return;
-                  setMigratingMedia(true);
-                  setBackfillStatus("");
-                  void (async () => {
-                    let cursor = 0;
-                    let reportId: string | undefined;
-                    let result: { done?: boolean; cursor?: number; reportId?: string; [key: string]: unknown } = {};
-                    do {
-                      result = await adminOperation({
-                        action: "migrate_public_media",
-                        migrationCursor: cursor,
-                        migrationBatchSize: 5,
-                        ...(reportId ? { migrationReportId: reportId } : {}),
-                      });
-                      reportId = result.reportId;
-                      cursor = Number(result.cursor ?? cursor);
-                      setBackfillStatus(`Migrating images... ${JSON.stringify(result)}`);
-                    } while (!result.done);
-                    setBackfillStatus(`Media migration completed. Report: ${JSON.stringify(result)}.`);
-                  })()
-                    .catch((reason) =>
-                      setBackfillStatus(
-                        `Media migration failed: ${reason instanceof Error ? reason.message : "unknown server error"}. Firebase originals were not deleted.`,
-                      ),
-                    )
-                    .finally(() => setMigratingMedia(false));
-                }}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-[#1b2e4b] shadow-xs transition hover:bg-slate-50 disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
-              >
-                <UploadCloud className="h-3.5 w-3.5" />
-                <span>{migratingMedia ? "Migrating images..." : "Migrate images to R2"}</span>
-              </button>
-            </>
-          )}
-        </div>
+      {/* Action Controls */}
+      <div className="flex items-center justify-end">
+        <button
+          type="button"
+          onClick={handleManualRefresh}
+          disabled={refreshing || loading}
+          aria-label="Refresh dashboard data"
+          className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-xs transition hover:bg-slate-50 disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
+        >
+          <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin text-[#1b2e4b]" : "text-slate-400"}`} />
+          <span>{refreshing ? "Refreshing..." : "Refresh"}</span>
+        </button>
       </div>
 
       {/* Operational Alerts / Status Messages */}
-      {backfillStatus && (
-        <div
-          role="status"
-          className="flex items-center gap-2.5 rounded-xl border border-blue-200 bg-blue-50/70 p-3.5 text-xs font-medium text-blue-900"
-        >
-          <AlertCircle className="h-4 w-4 shrink-0 text-blue-600" />
-          <span>{backfillStatus}</span>
-        </div>
-      )}
-
       {error && (
         <div
           role="alert"

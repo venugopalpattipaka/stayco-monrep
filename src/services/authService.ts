@@ -848,7 +848,13 @@ export async function signOutUser() {
   }
 }
 export async function getProfileDetails(): Promise<
-  Partial<ProfileDetails> & { guestRecordId?: string; staffRecordId?: string; role?: string }
+  Partial<ProfileDetails> & {
+    guestRecordId?: string;
+    hostRecordId?: string;
+    ownerRecordId?: string;
+    staffRecordId?: string;
+    role?: string;
+  }
 > {
   required();
   const user = firebaseAuth!.currentUser;
@@ -856,8 +862,24 @@ export async function getProfileDetails(): Promise<
   const profile = await getDoc(doc(firestore!, "users", user.uid));
   if (!profile.exists()) return {};
   const data = profile.data();
+  let ownerRecordId = typeof data.ownerRecordId === "string" ? data.ownerRecordId : undefined;
+  let hostRecordId = typeof data.hostRecordId === "string" ? data.hostRecordId : undefined;
+  if (!ownerRecordId && !hostRecordId) {
+    try {
+      const ownerSnap = await getDoc(doc(firestore!, "owners", user.uid));
+      if (ownerSnap.exists()) {
+        const ownerData = ownerSnap.data();
+        if (typeof ownerData.ownerRecordId === "string") ownerRecordId = ownerData.ownerRecordId;
+        if (typeof ownerData.hostRecordId === "string") hostRecordId = ownerData.hostRecordId;
+      }
+    } catch {
+      // Non-owners may not have read access to owners/{uid}
+    }
+  }
   return {
     guestRecordId: typeof data.guestRecordId === "string" ? data.guestRecordId : undefined,
+    hostRecordId,
+    ownerRecordId,
     staffRecordId: typeof data.staffRecordId === "string" ? data.staffRecordId : undefined,
     role: typeof data.role === "string" ? data.role : undefined,
     displayName: typeof data.displayName === "string" ? data.displayName : undefined,

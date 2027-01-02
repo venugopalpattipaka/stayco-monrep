@@ -49,6 +49,8 @@ function toCachedProfileDetails(
   if (!data) return undefined;
   return {
     guestRecordId: typeof data.guestRecordId === "string" ? data.guestRecordId : undefined,
+    hostRecordId: typeof data.hostRecordId === "string" ? data.hostRecordId : undefined,
+    ownerRecordId: typeof data.ownerRecordId === "string" ? data.ownerRecordId : undefined,
     staffRecordId: typeof data.staffRecordId === "string" ? data.staffRecordId : undefined,
     role: typeof data.role === "string" ? data.role : undefined,
     displayName: typeof data.displayName === "string" ? data.displayName : undefined,
