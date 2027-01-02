@@ -108,17 +108,20 @@ async function canManagePublicPropertyPath(path, uid, claims) {
     if (!property.exists)
         return false;
     const data = property.data() ?? {};
+    if (isStaff(claims))
+        return true;
     if (data.status !== "published" || data.approvalStatus !== "approved")
         return false;
     if (typeof data.ownerId !== "string" || data.ownerId !== path[1])
         return false;
-    return path[1] === uid ? data.ownerId === uid : isStaff(claims);
+    return path[1] === uid && data.ownerId === uid;
 }
 function publicObjectUrl(path) {
     return `${publicBaseUrl()}/${path.split("/").map(encodeURIComponent).join("/")}`;
 }
 exports.mediaUpload = (0, https_1.onRequest)({
     region: "asia-south1",
+    minInstances: 0,
     secrets: [r2AccountId, r2AccessKeyId, r2SecretAccessKey],
     timeoutSeconds: 60,
 }, async (request, response) => {

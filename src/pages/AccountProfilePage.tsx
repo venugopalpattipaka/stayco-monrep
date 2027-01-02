@@ -41,6 +41,9 @@ export function AccountProfilePage() {
   const initialDisplayName = profileData?.displayName ?? user?.displayName ?? "";
   const [name, setName] = useState(initialDisplayName === "Guest" ? "" : initialDisplayName);
   const [guestRecordId, setGuestRecordId] = useState(profileData?.guestRecordId ?? "");
+  const [hostRecordId, setHostRecordId] = useState(
+    profileData?.hostRecordId ?? profileData?.ownerRecordId ?? "",
+  );
   const [staffRecordId, setStaffRecordId] = useState(profileData?.staffRecordId ?? "");
   const [dateOfBirth, setDateOfBirth] = useState(profileData?.dateOfBirth ?? "");
   const [mobileNumber, setMobileNumber] = useState(
@@ -84,6 +87,7 @@ export function AccountProfilePage() {
     if (!profileData || hydratedProfileRef.current) return;
     hydratedProfileRef.current = true;
     setGuestRecordId(profileData.guestRecordId ?? "");
+    setHostRecordId(profileData.hostRecordId ?? profileData.ownerRecordId ?? "");
     setStaffRecordId(profileData.staffRecordId ?? "");
     const displayName = profileData.displayName ?? user?.displayName ?? "";
     if (displayName && displayName !== "Guest") setName((prev) => prev || displayName);
@@ -103,21 +107,26 @@ export function AccountProfilePage() {
   }, [profileData, user?.displayName, user?.phoneNumber]);
 
   useEffect(() => {
-    if (!user || profileData) return;
+    if (!user) return;
+    const isHostRole = roles.includes("owner");
+    if (profileData && (!isHostRole || hostRecordId)) return;
     void getProfileDetails()
       .then((profile) => {
         setGuestRecordId(profile.guestRecordId ?? "");
+        setHostRecordId(profile.hostRecordId ?? profile.ownerRecordId ?? "");
         setStaffRecordId(profile.staffRecordId ?? "");
-        const displayName = profile.displayName ?? user.displayName ?? "";
-        setName(displayName === "Guest" ? "" : displayName);
-        setDateOfBirth(profile.dateOfBirth ?? "");
-        setMobileNumber(profile.mobileNumber ?? user.phoneNumber ?? "");
-        setAlternateMobileNumber(profile.alternateMobileNumber ?? "");
-        setPreferredContactMethod(profile.preferredContactMethod ?? "email");
-        setInterests(profile.interests ?? []);
+        if (!profileData) {
+          const displayName = profile.displayName ?? user.displayName ?? "";
+          setName(displayName === "Guest" ? "" : displayName);
+          setDateOfBirth(profile.dateOfBirth ?? "");
+          setMobileNumber(profile.mobileNumber ?? user.phoneNumber ?? "");
+          setAlternateMobileNumber(profile.alternateMobileNumber ?? "");
+          setPreferredContactMethod(profile.preferredContactMethod ?? "email");
+          setInterests(profile.interests ?? []);
+        }
       })
       .catch(() => undefined);
-  }, [profileData, user]);
+  }, [profileData, user, roles, hostRecordId]);
   if (!user) return null;
   return (
     <AccountShell title="Profile">
@@ -130,11 +139,36 @@ export function AccountProfilePage() {
           codes, and stay updates.
         </div>
       ) : null}
-      {isStaffRole(roles[0]) && staffRecordId ? (
-        <p className="mb-4 text-sm font-semibold">Staff ID: {staffRecordId}</p>
-      ) : guestRecordId ? (
-        <p className="mb-4 text-sm font-semibold">Guest ID: {guestRecordId}</p>
-      ) : null}
+      {(() => {
+        const isStaff = roles.some(isStaffRole);
+        const isHost = roles.includes("owner");
+        const badges: Array<{ label: string; value: string }> = [];
+        if (isStaff && staffRecordId) {
+          badges.push({ label: "Staff ID", value: staffRecordId });
+        }
+        if (isHost && hostRecordId) {
+          badges.push({ label: "Host ID", value: hostRecordId });
+        }
+        if (!isStaff && !isHost && guestRecordId) {
+          badges.push({ label: "Guest ID", value: guestRecordId });
+        } else if (isHost && !hostRecordId && guestRecordId) {
+          badges.push({ label: "Guest ID", value: guestRecordId });
+        }
+        if (!badges.length) return null;
+        return (
+          <div className="mb-4 flex flex-wrap items-center gap-2">
+            {badges.map((badge) => (
+              <p
+                key={badge.label}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm font-semibold text-[var(--color-navy)]"
+              >
+                <span>{badge.label}:</span>
+                <span className="font-mono">{badge.value}</span>
+              </p>
+            ))}
+          </div>
+        );
+      })()}
       {!profileComplete ? <ProfileWelcome userId={user.uid} /> : null}
       <form
         className="space-y-4"

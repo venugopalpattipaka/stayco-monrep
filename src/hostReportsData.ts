@@ -9,7 +9,12 @@ export type LiveHostBooking = {
   property: string;
   dates: string;
   checkInIso: string;
+  checkOutIso: string;
   status: "Paid" | "Pending" | "Inactive";
+  bookingStatus: string;
+  paymentStatus: string;
+  payoutStatus: string;
+  settlementReference?: string;
   gross: number;
   gst: number;
   commission: number;
@@ -116,6 +121,64 @@ const mapBooking = (
         "",
     ).trim() || "StayCo Guest";
 
+  const checkOutRaw = data.checkOut ?? data.endDate ?? data.departureDate;
+  const checkOutIso = typeof checkOutRaw === "string" ? checkOutRaw : "";
+  const todayIst = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(
+    new Date(),
+  );
+  const normalizedPaymentStatus =
+    paymentStatus === "paid" || paymentStatus === "captured"
+      ? "paid_to_stayco"
+      : paymentStatus === "failed"
+        ? "failed"
+        : paymentStatus === "refund_pending"
+          ? "refund_pending"
+          : paymentStatus === "refunded"
+            ? "refunded"
+            : paymentStatus === "partially_refunded"
+              ? "partially_refunded"
+              : "pending";
+  const settlement = String(data.settlementStatus ?? "").toLowerCase();
+  const settlementReference =
+    typeof data.settlementReference === "string" ? data.settlementReference : "";
+  const resolvedPayoutStatus =
+    settlement === "paid" && settlementReference
+      ? "paid_to_host"
+      : settlement === "processing"
+        ? "payout_processing"
+        : settlement === "failed"
+          ? "payout_failed"
+          : settlement === "reversed"
+            ? "payout_reversed"
+            : isInactive || normalizedPaymentStatus !== "paid_to_stayco"
+              ? "not_applicable"
+              : !checkOutIso || checkOutIso > todayIst
+                ? "held"
+                : "payout_pending";
+
+  const checkInDate = typeof startRaw === "string" ? new Date(`${startRaw}T00:00:00`) : null;
+  const checkOutDate = checkOutIso ? new Date(`${checkOutIso}T00:00:00`) : null;
+  const nights =
+    checkInDate &&
+    checkOutDate &&
+    !Number.isNaN(checkInDate.getTime()) &&
+    !Number.isNaN(checkOutDate.getTime())
+      ? Math.max(1, Math.round((checkOutDate.getTime() - checkInDate.getTime()) / 86400000))
+      : 1;
+  const perNight = gross / nights;
+  const gstRate =
+    Number(data.gstPercent) > 0 ? Number(data.gstPercent) : perNight > 7500 ? 18 : gross > 0 ? 5 : 0;
+  const effectiveGst =
+    gst > 0
+      ? gst
+      : gross > 0 && gstRate > 0
+        ? Math.round(gross * (gstRate / (100 + gstRate)) * 100) / 100
+        : 0;
+  const ownerNetPayout = Math.max(
+    0,
+    Math.round((gross - effectiveGst - commission) * 100) / 100,
+  );
+
   return {
     id,
     bookingReference: String(data.bookingReference ?? data.reference ?? id),
@@ -123,11 +186,16 @@ const mapBooking = (
     property: resolvedProperty,
     dates: `${start} — ${end}`,
     checkInIso: typeof startRaw === "string" ? startRaw : "",
+    checkOutIso,
     status: isInactive ? "Inactive" : isPaid ? "Paid" : "Pending",
+    bookingStatus,
+    paymentStatus: normalizedPaymentStatus,
+    payoutStatus: resolvedPayoutStatus,
+    settlementReference,
     gross,
-    gst,
+    gst: effectiveGst,
     commission,
-    payout: Math.max(0, gross - commission),
+    payout: ownerNetPayout,
   };
 };
 

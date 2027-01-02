@@ -141,9 +141,8 @@ function UnitThumbnail({
             setLoaded(true);
           }
         }}
-        className={`h-full w-full object-cover transition-all duration-300 group-hover/img:scale-105 ${
-          loaded ? "opacity-100" : "opacity-0"
-        }`}
+        className={`h-full w-full object-cover transition-all duration-300 group-hover/img:scale-105 ${loaded ? "opacity-100" : "opacity-0"
+          }`}
       />
     </>
   );
@@ -495,114 +494,114 @@ export default function IndividualUnitPicker({
 
   const rows = showLiveRows
     ? (() => {
-        type LiveUnitGroup = {
-          firstUnit: AvailableUnit;
-          availableUnitIds: string[];
-          count: number;
-        };
-        const liveUnitGroups: LiveUnitGroup[] = [];
-        const groupByName = new Map<string, LiveUnitGroup>();
+      type LiveUnitGroup = {
+        firstUnit: AvailableUnit;
+        availableUnitIds: string[];
+        count: number;
+      };
+      const liveUnitGroups: LiveUnitGroup[] = [];
+      const groupByName = new Map<string, LiveUnitGroup>();
 
-        for (const unit of units ?? []) {
-          if (!unit.available) continue;
-          const existing = groupByName.get(unit.unitName);
-          if (!existing) {
-            const group: LiveUnitGroup = {
-              firstUnit: unit,
-              availableUnitIds: [unit.unitId],
-              count: 1,
-            };
-            groupByName.set(unit.unitName, group);
-            liveUnitGroups.push(group);
-          } else {
-            existing.availableUnitIds.push(unit.unitId);
-            existing.count += 1;
-          }
+      for (const unit of units ?? []) {
+        if (!unit.available) continue;
+        const existing = groupByName.get(unit.unitName);
+        if (!existing) {
+          const group: LiveUnitGroup = {
+            firstUnit: unit,
+            availableUnitIds: [unit.unitId],
+            count: 1,
+          };
+          groupByName.set(unit.unitName, group);
+          liveUnitGroups.push(group);
+        } else {
+          existing.availableUnitIds.push(unit.unitId);
+          existing.count += 1;
         }
+      }
 
-        return liveUnitGroups
-          .filter(({ firstUnit }) => {
-            const candidate = guestVisibleUnits.find((c) => c.name === firstUnit.unitName);
-            return (candidate?.maxGuests ?? guests) >= guests;
-          })
-          .map(({ firstUnit, availableUnitIds, count }, index) => {
-            const guestItem = guestVisibleUnits.find((c) => c.name === firstUnit.unitName);
-            const catalogueItem = catalogue.find((c) => c.name === firstUnit.unitName);
-            const catalogueQty = availableQuantity(catalogueItem?.quantity);
-            const guestQty = availableQuantity(guestItem?.quantity);
-            const dynamicQty = Math.max(1, count, catalogueQty, guestQty);
-            const baseUnitRate = guestItem?.pricePerNight ?? firstUnit.totalAmount;
-            const stayTotal = validDates
-              ? Number(firstUnit.quote?.accommodation ?? unitStayAccommodation(baseUnitRate))
-              : Math.round(baseUnitRate);
-            const avgNightlyPrice = validDates
-              ? Math.round(stayTotal / Math.max(1, stayDates.length))
-              : Math.round(baseUnitRate);
-            const weekendNightlyPrice = Math.round(
-              baseUnitRate * (1 + normalizedWeekendPremium / 100),
-            );
-
-            return {
-              id: firstUnit.unitId,
-              availableUnitIds,
-              selectionKey: `${firstUnit.unitId}:${index}`,
-              name: firstUnit.unitName,
-              images: guestItem?.images?.length
-                ? guestItem.images
-                : !catalogueLoading && fallbackImage
-                  ? [fallbackImage]
-                  : (guestItem?.images ?? (fallbackImage ? [fallbackImage] : [])),
-              basePrice: Math.round(baseUnitRate),
-              weekendPrice: weekendNightlyPrice,
-              price: avgNightlyPrice,
-              stayTotal,
-              capacity: guestItem?.maxGuests ?? guests,
-              terms: `${firstUnit.cancellationPolicy.name} cancellation`,
-              available: true,
-              quantity: dynamicQty,
-              bedrooms: guestItem?.bedrooms,
-              bathrooms: guestItem?.bathrooms,
-            };
-          })
-          .sort(
-            (left, right) =>
-              Number(guestVisibleUnits.find((unit) => unit.name === right.name)?.bedrooms ?? 0) -
-                Number(guestVisibleUnits.find((unit) => unit.name === left.name)?.bedrooms ?? 0) ||
-              left.name.localeCompare(right.name),
+      return liveUnitGroups
+        .filter(({ firstUnit }) => {
+          const candidate = guestVisibleUnits.find((c) => c.name === firstUnit.unitName);
+          return (candidate?.maxGuests ?? guests) >= guests;
+        })
+        .map(({ firstUnit, availableUnitIds, count }, index) => {
+          const guestItem = guestVisibleUnits.find((c) => c.name === firstUnit.unitName);
+          const catalogueItem = catalogue.find((c) => c.name === firstUnit.unitName);
+          const catalogueQty = availableQuantity(catalogueItem?.quantity);
+          const guestQty = availableQuantity(guestItem?.quantity);
+          const dynamicQty = Math.max(1, count, catalogueQty, guestQty);
+          const baseUnitRate = guestItem?.pricePerNight ?? firstUnit.totalAmount;
+          const stayTotal = validDates
+            ? Number(firstUnit.quote?.accommodation ?? unitStayAccommodation(baseUnitRate))
+            : Math.round(baseUnitRate);
+          const avgNightlyPrice = validDates
+            ? Math.round(stayTotal / Math.max(1, stayDates.length))
+            : Math.round(baseUnitRate);
+          const weekendNightlyPrice = Math.round(
+            baseUnitRate * (1 + normalizedWeekendPremium / 100),
           );
-      })()
+
+          return {
+            id: firstUnit.unitId,
+            availableUnitIds,
+            selectionKey: `${firstUnit.unitId}:${index}`,
+            name: firstUnit.unitName,
+            images: guestItem?.images?.length
+              ? guestItem.images
+              : !catalogueLoading && fallbackImage
+                ? [fallbackImage]
+                : (guestItem?.images ?? (fallbackImage ? [fallbackImage] : [])),
+            basePrice: Math.round(baseUnitRate),
+            weekendPrice: weekendNightlyPrice,
+            price: avgNightlyPrice,
+            stayTotal,
+            capacity: guestItem?.maxGuests ?? guests,
+            terms: `${firstUnit.cancellationPolicy.name} cancellation`,
+            available: true,
+            quantity: dynamicQty,
+            bedrooms: guestItem?.bedrooms,
+            bathrooms: guestItem?.bathrooms,
+          };
+        })
+        .sort(
+          (left, right) =>
+            Number(guestVisibleUnits.find((unit) => unit.name === right.name)?.bedrooms ?? 0) -
+            Number(guestVisibleUnits.find((unit) => unit.name === left.name)?.bedrooms ?? 0) ||
+            left.name.localeCompare(right.name),
+        );
+    })()
     : matching.map((unit, index) => {
-        const catalogueQuantity = availableQuantity(
-          catalogue.find((item) => item.name === unit.name)?.quantity,
-        );
-        const submittedQuantity = availableQuantity("quantity" in unit ? unit.quantity : undefined);
-        const stayTotal = validDates
-          ? unitStayAccommodation(unit.pricePerNight)
-          : Math.round(unit.pricePerNight);
-        const avgNightlyPrice = validDates
-          ? Math.round(stayTotal / Math.max(1, stayDates.length))
-          : Math.round(unit.pricePerNight);
-        const weekendNightlyPrice = Math.round(
-          unit.pricePerNight * (1 + normalizedWeekendPremium / 100),
-        );
-        return {
-          id: unit.name,
-          availableUnitIds: [] as string[],
-          selectionKey: `${unit.name}:${index}`,
-          name: unit.name,
-          images: unit.images?.length ? unit.images : fallbackImage ? [fallbackImage] : [],
-          basePrice: Math.round(unit.pricePerNight),
-          weekendPrice: weekendNightlyPrice,
-          price: avgNightlyPrice,
-          stayTotal,
-          capacity: unit.maxGuests,
-          bedrooms: unit.bedrooms,
-          bathrooms: unit.bathrooms,
-          terms: "Check availability for cancellation terms",
-          available: false,
-          quantity: Math.max(1, catalogueQuantity, submittedQuantity),
-        };
-      });
+      const catalogueQuantity = availableQuantity(
+        catalogue.find((item) => item.name === unit.name)?.quantity,
+      );
+      const submittedQuantity = availableQuantity("quantity" in unit ? unit.quantity : undefined);
+      const stayTotal = validDates
+        ? unitStayAccommodation(unit.pricePerNight)
+        : Math.round(unit.pricePerNight);
+      const avgNightlyPrice = validDates
+        ? Math.round(stayTotal / Math.max(1, stayDates.length))
+        : Math.round(unit.pricePerNight);
+      const weekendNightlyPrice = Math.round(
+        unit.pricePerNight * (1 + normalizedWeekendPremium / 100),
+      );
+      return {
+        id: unit.name,
+        availableUnitIds: [] as string[],
+        selectionKey: `${unit.name}:${index}`,
+        name: unit.name,
+        images: unit.images?.length ? unit.images : fallbackImage ? [fallbackImage] : [],
+        basePrice: Math.round(unit.pricePerNight),
+        weekendPrice: weekendNightlyPrice,
+        price: avgNightlyPrice,
+        stayTotal,
+        capacity: unit.maxGuests,
+        bedrooms: unit.bedrooms,
+        bathrooms: unit.bathrooms,
+        terms: "Check availability for cancellation terms",
+        available: false,
+        quantity: Math.max(1, catalogueQuantity, submittedQuantity),
+      };
+    });
 
   const [page, setPage] = useState(1);
   const pageSize = 5;
@@ -855,11 +854,11 @@ export default function IndividualUnitPicker({
       (!unit.available && matches.length === 1 ? matches[0] : undefined);
     setDetail(
       saved ??
-        projectUnitDetails({
-          name: unit.name,
-          bedrooms: unit.bedrooms,
-          bathrooms: unit.bathrooms,
-        }),
+      projectUnitDetails({
+        name: unit.name,
+        bedrooms: unit.bedrooms,
+        bathrooms: unit.bathrooms,
+      }),
     );
   }
 
@@ -1054,158 +1053,156 @@ export default function IndividualUnitPicker({
         <div className="space-y-3">
           {busy && units === null && liveRows && rows.length === 0
             ? [1, 2].map((idx) => (
-                <div
-                  key={`native-skel-${idx}`}
-                  className="animate-pulse rounded-2xl border border-slate-200 bg-white p-3"
-                >
-                  <div className="flex gap-3">
-                    <div className="h-20 w-20 shrink-0 rounded-xl bg-slate-200" />
-                    <div className="flex-1 space-y-2">
-                      <div className="h-4 w-36 rounded bg-slate-200" />
-                      <div className="h-3 w-24 rounded bg-slate-100" />
-                    </div>
+              <div
+                key={`native-skel-${idx}`}
+                className="animate-pulse rounded-2xl border border-slate-200 bg-white p-3"
+              >
+                <div className="flex gap-3">
+                  <div className="h-20 w-20 shrink-0 rounded-xl bg-slate-200" />
+                  <div className="flex-1 space-y-2">
+                    <div className="h-4 w-36 rounded bg-slate-200" />
+                    <div className="h-3 w-24 rounded bg-slate-100" />
                   </div>
                 </div>
-              ))
+              </div>
+            ))
             : paginatedRows.map((unit, idx) => {
-                const qty = selectedQuantities[unit.selectionKey] ?? 0;
-                const isSelected = qty > 0;
-                const unitPolicy = formatUnitPolicy(cancellationPolicy, unit.terms);
+              const qty = selectedQuantities[unit.selectionKey] ?? 0;
+              const isSelected = qty > 0;
+              const unitPolicy = formatUnitPolicy(cancellationPolicy, unit.terms);
 
-                return (
-                  <article
-                    key={unit.selectionKey}
-                    className={`overflow-hidden rounded-2xl border transition ${
-                      isSelected
-                        ? "border-[#1b2e4b] bg-blue-50/30 shadow-xs"
-                        : "border-slate-200/90 bg-white"
+              return (
+                <article
+                  key={unit.selectionKey}
+                  className={`overflow-hidden rounded-2xl border transition ${isSelected
+                    ? "border-[#1b2e4b] bg-blue-50/30 shadow-xs"
+                    : "border-slate-200/90 bg-white"
                     }`}
-                  >
-                    <div className="flex gap-3 p-3">
-                      <button
-                        type="button"
-                        aria-label={`View details for ${unit.name}`}
-                        onClick={() => openUnitModal(unit)}
-                        className="group/img relative h-20 w-20 shrink-0 overflow-hidden rounded-xl bg-slate-100"
-                      >
-                        <UnitThumbnail
-                          src={unit.images[0]}
-                          alt={`${unit.name} thumbnail`}
-                          priority={idx < 2}
-                          placeholderText="Photo"
-                        />
-                        <span className="absolute bottom-1 right-1 rounded bg-black/60 px-1.5 py-0.5 text-[9px] font-semibold text-white">
-                          Info
-                        </span>
-                      </button>
+                >
+                  <div className="flex gap-3 p-3">
+                    <button
+                      type="button"
+                      aria-label={`View details for ${unit.name}`}
+                      onClick={() => openUnitModal(unit)}
+                      className="group/img relative h-20 w-20 shrink-0 overflow-hidden rounded-xl bg-slate-100"
+                    >
+                      <UnitThumbnail
+                        src={unit.images[0]}
+                        alt={`${unit.name} thumbnail`}
+                        priority={idx < 2}
+                        placeholderText="Photo"
+                      />
+                      <span className="absolute bottom-1 right-1 rounded bg-black/60 px-1.5 py-0.5 text-[9px] font-semibold text-white">
+                        Info
+                      </span>
+                    </button>
 
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-start justify-between gap-2">
-                          <button
-                            type="button"
-                            onClick={() => openUnitModal(unit)}
-                            className="line-clamp-1 text-left text-sm font-extrabold text-slate-900"
-                          >
-                            {unit.name}
-                          </button>
-                          {unit.quantity > 0 && unit.quantity <= 2 ? (
-                            <span className="shrink-0 rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700">
-                              {unit.quantity} left
-                            </span>
-                          ) : null}
-                        </div>
-
-                        <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] font-medium text-slate-500">
-                          {unit.bedrooms !== undefined ? <span>{unit.bedrooms} bed</span> : null}
-                          {unit.bathrooms !== undefined ? (
-                            <span>· {unit.bathrooms} bath</span>
-                          ) : null}
-                          <span>· Sleeps {unit.capacity}</span>
-                        </div>
-
-                        <div className="mt-1.5 flex items-center gap-2">
-                          <span
-                            className={`inline-flex items-center gap-1 text-[10px] font-semibold ${
-                              unitPolicy.tone === "emerald" ? "text-emerald-700" : "text-slate-600"
-                            }`}
-                          >
-                            <ShieldCheck className="h-3 w-3 shrink-0" />
-                            {unitPolicy.label}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => openUnitModal(unit)}
-                            className="ml-auto text-[11px] font-bold text-[#1b2e4b] underline"
-                          >
-                            Details
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Sleek Compact Price + One-Tap Stepper Row */}
-                    <div className="flex items-center justify-between gap-3 border-t border-slate-100 bg-slate-50/70 px-3 py-2.5">
-                      <div>
-                        <div className="flex flex-wrap items-baseline gap-1">
-                          <span className="text-base font-extrabold text-[var(--color-navy)]">
-                            {formatINR(unit.price)}
-                          </span>
-                          <span className="text-[11px] text-slate-500">
-                            {isMixedWeekdayWeekend ? "avg / night" : "/ night"}
-                          </span>
-                          {hasWeekendRateApplied ? (
-                            <span className="rounded-full bg-amber-50 border border-amber-200/80 px-1.5 py-0.5 text-[9px] font-bold text-amber-800">
-                              Weekend +{normalizedWeekendPremium}%
-                            </span>
-                          ) : null}
-                        </div>
-                        <p className="text-[10px] text-slate-500">
-                          {validDates
-                            ? `${formatINR(unit.stayTotal)} for ${previewNights} ${previewNights === 1 ? "night" : "nights"} · Excl. GST`
-                            : normalizedWeekendPremium > 0
-                              ? `Weekday rate · Sat–Sun +${normalizedWeekendPremium}%`
-                              : `${unit.quantity} ${unit.quantity === 1 ? "unit" : "units"} available`}
-                        </p>
-                      </div>
-
-                      {qty === 0 ? (
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-start justify-between gap-2">
                         <button
                           type="button"
-                          disabled={(busy && !showLiveRows) || unit.quantity < 1}
-                          onClick={() => updateUnitQty(unit, 1)}
-                          className="inline-flex min-h-[38px] items-center gap-1 rounded-xl bg-[#1b2e4b] px-4 text-xs font-bold text-white shadow-xs transition active:scale-95 disabled:opacity-50"
+                          onClick={() => openUnitModal(unit)}
+                          className="line-clamp-1 text-left text-sm font-extrabold text-slate-900"
+                        >
+                          {unit.name}
+                        </button>
+                        {unit.quantity > 0 && unit.quantity <= 2 ? (
+                          <span className="shrink-0 rounded-full bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700">
+                            {unit.quantity} left
+                          </span>
+                        ) : null}
+                      </div>
+
+                      <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] font-medium text-slate-500">
+                        {unit.bedrooms !== undefined ? <span>{unit.bedrooms} bed</span> : null}
+                        {unit.bathrooms !== undefined ? (
+                          <span>· {unit.bathrooms} bath</span>
+                        ) : null}
+                        <span>· Sleeps {unit.capacity}</span>
+                      </div>
+
+                      <div className="mt-1.5 flex items-center gap-2">
+                        <span
+                          className={`inline-flex items-center gap-1 text-[10px] font-semibold ${unitPolicy.tone === "emerald" ? "text-emerald-700" : "text-slate-600"
+                            }`}
+                        >
+                          <ShieldCheck className="h-3 w-3 shrink-0" />
+                          {unitPolicy.label}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => openUnitModal(unit)}
+                          className="ml-auto text-[11px] font-bold text-[#1b2e4b] underline"
+                        >
+                          Details
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Sleek Compact Price + One-Tap Stepper Row */}
+                  <div className="flex items-center justify-between gap-3 border-t border-slate-100 bg-slate-50/70 px-3 py-2.5">
+                    <div>
+                      <div className="flex flex-wrap items-baseline gap-1">
+                        <span className="text-base font-extrabold text-[var(--color-navy)]">
+                          {formatINR(unit.price)}
+                        </span>
+                        <span className="text-[11px] text-slate-500">
+                          {isMixedWeekdayWeekend ? "avg / night" : "/ night"}
+                        </span>
+                        {hasWeekendRateApplied ? (
+                          <span className="rounded-full bg-amber-50 border border-amber-200/80 px-1.5 py-0.5 text-[9px] font-bold text-amber-800">
+                            Weekend +{normalizedWeekendPremium}%
+                          </span>
+                        ) : null}
+                      </div>
+                      <p className="text-[10px] text-slate-500">
+                        {validDates
+                          ? `${formatINR(unit.stayTotal)} for ${previewNights} ${previewNights === 1 ? "night" : "nights"} · Excl. GST`
+                          : normalizedWeekendPremium > 0
+                            ? `Weekday rate · Sat–Sun +${normalizedWeekendPremium}%`
+                            : `${unit.quantity} ${unit.quantity === 1 ? "unit" : "units"} available`}
+                      </p>
+                    </div>
+
+                    {qty === 0 ? (
+                      <button
+                        type="button"
+                        disabled={(busy && !showLiveRows) || unit.quantity < 1}
+                        onClick={() => updateUnitQty(unit, 1)}
+                        className="inline-flex min-h-[38px] items-center gap-1 rounded-xl bg-[#1b2e4b] px-4 text-xs font-bold text-white shadow-xs transition active:scale-95 disabled:opacity-50"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        <span>Select</span>
+                      </button>
+                    ) : (
+                      <div className="inline-flex items-center gap-2 rounded-xl border border-[#1b2e4b]/20 bg-white px-1.5 py-1 shadow-2xs">
+                        <button
+                          type="button"
+                          aria-label={`Decrease ${unit.name}`}
+                          onClick={() => updateUnitQty(unit, qty - 1)}
+                          className="grid h-7 w-7 place-items-center rounded-lg bg-slate-100 text-slate-800 active:bg-slate-200"
+                        >
+                          <Minus className="h-3.5 w-3.5" />
+                        </button>
+                        <span className="min-w-[20px] text-center text-xs font-extrabold text-[#1b2e4b]">
+                          {qty}
+                        </span>
+                        <button
+                          type="button"
+                          aria-label={`Increase ${unit.name}`}
+                          disabled={qty >= unit.quantity}
+                          onClick={() => updateUnitQty(unit, qty + 1)}
+                          className="grid h-7 w-7 place-items-center rounded-lg bg-[#1b2e4b] text-white active:opacity-90 disabled:opacity-35"
                         >
                           <Plus className="h-3.5 w-3.5" />
-                          <span>Select</span>
                         </button>
-                      ) : (
-                        <div className="inline-flex items-center gap-2 rounded-xl border border-[#1b2e4b]/20 bg-white px-1.5 py-1 shadow-2xs">
-                          <button
-                            type="button"
-                            aria-label={`Decrease ${unit.name}`}
-                            onClick={() => updateUnitQty(unit, qty - 1)}
-                            className="grid h-7 w-7 place-items-center rounded-lg bg-slate-100 text-slate-800 active:bg-slate-200"
-                          >
-                            <Minus className="h-3.5 w-3.5" />
-                          </button>
-                          <span className="min-w-[20px] text-center text-xs font-extrabold text-[#1b2e4b]">
-                            {qty}
-                          </span>
-                          <button
-                            type="button"
-                            aria-label={`Increase ${unit.name}`}
-                            disabled={qty >= unit.quantity}
-                            onClick={() => updateUnitQty(unit, qty + 1)}
-                            className="grid h-7 w-7 place-items-center rounded-lg bg-[#1b2e4b] text-white active:opacity-90 disabled:opacity-35"
-                          >
-                            <Plus className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  </article>
-                );
-              })}
+                      </div>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
 
           {totalPages > 1 && (
             <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
@@ -1245,158 +1242,155 @@ export default function IndividualUnitPicker({
             <div className="space-y-4">
               {busy && units === null && liveRows && rows.length === 0
                 ? [1, 2].map((idx) => (
-                    <div
-                      key={`skeleton-${idx}`}
-                      className="animate-pulse rounded-2xl border border-slate-200 bg-white p-4 sm:p-5"
-                    >
-                      <div className="flex flex-col md:flex-row gap-4 sm:gap-5">
-                        <div className="flex flex-1 flex-col sm:flex-row gap-4">
-                          <div className="h-40 sm:h-32 w-full sm:w-44 shrink-0 rounded-xl bg-slate-200" />
-                          <div className="flex-1 space-y-3 py-1">
-                            <div className="h-5 w-44 rounded bg-slate-200" />
-                            <div className="flex gap-2">
-                              <div className="h-6 w-24 rounded-lg bg-slate-100" />
-                              <div className="h-6 w-24 rounded-lg bg-slate-100" />
-                              <div className="h-6 w-28 rounded-lg bg-slate-100" />
-                            </div>
-                            <div className="h-4 w-48 rounded bg-slate-100" />
+                  <div
+                    key={`skeleton-${idx}`}
+                    className="animate-pulse rounded-2xl border border-slate-200 bg-white p-4 sm:p-5"
+                  >
+                    <div className="flex flex-col md:flex-row gap-4 sm:gap-5">
+                      <div className="flex flex-1 flex-col sm:flex-row gap-4">
+                        <div className="h-40 sm:h-32 w-full sm:w-44 shrink-0 rounded-xl bg-slate-200" />
+                        <div className="flex-1 space-y-3 py-1">
+                          <div className="h-5 w-44 rounded bg-slate-200" />
+                          <div className="flex gap-2">
+                            <div className="h-6 w-24 rounded-lg bg-slate-100" />
+                            <div className="h-6 w-24 rounded-lg bg-slate-100" />
+                            <div className="h-6 w-28 rounded-lg bg-slate-100" />
                           </div>
-                        </div>
-                        <div className="w-full md:w-[205px] shrink-0 space-y-3 md:border-l md:border-slate-100 md:pl-5">
-                          <div className="h-7 w-28 rounded bg-slate-200 md:ml-auto" />
-                          <div className="h-10 w-32 rounded-xl bg-slate-200 md:ml-auto" />
+                          <div className="h-4 w-48 rounded bg-slate-100" />
                         </div>
                       </div>
+                      <div className="w-full md:w-[205px] shrink-0 space-y-3 md:border-l md:border-slate-100 md:pl-5">
+                        <div className="h-7 w-28 rounded bg-slate-200 md:ml-auto" />
+                        <div className="h-10 w-32 rounded-xl bg-slate-200 md:ml-auto" />
+                      </div>
                     </div>
-                  ))
+                  </div>
+                ))
                 : paginatedRows.map((unit, idx) => {
-                    const qty = selectedQuantities[unit.selectionKey] ?? 0;
-                    const isSelected = qty > 0;
-                    const unitPolicy = formatUnitPolicy(cancellationPolicy, unit.terms);
+                  const qty = selectedQuantities[unit.selectionKey] ?? 0;
+                  const isSelected = qty > 0;
+                  const unitPolicy = formatUnitPolicy(cancellationPolicy, unit.terms);
 
-                    return (
-                      <article
-                        key={unit.selectionKey}
-                        className={`rounded-2xl border p-4 sm:p-5 transition-all duration-150 ${
-                          isSelected
-                            ? "border-[#1b2e4b] bg-[#1b2e4b]/[0.025] ring-1 ring-[#1b2e4b] shadow-sm"
-                            : "border-slate-200/90 bg-white hover:border-slate-300 shadow-2xs"
+                  return (
+                    <article
+                      key={unit.selectionKey}
+                      className={`rounded-2xl border p-4 sm:p-5 transition-all duration-150 ${isSelected
+                        ? "border-[#1b2e4b] bg-[#1b2e4b]/[0.025] ring-1 ring-[#1b2e4b] shadow-sm"
+                        : "border-slate-200/90 bg-white hover:border-slate-300 shadow-2xs"
                         }`}
-                      >
-                        <div className="flex flex-col md:flex-row md:items-stretch gap-4 sm:gap-5">
-                          {/* Left Media + Details Zone */}
-                          <div className="flex flex-1 min-w-0 flex-col sm:flex-row gap-4">
-                            <button
-                              type="button"
-                              aria-label={`View details for ${unit.name}`}
-                              onClick={() => openUnitModal(unit)}
-                              className="group/img relative h-44 sm:h-32 w-full sm:w-44 shrink-0 overflow-hidden rounded-xl border border-slate-200/80 bg-slate-100 outline-none transition focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
-                            >
-                              <UnitThumbnail
-                                src={unit.images[0]}
-                                alt={`${unit.name} thumbnail`}
-                                priority={idx < 2}
-                                placeholderText="Unit photo"
-                              />
-                              <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-lg bg-slate-900/75 px-2 py-0.5 text-[10px] font-semibold text-white backdrop-blur-xs">
-                                <Eye className="h-3 w-3" />
-                                <span>Photos</span>
-                              </span>
-                            </button>
+                    >
+                      <div className="flex flex-col md:flex-row md:items-stretch gap-4 sm:gap-5">
+                        {/* Left Media + Details Zone */}
+                        <div className="flex flex-1 min-w-0 flex-col sm:flex-row gap-4">
+                          <button
+                            type="button"
+                            aria-label={`View details for ${unit.name}`}
+                            onClick={() => openUnitModal(unit)}
+                            className="group/img relative h-44 sm:h-32 w-full sm:w-44 shrink-0 overflow-hidden rounded-xl border border-slate-200/80 bg-slate-100 outline-none transition focus-visible:ring-2 focus-visible:ring-[#1b2e4b]"
+                          >
+                            <UnitThumbnail
+                              src={unit.images[0]}
+                              alt={`${unit.name} thumbnail`}
+                              priority={idx < 2}
+                              placeholderText="Unit photo"
+                            />
+                            <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-lg bg-slate-900/75 px-2 py-0.5 text-[10px] font-semibold text-white backdrop-blur-xs">
+                              <Eye className="h-3 w-3" />
+                              <span>Photos</span>
+                            </span>
+                          </button>
 
-                            <div className="min-w-0 flex-1 flex flex-col justify-between gap-3">
-                              <div>
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <h3 className="min-w-0">
-                                    <button
-                                      type="button"
-                                      onClick={() => openUnitModal(unit)}
-                                      className="text-left text-lg font-bold tracking-tight text-slate-900 transition hover:text-[#1b2e4b] outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded"
-                                    >
-                                      {unit.name}
-                                    </button>
-                                  </h3>
-                                  {unit.quantity > 0 && unit.quantity <= 2 && (
-                                    <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-200/80 bg-rose-50 px-2.5 py-0.5 text-[11px] font-bold text-rose-700">
-                                      <span className="h-1.5 w-1.5 rounded-full bg-rose-600 animate-pulse" />
-                                      <span>Only {unit.quantity} left</span>
-                                    </span>
-                                  )}
-                                </div>
+                          <div className="min-w-0 flex-1 flex flex-col justify-between gap-3">
+                            <div>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <h3 className="min-w-0">
+                                  <button
+                                    type="button"
+                                    onClick={() => openUnitModal(unit)}
+                                    className="text-left text-lg font-bold tracking-tight text-slate-900 transition hover:text-[#1b2e4b] outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded"
+                                  >
+                                    {unit.name}
+                                  </button>
+                                </h3>
+                                {unit.quantity > 0 && unit.quantity <= 2 && (
+                                  <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-200/80 bg-rose-50 px-2.5 py-0.5 text-[11px] font-bold text-rose-700">
+                                    <span className="h-1.5 w-1.5 rounded-full bg-rose-600 animate-pulse" />
+                                    <span>Only {unit.quantity} left</span>
+                                  </span>
+                                )}
+                              </div>
 
-                                {/* Clean Single-Row Spec Pills */}
-                                <div className="mt-2.5 flex flex-wrap items-center gap-2">
-                                  {unit.bedrooms !== undefined && (
-                                    <span className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/80 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700">
-                                      <Bed className="h-3.5 w-3.5 text-slate-500" />
-                                      <span>
-                                        {unit.bedrooms}{" "}
-                                        {unit.bedrooms === 1 ? "Bedroom" : "Bedrooms"}
-                                      </span>
-                                    </span>
-                                  )}
-                                  {unit.bathrooms !== undefined && (
-                                    <span className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/80 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700">
-                                      <Bath className="h-3.5 w-3.5 text-slate-500" />
-                                      <span>
-                                        {unit.bathrooms}{" "}
-                                        {unit.bathrooms === 1 ? "Bathroom" : "Bathrooms"}
-                                      </span>
-                                    </span>
-                                  )}
+                              {/* Clean Single-Row Spec Pills */}
+                              <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                                {unit.bedrooms !== undefined && (
                                   <span className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/80 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700">
-                                    <Users className="h-3.5 w-3.5 text-slate-500" />
+                                    <Bed className="h-3.5 w-3.5 text-slate-500" />
                                     <span>
-                                      Sleeps up to {unit.capacity}{" "}
-                                      {unit.capacity === 1 ? "guest" : "guests"}
+                                      {unit.bedrooms}{" "}
+                                      {unit.bedrooms === 1 ? "Bedroom" : "Bedrooms"}
                                     </span>
                                   </span>
-                                </div>
-                              </div>
-
-                              {/* Honest Policy + Non-Wrapping Details Link */}
-                              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-slate-100 pt-2.5">
-                                <span
-                                  className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-medium ${
-                                    unitPolicy.tone === "emerald"
-                                      ? "border-emerald-200/70 bg-emerald-50/90 text-emerald-800"
-                                      : "border-slate-200/80 bg-slate-50 text-slate-700"
-                                  }`}
-                                >
-                                  <ShieldCheck
-                                    className={`h-3.5 w-3.5 shrink-0 ${
-                                      unitPolicy.tone === "emerald"
-                                        ? "text-emerald-600"
-                                        : "text-slate-500"
-                                    }`}
-                                  />
-                                  <span>{unitPolicy.label}</span>
+                                )}
+                                {unit.bathrooms !== undefined && (
+                                  <span className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/80 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700">
+                                    <Bath className="h-3.5 w-3.5 text-slate-500" />
+                                    <span>
+                                      {unit.bathrooms}{" "}
+                                      {unit.bathrooms === 1 ? "Bathroom" : "Bathrooms"}
+                                    </span>
+                                  </span>
+                                )}
+                                <span className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200/80 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700">
+                                  <Users className="h-3.5 w-3.5 text-slate-500" />
+                                  <span>
+                                    Sleeps up to {unit.capacity}{" "}
+                                    {unit.capacity === 1 ? "guest" : "guests"}
+                                  </span>
                                 </span>
-
-                                <button
-                                  type="button"
-                                  onClick={() => openUnitModal(unit)}
-                                  className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-bold text-[#1b2e4b] hover:underline shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded"
-                                >
-                                  <span>View room details</span>
-                                  <ArrowRight className="h-3.5 w-3.5" />
-                                </button>
                               </div>
                             </div>
-                          </div>
 
-                          {/* Right Price & Quantity Action Panel */}
-                          <div className="flex w-full md:w-[205px] shrink-0 flex-row md:flex-col items-center md:items-end justify-between gap-3 border-t border-slate-100 pt-3.5 md:border-t-0 md:border-l md:border-slate-100 md:pt-0 md:pl-5">
-                            <div className="text-left md:text-right">
-                              <div className="flex items-baseline md:justify-end gap-1">
-                                <span className="text-2xl font-extrabold tracking-tight text-slate-900 tabular-nums">
-                                  {formatINR(unit.price)}
-                                </span>
-                                <span className="text-xs font-medium text-slate-500">
-                                  {isMixedWeekdayWeekend ? "avg / night" : "/ night"}
-                                </span>
-                              </div>
-                              {hasWeekendRateApplied ? (
+                            {/* Honest Policy + Non-Wrapping Details Link */}
+                            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-slate-100 pt-2.5">
+                              <span
+                                className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-medium ${unitPolicy.tone === "emerald"
+                                  ? "border-emerald-200/70 bg-emerald-50/90 text-emerald-800"
+                                  : "border-slate-200/80 bg-slate-50 text-slate-700"
+                                  }`}
+                              >
+                                <ShieldCheck
+                                  className={`h-3.5 w-3.5 shrink-0 ${unitPolicy.tone === "emerald"
+                                    ? "text-emerald-600"
+                                    : "text-slate-500"
+                                    }`}
+                                />
+                                <span>{unitPolicy.label}</span>
+                              </span>
+
+                              <button
+                                type="button"
+                                onClick={() => openUnitModal(unit)}
+                                className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-bold text-[#1b2e4b] hover:underline shrink-0 outline-none focus-visible:ring-2 focus-visible:ring-[#1b2e4b] rounded"
+                              >
+                                <span>View room details</span>
+                                <ArrowRight className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Right Price & Quantity Action Panel */}
+                        <div className="flex w-full md:w-[205px] shrink-0 flex-row md:flex-col items-center md:items-end justify-between gap-3 border-t border-slate-100 pt-3.5 md:border-t-0 md:border-l md:border-slate-100 md:pt-0 md:pl-5">
+                          <div className="text-left md:text-right">
+                            <div className="flex items-baseline md:justify-end gap-1">
+                              <span className="text-2xl font-extrabold tracking-tight text-slate-900 tabular-nums">
+                                {formatINR(unit.price)}
+                              </span>
+                              <span className="text-xs font-medium text-slate-500">
+                                {isMixedWeekdayWeekend ? "avg / night" : "/ night"}
+                              </span>
+                            </div>
+                            {/* {hasWeekendRateApplied ? (
                                 <div className="mt-1 flex flex-col md:items-end gap-0.5">
                                   <span className="inline-flex w-fit items-center rounded-full border border-amber-200/80 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-800">
                                     {isMixedWeekdayWeekend
@@ -1413,101 +1407,99 @@ export default function IndividualUnitPicker({
                                 <p className="mt-0.5 text-[10px] font-medium text-amber-700">
                                   Weekday rate · Sat–Sun +{normalizedWeekendPremium}%
                                 </p>
-                              ) : null}
-                              <p className="mt-0.5 text-[11px] text-slate-500">
-                                {validDates
-                                  ? `${formatINR(unit.stayTotal)} for ${previewNights} ${previewNights === 1 ? "night" : "nights"} · Excl. GST`
-                                  : "GST & taxes calculated at checkout"}
-                              </p>
+                              ) : null} */}
+                            <p className="mt-0.5 text-[11px] text-slate-500">
+                              {validDates
+                                ? `${formatINR(unit.stayTotal)} for ${previewNights} ${previewNights === 1 ? "night" : "nights"} · Excl. GST`
+                                : "GST & taxes calculated at checkout"}
+                            </p>
+                          </div>
+
+                          <div className="flex flex-col items-end gap-1.5">
+                            <div
+                              className={`inline-flex items-center gap-1 rounded-xl border p-1 transition ${isSelected
+                                ? "border-[#1b2e4b] bg-[#1b2e4b]/5"
+                                : "border-slate-200 bg-slate-50/80"
+                                }`}
+                            >
+                              <button
+                                type="button"
+                                aria-label={`Decrease ${unit.name}`}
+                                disabled={qty <= 0 || (busy && !showLiveRows)}
+                                onClick={() => updateUnitQty(unit, qty - 1)}
+                                className="grid h-8 w-8 place-items-center rounded-lg border border-slate-200/80 bg-white text-slate-700 shadow-2xs transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
+                              >
+                                <Minus className="h-3.5 w-3.5" />
+                              </button>
+
+                              <select
+                                aria-label={`Quantity of ${unit.name}`}
+                                value={qty}
+                                disabled={busy && !showLiveRows}
+                                onChange={(event) =>
+                                  updateUnitQty(unit, Number(event.target.value))
+                                }
+                                className={`h-8 min-w-[3.25rem] bg-transparent px-1.5 text-center text-sm font-bold text-slate-900 outline-none ${busy && !showLiveRows
+                                  ? "cursor-not-allowed opacity-50"
+                                  : "cursor-pointer"
+                                  }`}
+                              >
+                                <option value={0}>0</option>
+                                {Array.from(
+                                  { length: Math.max(0, unit.quantity) },
+                                  (_, index) => {
+                                    const count = index + 1;
+                                    const perSelectionPrice = validDates
+                                      ? unit.stayTotal
+                                      : unit.price;
+                                    const priceText = perSelectionPrice
+                                      ? ` (${formatINR(perSelectionPrice * count)})`
+                                      : "";
+                                    return (
+                                      <option key={count} value={count}>
+                                        {count}
+                                        {priceText}
+                                      </option>
+                                    );
+                                  },
+                                )}
+                              </select>
+
+                              <button
+                                type="button"
+                                aria-label={`Increase ${unit.name}`}
+                                disabled={qty >= unit.quantity || (busy && !showLiveRows)}
+                                onClick={() => updateUnitQty(unit, qty + 1)}
+                                className="grid h-8 w-8 place-items-center rounded-lg bg-[#1b2e4b] text-white shadow-2xs transition hover:bg-[#243d64] disabled:cursor-not-allowed disabled:opacity-40"
+                              >
+                                <Plus className="h-3.5 w-3.5" />
+                              </button>
                             </div>
 
-                            <div className="flex flex-col items-end gap-1.5">
-                              <div
-                                className={`inline-flex items-center gap-1 rounded-xl border p-1 transition ${
-                                  isSelected
-                                    ? "border-[#1b2e4b] bg-[#1b2e4b]/5"
-                                    : "border-slate-200 bg-slate-50/80"
-                                }`}
-                              >
-                                <button
-                                  type="button"
-                                  aria-label={`Decrease ${unit.name}`}
-                                  disabled={qty <= 0 || (busy && !showLiveRows)}
-                                  onClick={() => updateUnitQty(unit, qty - 1)}
-                                  className="grid h-8 w-8 place-items-center rounded-lg border border-slate-200/80 bg-white text-slate-700 shadow-2xs transition hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40"
-                                >
-                                  <Minus className="h-3.5 w-3.5" />
-                                </button>
-
-                                <select
-                                  aria-label={`Quantity of ${unit.name}`}
-                                  value={qty}
-                                  disabled={busy && !showLiveRows}
-                                  onChange={(event) =>
-                                    updateUnitQty(unit, Number(event.target.value))
-                                  }
-                                  className={`h-8 min-w-[3.25rem] bg-transparent px-1.5 text-center text-sm font-bold text-slate-900 outline-none ${
-                                    busy && !showLiveRows
-                                      ? "cursor-not-allowed opacity-50"
-                                      : "cursor-pointer"
-                                  }`}
-                                >
-                                  <option value={0}>0</option>
-                                  {Array.from(
-                                    { length: Math.max(0, unit.quantity) },
-                                    (_, index) => {
-                                      const count = index + 1;
-                                      const perSelectionPrice = validDates
-                                        ? unit.stayTotal
-                                        : unit.price;
-                                      const priceText = perSelectionPrice
-                                        ? ` (${formatINR(perSelectionPrice * count)})`
-                                        : "";
-                                      return (
-                                        <option key={count} value={count}>
-                                          {count}
-                                          {priceText}
-                                        </option>
-                                      );
-                                    },
+                            <div className="flex items-center gap-2 text-[11px]">
+                              {busy && !showLiveRows ? (
+                                <span className="inline-flex items-center gap-1 font-medium text-blue-600">
+                                  <span className="h-2 w-2 rounded-full border border-blue-600 border-t-transparent animate-spin" />
+                                  <span>verifying...</span>
+                                </span>
+                              ) : (
+                                <>
+                                  <span className="text-slate-500">of {unit.quantity}</span>
+                                  {isSelected && (
+                                    <span className="inline-flex items-center gap-0.5 rounded-md bg-[#1b2e4b] px-1.5 py-0.5 text-[10px] font-bold text-white">
+                                      <Check className="h-2.5 w-2.5" />
+                                      <span>{qty} selected</span>
+                                    </span>
                                   )}
-                                </select>
-
-                                <button
-                                  type="button"
-                                  aria-label={`Increase ${unit.name}`}
-                                  disabled={qty >= unit.quantity || (busy && !showLiveRows)}
-                                  onClick={() => updateUnitQty(unit, qty + 1)}
-                                  className="grid h-8 w-8 place-items-center rounded-lg bg-[#1b2e4b] text-white shadow-2xs transition hover:bg-[#243d64] disabled:cursor-not-allowed disabled:opacity-40"
-                                >
-                                  <Plus className="h-3.5 w-3.5" />
-                                </button>
-                              </div>
-
-                              <div className="flex items-center gap-2 text-[11px]">
-                                {busy && !showLiveRows ? (
-                                  <span className="inline-flex items-center gap-1 font-medium text-blue-600">
-                                    <span className="h-2 w-2 rounded-full border border-blue-600 border-t-transparent animate-spin" />
-                                    <span>verifying...</span>
-                                  </span>
-                                ) : (
-                                  <>
-                                    <span className="text-slate-500">of {unit.quantity}</span>
-                                    {isSelected && (
-                                      <span className="inline-flex items-center gap-0.5 rounded-md bg-[#1b2e4b] px-1.5 py-0.5 text-[10px] font-bold text-white">
-                                        <Check className="h-2.5 w-2.5" />
-                                        <span>{qty} selected</span>
-                                      </span>
-                                    )}
-                                  </>
-                                )}
-                              </div>
+                                </>
+                              )}
                             </div>
                           </div>
                         </div>
-                      </article>
-                    );
-                  })}
+                      </div>
+                    </article>
+                  );
+                })}
             </div>
 
             {/* Pagination Controls */}
@@ -1579,12 +1571,12 @@ export default function IndividualUnitPicker({
                       q?.accommodation !== undefined
                         ? Math.max(0, Number(q.accommodation))
                         : Math.max(
-                            0,
-                            selectedLiveUnit.totalAmount -
-                              liveTaxes -
-                              liveCleaningFee -
-                              liveExtraGuestFee,
-                          );
+                          0,
+                          selectedLiveUnit.totalAmount -
+                          liveTaxes -
+                          liveCleaningFee -
+                          liveExtraGuestFee,
+                        );
                     const hasTaxes = liveTaxes > 0;
                     const liveSlab =
                       q?.taxPercent ??
@@ -1606,13 +1598,13 @@ export default function IndividualUnitPicker({
                               {formatINR(liveAccommodation)}
                             </span>
                           </div>
-                          {hasWeekendRateApplied && (
+                          {/* {hasWeekendRateApplied && (
                             <p className="text-[11px] font-medium text-amber-700">
                               {isMixedWeekdayWeekend
                                 ? `Includes ${weekdayNightsCount} weekday & ${weekendNightsCount} weekend (+${normalizedWeekendPremium}%)`
                                 : `Weekend pricing applied (+${normalizedWeekendPremium}% Sat–Sun)`}
                             </p>
-                          )}
+                          )} */}
                           {liveCleaningFee > 0 && (
                             <div className="flex items-center justify-between gap-2">
                               <span>Cleaning fee</span>
@@ -1711,7 +1703,7 @@ export default function IndividualUnitPicker({
                             <span className="font-semibold text-slate-900 tabular-nums">
                               {formatINR(
                                 (validDates ? unit.stayTotal : unit.price) *
-                                  (selectedQuantities[unit.selectionKey] ?? 0),
+                                (selectedQuantities[unit.selectionKey] ?? 0),
                               )}
                             </span>
                           </div>

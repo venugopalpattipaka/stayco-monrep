@@ -12,8 +12,12 @@ import {
   Calendar,
   CalendarCheck2,
   FileCheck2,
+  Headset,
   Heart,
+  Home,
   LayoutDashboard,
+  LogOut,
+  ShieldCheck,
   User,
 } from "lucide-react";
 
@@ -178,39 +182,40 @@ export function Header() {
                 >
                   {(isHost
                     ? [
-                        { label: "Home", to: "/", app: "guest" as const },
-                        { label: "Host Dashboard", to: "/host/dashboard", app: "host" as const },
-                        { label: "My Properties", to: "/host/properties", app: "host" as const },
-                        { label: "Bookings", to: "/host/bookings", app: "host" as const },
-                        { label: "Staff & Access", to: "/host/staff", app: "host" as const },
-                        { label: "Staff Approvals", to: "/host/approvals", app: "host" as const },
-                        { label: "Calendar", to: "/host/calendar", app: "host" as const },
+                        { label: "Home", to: "/", app: "guest" as const, icon: Home },
+                        { label: "Host Dashboard", to: "/host/dashboard", app: "host" as const, icon: LayoutDashboard },
+                        { label: "My Properties", to: "/host/properties", app: "host" as const, icon: Building2 },
+                        { label: "Bookings", to: "/host/bookings", app: "host" as const, icon: CalendarCheck2 },
+                        { label: "Staff & Access", to: "/host/staff", app: "host" as const, icon: User },
+                        { label: "Staff Approvals", to: "/host/approvals", app: "host" as const, icon: FileCheck2 },
+                        { label: "Calendar", to: "/host/calendar", app: "host" as const, icon: Calendar },
                         { label: "Earnings", to: "/host/earnings", app: "host" as const },
                         { label: "Reports", to: "/host/reports", app: "host" as const },
                         { label: "Coupons", to: "/host/coupons", app: "host" as const },
                         { label: "Subscription", to: "/host/subscription", app: "host" as const },
-                        { label: "Profile", to: "/account/profile", app: "guest" as const },
-                        { label: "Wishlist", to: "/account/wishlist", app: "guest" as const },
+                        { label: "Profile", to: "/account/profile", app: "guest" as const, icon: User },
+                        { label: "Wishlist", to: "/account/wishlist", app: "guest" as const, icon: Heart },
                       ]
                     : isSupervisor
                       ? SUPERVISOR_MENU_ITEMS
                       : hasHostWorkspace
                         ? [
-                            { label: "Home", to: "/", app: "guest" as const },
+                            { label: "Home", to: "/", app: "guest" as const, icon: Home },
                             {
                               label: "My Properties",
                               to: "/account/properties",
                               app: "guest" as const,
+                              icon: Building2,
                             },
-                            { label: "Profile", to: "/account/profile", app: "guest" as const },
-                            { label: "Wishlist", to: "/account/wishlist", app: "guest" as const },
-                            { label: "Bookings", to: "/account/bookings", app: "guest" as const },
+                            { label: "Profile", to: "/account/profile", app: "guest" as const, icon: User },
+                            { label: "Wishlist", to: "/account/wishlist", app: "guest" as const, icon: Heart },
+                            { label: "Bookings", to: "/account/bookings", app: "guest" as const, icon: BookmarkCheck },
                           ]
                         : [
-                            { label: "Home", to: "/", app: "guest" as const },
-                            { label: "Profile", to: "/account/profile", app: "guest" as const },
-                            { label: "Wishlist", to: "/account/wishlist", app: "guest" as const },
-                            { label: "Bookings", to: "/account/bookings", app: "guest" as const },
+                            { label: "Home", to: "/", app: "guest" as const, icon: Home },
+                            { label: "Profile", to: "/account/profile", app: "guest" as const, icon: User },
+                            { label: "Wishlist", to: "/account/wishlist", app: "guest" as const, icon: Heart },
+                            { label: "Bookings", to: "/account/bookings", app: "guest" as const, icon: BookmarkCheck },
                           ]
                   ).map((item) => {
                     const Icon = "icon" in item ? item.icon : undefined;
@@ -237,20 +242,43 @@ export function Header() {
                       </button>
                     );
                   })}
-                  {hasSupportAccess ? (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => {
-                        setAccountMenuOpen(false);
-                        void navigateToApplication("support", "/admin/support", (to) =>
-                          navigate(to),
-                        );
-                      }}
-                      className="focus-ring block w-full rounded-xl px-3 py-2 text-left text-sm font-semibold text-[var(--color-navy)] hover:bg-[var(--color-surface)]"
-                    >
-                      Support Desk
-                    </button>
+                  {(hasAdminAccess && (authorizedApps ?? []).includes("admin")) || hasSupportAccess ? (
+                    <>
+                      <div className="my-1 border-t border-[var(--color-border)]" />
+                      <p className="px-3 pt-1 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                        Workspaces
+                      </p>
+                      {hasAdminAccess && (authorizedApps ?? []).includes("admin") ? (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setAccountMenuOpen(false);
+                            void navigateToApplication("admin", "/admin", (to) => navigate(to));
+                          }}
+                          className="focus-ring flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-semibold text-blue-700 hover:bg-blue-50"
+                        >
+                          <ShieldCheck aria-hidden="true" className="h-4 w-4 shrink-0 text-blue-600" />
+                          <span>Staff Admin Console</span>
+                        </button>
+                      ) : null}
+                      {hasSupportAccess ? (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setAccountMenuOpen(false);
+                            void navigateToApplication("support", "/admin/support", (to) =>
+                              navigate(to),
+                            );
+                          }}
+                          className="focus-ring flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-semibold text-[var(--color-navy)] hover:bg-[var(--color-surface)]"
+                        >
+                          <Headset aria-hidden="true" className="h-4 w-4 shrink-0 text-slate-400" />
+                          <span>Support Desk</span>
+                        </button>
+                      ) : null}
+                    </>
                   ) : null}
                   <div className="my-1 border-t border-[var(--color-border)]" />
                   <button
@@ -262,9 +290,10 @@ export function Header() {
                         navigate(to);
                       })
                     }
-                    className="focus-ring block w-full rounded-xl px-3 py-2 text-left text-sm font-semibold text-red-700 hover:bg-red-50"
+                    className="focus-ring flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-sm font-semibold text-red-700 hover:bg-red-50"
                   >
-                    Sign out
+                    <LogOut aria-hidden="true" className="h-4 w-4 shrink-0" />
+                    <span>Sign out</span>
                   </button>
                 </div>
               ) : null}

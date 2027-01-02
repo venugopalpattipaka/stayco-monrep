@@ -300,6 +300,20 @@ export function OwnerBookingsPage() {
     }
   };
 
+  const isCancelledStatus = (status?: string) => {
+    const normalized = (status ?? "").toLowerCase();
+    return (
+      normalized === "cancelled" ||
+      normalized === "canceled" ||
+      normalized.startsWith("cancelled_") ||
+      normalized.startsWith("canceled_") ||
+      normalized === "rejected" ||
+      normalized === "owner_rejected" ||
+      normalized === "refunded" ||
+      normalized === "refund_pending"
+    );
+  };
+
   const counts = useMemo(() => {
     const isPaymentPending = (status?: string) =>
       status === "payment_pending" || status === "payment_processing" || status === "owner_accepted";
@@ -310,9 +324,7 @@ export function OwnerBookingsPage() {
       confirmed: bookings.filter((b) => b.status === "confirmed" && !b.checkedIn).length,
       checked_in: bookings.filter((b) => b.checkedIn).length,
       completed: bookings.filter((b) => b.status === "completed").length,
-      cancelled: bookings.filter(
-        (b) => b.status === "cancelled" || b.status === "rejected" || b.status === "owner_rejected",
-      ).length,
+      cancelled: bookings.filter((b) => isCancelledStatus(b.status)).length,
       expired: bookings.filter((b) => b.status === "expired" || b.status === "payment_expired").length,
     };
   }, [bookings]);
@@ -332,13 +344,7 @@ export function OwnerBookingsPage() {
         return false;
       if (statusFilter === "checked_in" && !booking.checkedIn) return false;
       if (statusFilter === "completed" && booking.status !== "completed") return false;
-      if (
-        statusFilter === "cancelled" &&
-        booking.status !== "cancelled" &&
-        booking.status !== "rejected" &&
-        booking.status !== "owner_rejected"
-      )
-        return false;
+      if (statusFilter === "cancelled" && !isCancelledStatus(booking.status)) return false;
       if (
         statusFilter === "expired" &&
         booking.status !== "expired" &&

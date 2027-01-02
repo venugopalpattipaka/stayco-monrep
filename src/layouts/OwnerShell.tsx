@@ -25,6 +25,7 @@ import {
   CreditCard,
   ExternalLink,
   FileCheck2,
+  Headset,
   Heart,
   Home,
   LayoutDashboard,
@@ -138,7 +139,8 @@ export function OwnerShell({
   children: ReactNode;
   action?: ReactNode;
 }) {
-  const { user, roles } = useAuth();
+  const { user, roles, authorizedApps } = useAuth();
+  const hasSupportAccess = (authorizedApps ?? []).includes("support");
   const location = useLocation();
   const navigate = useNavigate();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -555,16 +557,35 @@ export function OwnerShell({
                       </button>
                     </>
                   )}
-                  {isStaff && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={() => openGuestOrAdminPath("admin", "/admin")}
-                      className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-blue-700 transition hover:bg-blue-50"
-                    >
-                      <ShieldCheck className="h-4 w-4 text-blue-600" />
-                      <span>Staff Admin Console</span>
-                    </button>
+                  {(isStaff || hasSupportAccess) && (
+                    <>
+                      <div className="my-1 border-t border-slate-100" />
+                      <p className="px-3 pt-1 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                        Workspaces
+                      </p>
+                      {isStaff && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => openGuestOrAdminPath("admin", "/admin")}
+                          className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-blue-700 transition hover:bg-blue-50"
+                        >
+                          <ShieldCheck className="h-4 w-4 text-blue-600" />
+                          <span>Staff Admin Console</span>
+                        </button>
+                      )}
+                      {hasSupportAccess && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => openGuestOrAdminPath("support", "/admin/support")}
+                          className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-xs font-medium text-slate-700 transition hover:bg-slate-100 hover:text-slate-900"
+                        >
+                          <Headset className="h-4 w-4 text-slate-400" />
+                          <span>Support Desk</span>
+                        </button>
+                      )}
+                    </>
                   )}
                 </div>
                 <div className="my-1 border-t border-slate-100" />
